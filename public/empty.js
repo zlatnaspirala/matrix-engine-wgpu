@@ -16439,6 +16439,20 @@ var GeometryFactory = class _GeometryFactory {
     switch (type2) {
       case "heightfield":
         return _GeometryFactory.heightfield(options2.heightData, options2.columns, options2.rows, options2.elementSize || 1);
+      case "terrain":
+        return _GeometryFactory.createTerrain(options2.preset || "rollingHills", options2);
+      case "rollingHills":
+        return _GeometryFactory.createRollingHills(options2);
+      case "halfPipe":
+        return _GeometryFactory.createHalfPipe(options2);
+      case "bigHill":
+        return _GeometryFactory.createBigHill(options2);
+      case "valley":
+        return _GeometryFactory.createValley(options2);
+      case "ridge":
+        return _GeometryFactory.createRidge(options2);
+      case "crater":
+        return _GeometryFactory.createCrater(options2);
       case "quad":
         return _GeometryFactory.quad(size2);
       case "cube":
@@ -16534,6 +16548,115 @@ var GeometryFactory = class _GeometryFactory {
       }
     }
     return { positions, uvs, indices };
+  }
+  /**
+   * Procedural heightmap presets.
+   * All presets return standard heightfield geometry: positions, uvs and indices.
+   * options: columns, rows, elementSize, baseHeight, heightScale, seed-independent shape controls.
+   */
+  static createTerrain(type2 = "rollingHills", options2 = {}) {
+    const columns = options2.columns || 65;
+    const rows = options2.rows || 65;
+    const elementSize = options2.elementSize ?? 2;
+    const baseHeight = options2.baseHeight ?? 2.5;
+    const heightScale = options2.heightScale ?? 1;
+    if (!Number.isInteger(columns) || !Number.isInteger(rows) || columns < 2 || rows < 2) {
+      throw new RangeError("Terrain columns and rows must be integers >= 2");
+    }
+    if (columns * rows > 65535) {
+      throw new RangeError("Terrain must contain <= 65535 vertices for uint16 heightfield indices");
+    }
+    const heights = new Float32Array(columns * rows);
+    const maxX = (columns - 1) * 0.5;
+    const maxZ = (rows - 1) * 0.5;
+    const smooth = (a, b, x2) => {
+      const t2 = Math.max(0, Math.min(1, (x2 - a) / (b - a)));
+      return t2 * t2 * (3 - 2 * t2);
+    };
+    const gauss = (x2, z, cx, cz, sx, sz) => {
+      const dx = (x2 - cx) / sx, dz = (z - cz) / sz;
+      return Math.exp(-(dx * dx + dz * dz) * 0.5);
+    };
+    for (let z = 0; z < rows; z++) {
+      for (let x2 = 0; x2 < columns; x2++) {
+        const nx = (x2 - maxX) / maxX;
+        const nz = (z - maxZ) / maxZ;
+        const radial = Math.sqrt(nx * nx + nz * nz);
+        let h = 0;
+        switch (type2) {
+          case "rollingHills":
+          case "hills":
+            h = Math.sin(nx * 5.2) * Math.cos(nz * 4.4) * 1.15 + Math.sin((nx + nz) * 3.1) * 0.55 + Math.max(0, 1 - radial * radial) * 0.8;
+            break;
+          case "halfPipe": {
+            const edge = Math.abs(nx);
+            const bowl = Math.pow(Math.min(1, edge), 1.75);
+            const wall = smooth(options2.wallStart ?? 0.48, options2.wallEnd ?? 0.9, edge);
+            h = bowl * (options2.depth ?? 3.2) + wall * (options2.wallHeight ?? 1.4);
+            h += Math.sin(nz * 5 + nx * 2) * 0.08;
+            break;
+          }
+          case "bigHill":
+          case "mountain": {
+            const peak = gauss(nx, nz, options2.peakX ?? 0, options2.peakZ ?? 0, options2.width ?? 0.34, options2.depth ?? 0.34);
+            const shoulder = gauss(nx, nz, options2.peakX ?? 0, options2.peakZ ?? 0, 0.68, 0.62);
+            h = peak * (options2.height ?? 7.5) + shoulder * 1.25;
+            h += Math.sin(nx * 10 + nz * 4) * Math.cos(nz * 8) * peak * 0.35;
+            break;
+          }
+          case "valley": {
+            const valleyWidth = options2.valleyWidth ?? 0.24;
+            const ridgeL = gauss(nx, nz, -0.62, 0, 0.36, 0.95);
+            const ridgeR = gauss(nx, nz, 0.62, 0, 0.36, 0.95);
+            const valley = gauss(nx, nz, 0, 0, valleyWidth, 0.95);
+            h = (ridgeL + ridgeR) * (options2.ridgeHeight ?? 4.5) - valley * (options2.valleyDepth ?? 1.2);
+            h += Math.sin(nz * 6 + nx * 2) * 0.22;
+            break;
+          }
+          case "ridge": {
+            const ridgeLine = Math.sin(nz * (options2.winding ?? 2.4)) * 0.28;
+            const distance2 = Math.abs(nx - ridgeLine);
+            h = Math.exp(-distance2 * (options2.sharpness ?? 10)) * (options2.height ?? 5);
+            h += Math.sin(nz * 9) * Math.exp(-distance2 * 4) * 0.35;
+            break;
+          }
+          case "crater": {
+            const radius = options2.radius ?? 0.48;
+            const rim = Math.exp(-Math.pow((radial - radius) / (options2.rimWidth ?? 0.09), 2)) * (options2.rimHeight ?? 2.4);
+            const basin = -Math.exp(-Math.pow(radial / (radius * 0.72), 2)) * (options2.craterDepth ?? 2.2);
+            h = rim + basin + gauss(nx, nz, 0, 0, 0.95, 0.95) * 0.4;
+            break;
+          }
+          default:
+            throw new Error(`Unknown terrain preset: ${type2}`);
+        }
+        heights[z * columns + x2] = baseHeight + h * heightScale;
+      }
+    }
+    const geometry = _GeometryFactory.heightfield(heights, columns, rows, elementSize);
+    geometry.heightData = heights;
+    geometry.columns = columns;
+    geometry.rows = rows;
+    geometry.elementSize = elementSize;
+    return geometry;
+  }
+  static createRollingHills(options2 = {}) {
+    return _GeometryFactory.createTerrain("rollingHills", options2);
+  }
+  static createHalfPipe(options2 = {}) {
+    return _GeometryFactory.createTerrain("halfPipe", options2);
+  }
+  static createBigHill(options2 = {}) {
+    return _GeometryFactory.createTerrain("bigHill", options2);
+  }
+  static createValley(options2 = {}) {
+    return _GeometryFactory.createTerrain("valley", options2);
+  }
+  static createRidge(options2 = {}) {
+    return _GeometryFactory.createTerrain("ridge", options2);
+  }
+  static createCrater(options2 = {}) {
+    return _GeometryFactory.createTerrain("crater", options2);
   }
   static computeFlatNormals(positions, indices) {
     const normals = new Float32Array(positions.length);
