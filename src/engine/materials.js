@@ -228,9 +228,6 @@ export default class Materials {
    * Does NOT rebuild pipeline or layout
    **/
   changeTexture(newTexture, sampler) {
-    // A runtime replacement takes precedence over the original GLB base-color texture.
-    // Keep this as an instance flag so shared material metadata is not mutated.
-    this._runtimeTextureOverride = true;
     // Accept GPUTexture OR GPUTextureView
     if(newTexture instanceof GPUTexture) {
       this.texture0 = newTexture;
@@ -769,7 +766,7 @@ export default class Materials {
 
   createBindGroupForRender(key, forceNew = false) {
     let textureResource = this.texture0.createView();
-    if(!this._runtimeTextureOverride && this.material.useTextureFromGlb === true) {
+    if(this.material.useTextureFromGlb === true) {
       const material = this.skinnedNode.mesh.primitives[0].material;
       textureResource = material.baseColorTexture.imageView;
     }
