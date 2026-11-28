@@ -56,11 +56,13 @@ export var racegame = function() {
       ground1.changeTexture(checker2, samplerTest);
       ground1.setUVScale(12, 12);
 
+
       await raceGame.matrixPhysics.addHeightfield({
         heightData: terrain.heightData, columns, rows, elementSize,
         position: {x: 0, y: 0, z: -10},
         friction: 0.9, name: 'cannon-heightfield'
       });
+
 
       // Chassis and wheel meshes are registered by the native Cannon RaycastVehicle.
       const chassis = raceGame.addMeshObj({

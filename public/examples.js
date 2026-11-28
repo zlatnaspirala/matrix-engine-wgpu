@@ -20462,7 +20462,7 @@ var Materials = class {
     }
     this.isVideo = false;
     if (sampler) this.imageSampler = sampler;
-    this.createBindGroupForRender();
+    this.createBindGroupForRender(this.material?.matKey ?? this.material?.pipelineKey, true);
   }
   changeMaterial(newType = "graph", graphShader) {
     this.material.fromGraph = graphShader;
@@ -20923,7 +20923,7 @@ var Materials = class {
     const texIndex = texInfo.index;
     return this.glb.glbTextures[texIndex].createView();
   }
-  createBindGroupForRender(key) {
+  createBindGroupForRender(key, forceNew = false) {
     let textureResource = this.texture0.createView();
     if (this.material.useTextureFromGlb === true) {
       const material = this.skinnedNode.mesh.primitives[0].material;
@@ -20931,7 +20931,7 @@ var Materials = class {
     }
     if (this.isVideo == true) return;
     key = JSON.stringify(key);
-    if (typeof this.material.share !== "undefined" && this.material.share == true) {
+    if (!forceNew && typeof this.material.share !== "undefined" && this.material.share == true) {
       if (!this.materialBindGroupCache._cache.has(key)) {
         this.materialBindGroupCache._cache.set(
           key,
@@ -28611,7 +28611,10 @@ var SpotLight = class {
         // vertexAnim
         { binding: 3, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } },
         // morphBlend
-        { binding: 4, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } }
+        { binding: 4, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },
+        // Procedural meshes carry UV scale at binding 5; keep the morph shadow
+        // layout compatible with their model bind group.
+        { binding: 5, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } }
       ]
     });
     this.shadowPipeline = this.device.createRenderPipeline({
