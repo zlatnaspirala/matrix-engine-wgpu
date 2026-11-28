@@ -28108,6 +28108,7 @@ struct VertexAnimParams {
 @group(2) @binding(2) var<uniform> vertexAnim: VertexAnimParams;
 @group(2) @binding(3) var<uniform> morphBlend: f32;
 @group(2) @binding(4) var<storage, read> clothBuffer: array<vec4f>;
+@group(2) @binding(5) var<uniform> uvScale: vec2f;
 
 const ANIM_WAVE: u32 = 1u;
 const ANIM_WIND: u32 = 2u;
@@ -28218,7 +28219,7 @@ fn main(@builtin(vertex_index) vertexIndex: u32, input: VertexInput) -> VertexOu
     output.shadowPos = scene.lightViewProjMatrix * worldPos;
     // output.fragNorm  = norm;
     output.fragNorm  = normalize(normalMatrix*blendedNormal);
-    output.uv        = input.uv;
+    output.uv        = input.uv * uvScale;
     return output;
   }
 
@@ -28244,7 +28245,7 @@ fn main(@builtin(vertex_index) vertexIndex: u32, input: VertexInput) -> VertexOu
   output.fragPos   = worldPos.xyz;
   output.shadowPos = scene.lightViewProjMatrix * worldPos;
   output.fragNorm  = normalize(normalMatrix * blendedNormal);
-  output.uv        = input.uv;
+  output.uv        = input.uv * uvScale;
 
   return output;
 }
@@ -48126,7 +48127,17 @@ var ProceduralMeshObj = class extends Materials {
     this.shadowsCast = true;
     this.sceneBGL = o3.sceneBGL;
     this.materialBGL = o3.materialBGL;
-    this.uniformBufferBindGroupLayout = o3.uniformBufferBindGroupLayout;
+    this.uniformBufferBindGroupLayout = this.device.createBindGroupLayout({
+      label: "proceduralMeshUniformBufferBindGroupLayout",
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } },
+        { binding: 1, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } },
+        { binding: 2, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } },
+        { binding: 3, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } },
+        { binding: 4, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },
+        { binding: 5, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } }
+      ]
+    });
     if (o3.physics.geometry !== "Cloth" && o3.physics.geometry !== "SoftBody") {
       this.dummyClothBuffer = o3.dummyClothBuffer;
     }
@@ -48457,7 +48468,8 @@ var ProceduralMeshObj = class extends Materials {
         // vertexAnim
         { binding: 3, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } },
         // morphBlend
-        { binding: 4, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } }
+        { binding: 4, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },
+        { binding: 5, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } }
       ]
     });
     this.shadowBindGroupLayout = this.device.createBindGroupLayout({
@@ -48620,12 +48632,14 @@ var ProceduralMeshObj = class extends Materials {
       size: 8,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
     });
+    this.device.queue.writeBuffer(this.uvScaleBuffer, 0, new Float32Array([1, 1]));
     const entries = [
       { binding: 0, resource: { buffer: this.modelUniformBuffer } },
       { binding: 1, resource: { buffer: this.bonesBuffer } },
       { binding: 2, resource: { buffer: this.vertexAnimBuffer } },
       { binding: 3, resource: { buffer: this.morphBlendBuffer } },
-      { binding: 4, resource: { buffer: this.vertexAnim.clothBuffer, offset: 0, size: this.vertexAnim.clothBuffer.size } }
+      { binding: 4, resource: { buffer: this.vertexAnim.clothBuffer, offset: 0, size: this.vertexAnim.clothBuffer.size } },
+      { binding: 5, resource: { buffer: this.uvScaleBuffer } }
     ];
     this.modelBindGroup = this.device.createBindGroup({
       label: "modelBindGroup mesh",
@@ -48751,6 +48765,17 @@ var ProceduralMeshObj = class extends Materials {
       }
     });
     dispatchEvent(this.buildPipelineBucketsEvent);
+  }
+  setUVScale(x3, y3 = x3) {
+    if (!this.uvScaleBuffer || typeof this.uvScaleBuffer.destroy !== "function") {
+      this.uvScaleBuffer = this.device.createBuffer({
+        label: "Procedural Mesh UV Scale",
+        size: 8,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
+      });
+      this.device.queue.writeBuffer(this.uvScaleBuffer, 0, new Float32Array([1, 1]));
+    }
+    this.device.queue.writeBuffer(this.uvScaleBuffer, 0, new Float32Array([x3, y3]));
   }
   setMorphBlend(t3) {
     this.morphBlend = Math.max(0, Math.min(1, t3));
