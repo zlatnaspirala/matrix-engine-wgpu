@@ -85928,7 +85928,7 @@ var heightfieldJolt = function() {
   window.app = world;
 };
 
-// examples/race-map-jolt.js
+// examples/race-map.js
 var racegame = function() {
   const world = new MatrixEngineWGPU({
     canvasSize: "fullscreen",

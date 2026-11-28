@@ -60,7 +60,7 @@ import {loadFluidsSlot} from "./examples/games/slot-fluid-mashine/slot.js";
 import {carAmmo} from "./examples/physics-car-ammo.js";
 import {heightfieldCannon} from "./examples/physics-heightfield-cannon.js";
 import {heightfieldJolt} from "./examples/physics-heightfield-jolt.js";
-import {racegame} from "./examples/race-map-jolt.js";
+import {racegame} from "./examples/race-map.js";
 
 const switchDemo = (id) => {
   const url = new URL(window.location.href);
