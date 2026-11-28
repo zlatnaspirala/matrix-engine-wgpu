@@ -394,7 +394,8 @@ export default class ProceduralMeshObj extends Materials {
         {binding: 1, visibility: GPUShaderStage.VERTEX, buffer: {type: 'uniform'}}, // bones
         {binding: 2, visibility: GPUShaderStage.VERTEX, buffer: {type: 'uniform'}}, // vertexAnim
         {binding: 3, visibility: GPUShaderStage.VERTEX, buffer: {type: 'uniform'}}, // morphBlend
-        {binding: 4, visibility: GPUShaderStage.VERTEX, buffer: {type: 'read-only-storage'}}
+        {binding: 4, visibility: GPUShaderStage.VERTEX, buffer: {type: 'read-only-storage'}},
+        {binding: 5, visibility: GPUShaderStage.VERTEX, buffer: {type: 'uniform'}}
       ]
     });
 
@@ -559,13 +560,16 @@ export default class ProceduralMeshObj extends Materials {
       size: 8,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
+    // Default = no UV scaling.
+    this.device.queue.writeBuffer(this.uvScaleBuffer, 0, new Float32Array([1.0, 1.0]));
 
     const entries = [
       {binding: 0, resource: {buffer: this.modelUniformBuffer}},
       {binding: 1, resource: {buffer: this.bonesBuffer}},
       {binding: 2, resource: {buffer: this.vertexAnimBuffer}},
       {binding: 3, resource: {buffer: this.morphBlendBuffer}},
-      {binding: 4, resource: {buffer: this.vertexAnim.clothBuffer, offset: 0, size: this.vertexAnim.clothBuffer.size, }}
+      {binding: 4, resource: {buffer: this.vertexAnim.clothBuffer, offset: 0, size: this.vertexAnim.clothBuffer.size, }},
+      {binding: 5, resource: {buffer: this.uvScaleBuffer}}
     ];
 
     this.modelBindGroup = this.device.createBindGroup({
@@ -699,6 +703,10 @@ export default class ProceduralMeshObj extends Materials {
       }
     });
     dispatchEvent(this.buildPipelineBucketsEvent);
+  }
+
+  setUVScale(x, y = x) {
+    this.device.queue.writeBuffer(this.uvScaleBuffer, 0, new Float32Array([x, y]));
   }
 
   setMorphBlend(t) {
