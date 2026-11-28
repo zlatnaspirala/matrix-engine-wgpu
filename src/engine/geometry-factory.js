@@ -8,6 +8,13 @@ export class GeometryFactory {
   static create(type, size = 1, segments = 16, options = {}) {
     switch(type) {
       case "heightfield": return GeometryFactory.heightfield(options.heightData, options.columns, options.rows, options.elementSize || 1);
+      case "terrain": return GeometryFactory.createTerrain(options.preset || "rollingHills", options);
+      case "rollingHills": return GeometryFactory.createRollingHills(options);
+      case "halfPipe": return GeometryFactory.createHalfPipe(options);
+      case "bigHill": return GeometryFactory.createBigHill(options);
+      case "valley": return GeometryFactory.createValley(options);
+      case "ridge": return GeometryFactory.createRidge(options);
+      case "crater": return GeometryFactory.createCrater(options);
       case "quad": return GeometryFactory.quad(size);
       case "cube": return GeometryFactory.cube(size);
       case "sphere": return GeometryFactory.sphere(size, segments);
