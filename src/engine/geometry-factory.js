@@ -145,7 +145,7 @@ export class GeometryFactory {
             const valleyWidth = options.valleyWidth ?? 0.24;
             const ridgeL = gauss(nx, nz, -0.62, 0, 0.36, 0.95);
             const ridgeR = gauss(nx, nz, 0.62, 0, 0.36, 0.95);
-            const valley = smooth(valleyWidth, valleyWidth + 0.5, Math.abs(nx));
+            const valley = gauss(nx, nz, 0, 0, valleyWidth, 0.95);
             h = (ridgeL + ridgeR) * (options.ridgeHeight ?? 4.5) - valley * (options.valleyDepth ?? 1.2);
             h += Math.sin(nz * 6 + nx * 2) * 0.22;
             break;
