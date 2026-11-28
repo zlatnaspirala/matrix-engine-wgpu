@@ -1,11 +1,12 @@
 import MatrixEngineWGPU from "../src/world.js";
 import {downloadMeshes} from '../src/engine/loader-obj.js';
+import {GeometryFactory} from "../src/engine/geometry-factory.js";
 // import {createRaceTrack} from "../src/engine/terrain/race-terrain.js";
 // import {TerrainStreamer} from "../src/engine/terrain/terrain-streamer.js";
 // import {PropField, MarkerRing} from "../src/engine/terrain/race-props.js";
 
 export var racegame = function() {
-  const world = new MatrixEngineWGPU({
+  const raceGame = new MatrixEngineWGPU({
     canvasSize: 'fullscreen',
     useCannon: true,
     fastRender: 0.9,
@@ -14,7 +15,7 @@ export var racegame = function() {
     mainCameraParams: {type: 'WASD', responseCoef: 1000},
     clearColor: {r: 0, g: 0.122, b: 0.122, a: 1}
   }, () => {
-    world.addLight();
+    raceGame.addLight();
     addEventListener('PhysicsReady', () => {
       downloadMeshes({
         cube: "./res/meshes/blender/cube.obj",
@@ -23,40 +24,46 @@ export var racegame = function() {
     });
 
     async function onMeshesLoaded(meshes) {
-      const columns = 65, rows = 65, elementSize = 2;
-      const heights = new Float32Array(columns * rows);
-      for(let z = 0;z < rows;z++) {
-        for(let x = 0;x < columns;x++) {
-          const nx = (x - (columns - 1) * 0.5) / ((columns - 1) * 0.5);
-          const nz = (z - (rows - 1) * 0.5) / ((rows - 1) * 0.5);
-          const hills = Math.sin(nx * 5.2) * Math.cos(nz * 4.4) * 1.15;
-          const ridge = Math.sin((nx + nz) * 3.1) * 0.55;
-          const bowl = Math.max(0, 1 - (nx * nx + nz * nz)) * 0.8;
-          heights[z * columns + x] = 2.5 + hills + ridge + bowl;
-        }
-      }
 
-      world.addProceduralMeshObj({
+      const columns = 65, rows = 65, elementSize = 2;
+
+      const terrain = GeometryFactory.create("halfPipe", 1, 16, {
+        columns: columns,
+        rows: rows,
+        elementSize: elementSize
+      });
+
+      let ground1 = raceGame.addProceduralMeshObj({
         name: 'cannon-heightfield-visual',
         position: {x: 0, y: 0, z: -10},
         scale: [1, 1, 1],
         geometryA: {
           type: 'heightfield', size: 1, segments: columns - 1,
-          options: {heightData: heights, columns, rows, elementSize}
+          options: {heightData: terrain.heightData, columns, rows, elementSize}
         },
         texturesPaths: ['res/icons/editor/chatgpt-gen-bg-inv.webp'],
         material: {type: 'standard'},
         physics: {enabled: false}
       });
 
-      await world.matrixPhysics.addHeightfield({
-        heightData: heights, columns, rows, elementSize,
+      const checker2 = ground1.createCheckerboardTexture(256, 128, [0, 50, 50, 255], [20, 200, 200, 255]);
+      let samplerTest = raceGame.device.createSampler({
+        magFilter: 'nearest',
+        minFilter: 'nearest',
+        addressModeU: 'repeat',
+        addressModeV: 'repeat',
+      });
+      ground1.changeTexture(checker2, samplerTest);
+      ground1.setUVScale(12, 12);
+
+      await raceGame.matrixPhysics.addHeightfield({
+        heightData: terrain.heightData, columns, rows, elementSize,
         position: {x: 0, y: 0, z: -10},
         friction: 0.9, name: 'cannon-heightfield'
       });
 
       // Chassis and wheel meshes are registered by the native Cannon RaycastVehicle.
-      const chassis = world.addMeshObj({
+      const chassis = raceGame.addMeshObj({
         position: {x: 0, y: 5.2, z: -10},
         scale: [1, 0.5, 2],
         texturesPaths: ['./res/textures/rust.jpg'],
@@ -64,7 +71,7 @@ export var racegame = function() {
         mesh: meshes.cube,
         physics: {enabled: false}
       });
-      const wheelMeshes = [0, 1, 2, 3].map(i => world.addMeshObj({
+      const wheelMeshes = [0, 1, 2, 3].map(i => raceGame.addMeshObj({
         position: {x: 0, y: 4.5, z: -10},
         scale: [0.25, 0.5, 0.5],
         texturesPaths: ['./res/textures/gold-1.webp'],
@@ -73,7 +80,7 @@ export var racegame = function() {
         physics: {enabled: false}
       }));
 
-      const vehicleId = await world.matrixPhysics.addVehicle(chassis, wheelMeshes, {
+      const vehicleId = await raceGame.matrixPhysics.addVehicle(chassis, wheelMeshes, {
         name: 'cannon-heightfield-car',
         position: {x: 0, y: 5.2, z: -10},
         rotation: {x: 0, y: 180, z: 0},
@@ -90,13 +97,13 @@ export var racegame = function() {
         }
       });
 
-      const camera = world.cameras.WASD;
+      const camera = raceGame.cameras.WASD;
       camera.setYaw(0);
       camera.setPitch(-0.35);
       camera.setFollow(chassis.position, [0, 6, 14], 0.08);
 
       let lastEngine = 0, lastSteering = 0, lastBrake = 0;
-      world.autoUpdate.push({
+      raceGame.autoUpdate.push({
         update: () => {
           camera.updateFollow();
           const digital = camera._digital;
@@ -107,13 +114,13 @@ export var racegame = function() {
           lastEngine = engine;
           lastSteering = steering;
           lastBrake = brake;
-          world.matrixPhysics.vehicleControl(vehicleId, engine, steering, brake);
+          raceGame.matrixPhysics.vehicleControl(vehicleId, engine, steering, brake);
         }
       });
 
-      world.lightContainer[0].setPosY(40);
-      world.lightContainer[0].setIntensity(70);
+      raceGame.lightContainer[0].setPosY(40);
+      raceGame.lightContainer[0].setIntensity(70);
     }
   });
-  window.app = world;
+  window.app = raceGame;
 };
