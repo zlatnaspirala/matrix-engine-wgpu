@@ -565,7 +565,8 @@ export default class ProceduralMeshObj extends Materials {
       {binding: 1, resource: {buffer: this.bonesBuffer}},
       {binding: 2, resource: {buffer: this.vertexAnimBuffer}},
       {binding: 3, resource: {buffer: this.morphBlendBuffer}},
-      {binding: 4, resource: {buffer: this.vertexAnim.clothBuffer, offset: 0, size: this.vertexAnim.clothBuffer.size, }}
+      {binding: 4, resource: {buffer: this.vertexAnim.clothBuffer, offset: 0, size: this.vertexAnim.clothBuffer.size, }},
+      {binding: 5, resource: {buffer: this.uvScaleBuffer}}
     ];
 
     this.modelBindGroup = this.device.createBindGroup({
@@ -699,6 +700,19 @@ export default class ProceduralMeshObj extends Materials {
       }
     });
     dispatchEvent(this.buildPipelineBucketsEvent);
+  }
+
+  setUVScale(x, y = x) {
+    // Recover safely if a prior/merged implementation left this property invalid.
+    if(!this.uvScaleBuffer || typeof this.uvScaleBuffer.destroy !== 'function') {
+      this.uvScaleBuffer = this.device.createBuffer({
+        label: 'Procedural Mesh UV Scale',
+        size: 8,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      this.device.queue.writeBuffer(this.uvScaleBuffer, 0, new Float32Array([1.0, 1.0]));
+    }
+    this.device.queue.writeBuffer(this.uvScaleBuffer, 0, new Float32Array([x, y]));
   }
 
   setMorphBlend(t) {
