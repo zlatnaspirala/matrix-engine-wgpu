@@ -55,7 +55,19 @@ export default class ProceduralMeshObj extends Materials {
     this.shadowsCast = true;
     this.sceneBGL = o.sceneBGL;
     this.materialBGL = o.materialBGL;
-    this.uniformBufferBindGroupLayout = o.uniformBufferBindGroupLayout;
+    // Procedural meshes need one additional UV-scale uniform. Use a private
+    // compatible layout so regular and instanced meshes keep the shared layout.
+    this.uniformBufferBindGroupLayout = this.device.createBindGroupLayout({
+      label: 'proceduralMeshUniformBufferBindGroupLayout',
+      entries: [
+        {binding: 0, visibility: GPUShaderStage.VERTEX, buffer: {type: 'uniform'}},
+        {binding: 1, visibility: GPUShaderStage.VERTEX, buffer: {type: 'uniform'}},
+        {binding: 2, visibility: GPUShaderStage.VERTEX, buffer: {type: 'uniform'}},
+        {binding: 3, visibility: GPUShaderStage.VERTEX, buffer: {type: 'uniform'}},
+        {binding: 4, visibility: GPUShaderStage.VERTEX, buffer: {type: 'read-only-storage'}},
+        {binding: 5, visibility: GPUShaderStage.VERTEX, buffer: {type: 'uniform'}}
+      ]
+    });
 
     if(o.physics.geometry !== 'Cloth' && o.physics.geometry !== 'SoftBody') {
       this.dummyClothBuffer = o.dummyClothBuffer;
@@ -560,7 +572,6 @@ export default class ProceduralMeshObj extends Materials {
       size: 8,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
-    // Default = no UV scaling.
     this.device.queue.writeBuffer(this.uvScaleBuffer, 0, new Float32Array([1.0, 1.0]));
 
     const entries = [
@@ -706,6 +717,15 @@ export default class ProceduralMeshObj extends Materials {
   }
 
   setUVScale(x, y = x) {
+    // Recover safely if a prior/merged implementation left this property invalid.
+    if(!this.uvScaleBuffer || typeof this.uvScaleBuffer.destroy !== 'function') {
+      this.uvScaleBuffer = this.device.createBuffer({
+        label: 'Procedural Mesh UV Scale',
+        size: 8,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      this.device.queue.writeBuffer(this.uvScaleBuffer, 0, new Float32Array([1.0, 1.0]));
+    }
     this.device.queue.writeBuffer(this.uvScaleBuffer, 0, new Float32Array([x, y]));
   }
 
