@@ -60,6 +60,7 @@ import {loadFluidsSlot} from "./examples/games/slot-fluid-mashine/slot.js";
 import {carAmmo} from "./examples/physics-car-ammo.js";
 import {heightfieldCannon} from "./examples/physics-heightfield-cannon.js";
 import {heightfieldJolt} from "./examples/physics-heightfield-jolt.js";
+import {racegame} from "./examples/race-map-jolt.js";
 
 const switchDemo = (id) => {
   const url = new URL(window.location.href);
@@ -245,7 +246,7 @@ if(urlQuery['demo'] === '1') {
 } else if(urlQuery['demo'] === '55') {
   heightfieldJolt();
 } else if(urlQuery['demo'] === '56') {
-  joltRaceGame();
+  racegame();
 } else {
   loadObjFile();
 }
