@@ -54,6 +54,7 @@ struct VertexAnimParams {
 @group(2) @binding(2) var<uniform> vertexAnim: VertexAnimParams;
 @group(2) @binding(3) var<uniform> morphBlend: f32;
 @group(2) @binding(4) var<storage, read> clothBuffer: array<vec4f>;
+@group(2) @binding(5) var<uniform> uvScale: vec2f;
 
 const ANIM_WAVE: u32 = 1u;
 const ANIM_WIND: u32 = 2u;
@@ -164,7 +165,7 @@ fn main(@builtin(vertex_index) vertexIndex: u32, input: VertexInput) -> VertexOu
     output.shadowPos = scene.lightViewProjMatrix * worldPos;
     // output.fragNorm  = norm;
     output.fragNorm  = normalize(normalMatrix*blendedNormal);
-    output.uv        = input.uv;
+    output.uv        = input.uv * uvScale;
     return output;
   }
 
@@ -190,7 +191,7 @@ fn main(@builtin(vertex_index) vertexIndex: u32, input: VertexInput) -> VertexOu
   output.fragPos   = worldPos.xyz;
   output.shadowPos = scene.lightViewProjMatrix * worldPos;
   output.fragNorm  = normalize(normalMatrix * blendedNormal);
-  output.uv        = input.uv;
+  output.uv        = input.uv * uvScale;
 
   return output;
 }
