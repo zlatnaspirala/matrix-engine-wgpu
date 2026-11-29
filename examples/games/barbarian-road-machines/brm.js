@@ -51,47 +51,53 @@ export var racegame = function() {
       //   physics: {enabled: false},
       //   raycast: {enabled: true, radius: 1}
       // });
+const columns = 34, rows = 31, elementSize = 1;
 
+const terrain = GeometryFactory.create("halfPipe", 2, 16, {
+  columns,
+  rows,
+  elementSize
+});
 
-      const columns = 34, rows = 31, elementSize = 1;
+const yAmplitude = 4.0;
+const heightData = new Float32Array(terrain.heightData.length);
 
-      const terrain = GeometryFactory.create("halfPipe", 2, 16, {
-        columns,
-        rows,
-        elementSize
-      });
+for(let i = 0; i < terrain.heightData.length; i++) {
+  heightData[i] = terrain.heightData[i] * yAmplitude;
+}
 
-      // Amplify the vertical relief.
-      const yAmplitude = 4.0;
+// VISUAL
+ground1 = raceGame.addProceduralMeshObj({
+  name: 'cannon-heightfield-visual',
+  position: {x: 0, y: 0, z: -10},
+  scale: [1, 1, 1],
+  geometryA: {
+    type: 'heightfield',
+    size: 1,
+    segments: columns - 1,
+    options: {
+      heightData,
+      columns,
+      rows,
+      elementSize
+    }
+  },
+  texturesPaths: ['res/icons/editor/chatgpt-gen-bg-inv.webp'],
+  material: {type: 'standard'},
+  physics: {enabled: false},
+  raycast: {enabled: true, radius: 1}
+});
 
-      const heightData = new Float32Array(terrain.heightData.length);
-
-      for(let i = 0;i < terrain.heightData.length;i++) {
-        heightData[i] = terrain.heightData[i] * yAmplitude;
-      }
-
-      ground1 = raceGame.addProceduralMeshObj({
-        name: 'cannon-heightfield-visual',
-        position: {x: 0, y: 0, z: -10},
-        scale: [1, 1, 1],
-
-        geometryA: {
-          type: 'heightfield',
-          size: 2,
-          segments: columns - 1,
-          options: {
-            heightData,
-            columns,
-            rows,
-            elementSize
-          }
-        },
-
-        texturesPaths: ['res/icons/editor/chatgpt-gen-bg-inv.webp'],
-        material: {type: 'standard'},
-        physics: {enabled: false},
-        raycast: {enabled: true, radius: 1}
-      });
+// PHYSICS — SAME HEIGHT DATA!
+await raceGame.matrixPhysics.addHeightfield({
+  heightData,
+  columns,
+  rows,
+  elementSize,
+  position: {x: 0, y: 0, z: -10},
+  friction: 0.9,
+  name: 'cannon-heightfield'
+});
       // while(!ground1.done) {
       //   await new Promise(resolve => requestAnimationFrame(resolve));
       // }
