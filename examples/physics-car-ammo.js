@@ -51,12 +51,7 @@ export var carAmmo = function() {
         },
         texturesPaths: ['res/icons/editor/chatgpt-gen-bg-inv.webp'],
         material: {type: 'standard'},
-        physics: {enabled: false}
-      });
-      await carDemo.matrixPhysics.addHeightfield({
-        heightData: terrainHeights, columns: terrainColumns, rows: terrainRows,
-        elementSize: terrainElementSize, position: {x: 0, y: 0, z: -10},
-        friction: 1, name: 'car-terrain'
+        physics: {enabled: true, geometry: 'Heightfield', friction: 1}
       });
 
       // Physics is disabled on the meshes: the vehicle registers the bodies in the worker.
