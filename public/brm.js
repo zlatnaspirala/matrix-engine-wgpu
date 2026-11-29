@@ -45264,6 +45264,26 @@ var MatrixEngineWGPU = class {
     }
     if (typeof o2.physics.enabled === "undefined") o2.physics.enabled = true;
     if (typeof o2.physics.geometry === "undefined") o2.physics.geometry = "Cube";
+    const heightfieldOptions = o2.geometryA?.type === "heightfield" ? o2.geometryA.options || {} : null;
+    if (o2.physics.enabled !== false && (heightfieldOptions || o2.physics.geometry === "Heightfield")) {
+      const hf = heightfieldOptions || {};
+      o2.physics.geometry = "Heightfield";
+      o2.physics.heightData ??= hf.heightData;
+      o2.physics.columns ??= hf.columns;
+      o2.physics.rows ??= hf.rows;
+      o2.physics.elementSize ??= hf.elementSize ?? 1;
+      if (typeof o2.physics.mass === "undefined") o2.physics.mass = 0;
+      if (typeof o2.physics.friction === "undefined") o2.physics.friction = 1;
+      if (!(o2.physics.heightData instanceof Float32Array)) {
+        throw new TypeError("Procedural heightfield physics requires Float32Array heightData in geometryA.options");
+      }
+      if (!Number.isInteger(o2.physics.columns) || !Number.isInteger(o2.physics.rows) || o2.physics.columns < 2 || o2.physics.rows < 2 || o2.physics.heightData.length !== o2.physics.columns * o2.physics.rows) {
+        throw new RangeError("Procedural heightfield physics requires a valid rows * columns heightData grid");
+      }
+      if (!Number.isFinite(o2.physics.elementSize) || o2.physics.elementSize <= 0) {
+        throw new RangeError("Procedural heightfield elementSize must be > 0");
+      }
+    }
     if (typeof o2.physics.radius === "undefined") {
       if (o2.physics.geometry === "SoftBody") {
         o2.physics.radius = 0.05;
@@ -46044,14 +46064,28 @@ var racegame = function() {
         physics: { enabled: false },
         raycast: { enabled: true, radius: 1 }
       });
-      await raceGame.matrixPhysics.addHeightfield({
-        heightData,
-        columns,
-        rows,
-        elementSize,
+      for (let i = 0; i < terrain.heightData.length; i++) {
+        heightData[i] = terrain.heightData[i] * yAmplitude;
+      }
+      ground1 = raceGame.addProceduralMeshObj({
+        name: "cannon-heightfield-visual",
         position: { x: 0, y: 0, z: -10 },
-        friction: 0.9,
-        name: "cannon-heightfield"
+        scale: [1, 1, 1],
+        geometryA: {
+          type: "heightfield",
+          size: 2,
+          segments: columns - 1,
+          options: {
+            heightData,
+            columns,
+            rows,
+            elementSize
+          }
+        },
+        texturesPaths: ["res/icons/editor/chatgpt-gen-bg-inv.webp"],
+        material: { type: "standard" },
+        physics: { enabled: true, geometry: "Heightfield", friction: 0.9 },
+        raycast: { enabled: true, radius: 1 }
       });
       console.log("ground1.createCheckerboardTexture", ground1.createCheckerboardTexture);
       const checker2 = ground1.createCheckerboardTexture(256, 128, [0, 50, 50, 255], [20, 200, 200, 255]);
@@ -46063,15 +46097,6 @@ var racegame = function() {
       });
       ground1.changeTexture(checker2, samplerTest);
       ground1.setUVScale(12, 12);
-      await raceGame.matrixPhysics.addHeightfield({
-        heightData: terrain.heightData,
-        columns,
-        rows,
-        elementSize,
-        position: { x: 0, y: 0, z: -10 },
-        friction: 0.9,
-        name: "cannon-heightfield"
-      });
       const chassis = raceGame.addMeshObj({
         position: { x: 0, y: 5.2, z: -10 },
         scale: [1, 0.5, 2],
