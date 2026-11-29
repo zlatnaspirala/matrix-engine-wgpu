@@ -1,9 +1,12 @@
 import MatrixEngineWGPU from "../src/world.js";
 import {downloadMeshes} from '../src/engine/loader-obj.js';
 import {GeometryFactory} from "../src/engine/geometry-factory.js";
+import {addRaycastsListener} from "../src/engine/raycast.js";
 // import {createRaceTrack} from "../src/engine/terrain/race-terrain.js";
 // import {TerrainStreamer} from "../src/engine/terrain/terrain-streamer.js";
 // import {PropField, MarkerRing} from "../src/engine/terrain/race-props.js";
+
+let ground1;
 
 export var racegame = function() {
   const raceGame = new MatrixEngineWGPU({
@@ -15,6 +18,8 @@ export var racegame = function() {
     mainCameraParams: {type: 'WASD', responseCoef: 1000},
     clearColor: {r: 0, g: 0.122, b: 0.122, a: 1}
   }, () => {
+
+    addRaycastsListener();
     raceGame.addLight();
     addEventListener('PhysicsReady', () => {
       downloadMeshes({
@@ -33,7 +38,7 @@ export var racegame = function() {
         elementSize: elementSize
       });
 
-      let ground1 = raceGame.addProceduralMeshObj({
+      ground1 = raceGame.addProceduralMeshObj({
         name: 'cannon-heightfield-visual',
         position: {x: 0, y: 0, z: -10},
         scale: [1, 1, 1],
@@ -43,9 +48,16 @@ export var racegame = function() {
         },
         texturesPaths: ['res/icons/editor/chatgpt-gen-bg-inv.webp'],
         material: {type: 'standard'},
-        physics: {enabled: false}
+        physics: {enabled: false},
+        raycast: {enabled: true, radius: 1}
       });
 
+      // while(!ground1.done) {
+      //   await new Promise(resolve => requestAnimationFrame(resolve));
+      // }
+
+
+      console.log('ground1.createCheckerboardTexture', ground1.createCheckerboardTexture)
       const checker2 = ground1.createCheckerboardTexture(256, 128, [0, 50, 50, 255], [20, 200, 200, 255]);
       let samplerTest = raceGame.device.createSampler({
         magFilter: 'nearest',
@@ -122,6 +134,34 @@ export var racegame = function() {
 
       raceGame.lightContainer[0].setPosY(40);
       raceGame.lightContainer[0].setIntensity(70);
+
+      raceGame.canvas.addEventListener("ray.hit.event", (e) => {
+        console.log('ray.hit.event detected', e.detail.hitObject.name);
+        let b = app.matrixPhysics.getBodyByName(e.detail.hitObject.name);
+        console.log({
+          name: e.detail.hitObject.name,
+          bodyIndex: b,
+          softBody: app.matrixPhysics._clothMap
+            .get(b)
+        });
+
+        console.log('ground1.createCheckerboardTexture', ground1.createCheckerboardTexture)
+        const checker2 = ground1.createCheckerboardTexture(256, 128, [0, 50, 50, 255], [20, 200, 200, 255]);
+        let samplerTest = raceGame.device.createSampler({
+          magFilter: 'nearest',
+          minFilter: 'nearest',
+          addressModeU: 'repeat',
+          addressModeV: 'repeat',
+        });
+        ground1.changeTexture(checker2, samplerTest);
+        ground1.setUVScale(12, 12);
+
+        // app.matrixPhysics.applyImpulse(b, new PVector(
+        //   e.detail.rayDirection[0] * strength,
+        //   e.detail.rayDirection[1] * strength,
+        //   e.detail.rayDirection[2] * strength))
+      });
+
     }
   });
   window.app = raceGame;

@@ -86080,6 +86080,7 @@ var heightfieldJolt = function() {
 };
 
 // examples/race-map.js
+var ground1;
 var racegame = function() {
   const raceGame = new MatrixEngineWGPU({
     canvasSize: "fullscreen",
@@ -86090,6 +86091,7 @@ var racegame = function() {
     mainCameraParams: { type: "WASD", responseCoef: 1e3 },
     clearColor: { r: 0, g: 0.122, b: 0.122, a: 1 }
   }, () => {
+    addRaycastsListener();
     raceGame.addLight();
     addEventListener("PhysicsReady", () => {
       downloadMeshes({
@@ -86104,7 +86106,7 @@ var racegame = function() {
         rows,
         elementSize
       });
-      let ground1 = raceGame.addProceduralMeshObj({
+      ground1 = raceGame.addProceduralMeshObj({
         name: "cannon-heightfield-visual",
         position: { x: 0, y: 0, z: -10 },
         scale: [1, 1, 1],
@@ -86116,8 +86118,10 @@ var racegame = function() {
         },
         texturesPaths: ["res/icons/editor/chatgpt-gen-bg-inv.webp"],
         material: { type: "standard" },
-        physics: { enabled: false }
+        physics: { enabled: false },
+        raycast: { enabled: true, radius: 1 }
       });
+      console.log("ground1.createCheckerboardTexture", ground1.createCheckerboardTexture);
       const checker2 = ground1.createCheckerboardTexture(256, 128, [0, 50, 50, 255], [20, 200, 200, 255]);
       let samplerTest = raceGame.device.createSampler({
         magFilter: "nearest",
@@ -86189,6 +86193,25 @@ var racegame = function() {
       });
       raceGame.lightContainer[0].setPosY(40);
       raceGame.lightContainer[0].setIntensity(70);
+      raceGame.canvas.addEventListener("ray.hit.event", (e2) => {
+        console.log("ray.hit.event detected", e2.detail.hitObject.name);
+        let b2 = app.matrixPhysics.getBodyByName(e2.detail.hitObject.name);
+        console.log({
+          name: e2.detail.hitObject.name,
+          bodyIndex: b2,
+          softBody: app.matrixPhysics._clothMap.get(b2)
+        });
+        console.log("ground1.createCheckerboardTexture", ground1.createCheckerboardTexture);
+        const checker22 = ground1.createCheckerboardTexture(256, 128, [0, 50, 50, 255], [20, 200, 200, 255]);
+        let samplerTest2 = raceGame.device.createSampler({
+          magFilter: "nearest",
+          minFilter: "nearest",
+          addressModeU: "repeat",
+          addressModeV: "repeat"
+        });
+        ground1.changeTexture(checker22, samplerTest2);
+        ground1.setUVScale(12, 12);
+      });
     }
   });
   window.app = raceGame;
