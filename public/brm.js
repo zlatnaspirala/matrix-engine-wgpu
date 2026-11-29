@@ -63,6 +63,7 @@ function degToRad(degrees) {
 function radToDeg(r2) {
   return r2 * (180 / Math.PI);
 }
+var sleep = (ms) => new Promise((r2) => setTimeout(r2, ms));
 function OSCILLATOR(min2, max2, step, options2) {
   if (min2 == null || max2 == null || step == null) {
     console.log("OSCILLATOR ERROR");
@@ -46033,7 +46034,7 @@ var racegame = function() {
       }, onMeshesLoaded, { scale: [1, 1, 1] });
     });
     async function onMeshesLoaded(meshes) {
-      const columns = 34, rows = 31, elementSize = 1;
+      const columns = 14, rows = 14, elementSize = 2;
       const terrain = GeometryFactory.create("halfPipe", 2, 16, {
         columns,
         rows,
@@ -46042,7 +46043,7 @@ var racegame = function() {
       const yAmplitude = 1;
       const heightData = new Float32Array(terrain.heightData.length);
       for (let i = 0; i < terrain.heightData.length; i++) {
-        heightData[i] = terrain.heightData[i] * yAmplitude;
+        heightData[i] = terrain.heightData[i];
       }
       ground1 = raceGame.addProceduralMeshObj({
         name: "cannon-heightfield",
@@ -46069,6 +46070,7 @@ var racegame = function() {
         raycast: { enabled: true, radius: 1 }
       });
       console.log("ground1.createCheckerboardTexture", ground1.createCheckerboardTexture);
+      await sleep(300);
       const checker2 = ground1.createCheckerboardTexture(256, 128, [0, 50, 50, 255], [20, 200, 200, 255]);
       let samplerTest = raceGame.device.createSampler({
         magFilter: "nearest",
@@ -46099,7 +46101,7 @@ var racegame = function() {
         position: { x: 0, y: 5.2, z: -10 },
         rotation: { x: 0, y: 180, z: 0 },
         scale: [1, 0.5, 2],
-        mass: 100,
+        mass: 150,
         friction: 0.5,
         vehicle: {
           wheelRadius: 0.5,

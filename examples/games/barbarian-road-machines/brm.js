@@ -2,6 +2,7 @@ import MatrixEngineWGPU from "../../../src/world.js";
 import {downloadMeshes} from '../../../src/engine/loader-obj.js';
 import {GeometryFactory} from "../../../src/engine/geometry-factory.js";
 import {addRaycastsListener} from "../../../src/engine/raycast.js";
+import {sleep} from "../../../src/engine/utils.js";
 
 let ground1;
 
@@ -26,7 +27,7 @@ export var racegame = function() {
     });
 
     async function onMeshesLoaded(meshes) {
-      const columns = 34, rows = 31, elementSize = 1;
+      const columns = 14, rows = 14, elementSize = 2;
 
       const terrain = GeometryFactory.create("halfPipe", 2, 16, {
         columns,
@@ -38,7 +39,7 @@ export var racegame = function() {
       const heightData = new Float32Array(terrain.heightData.length);
 
       for(let i = 0;i < terrain.heightData.length;i++) {
-        heightData[i] = terrain.heightData[i] * yAmplitude;
+        heightData[i] = terrain.heightData[i];// * yAmplitude;
       }
 
       // ONE OBJECT: visual + physics
@@ -72,6 +73,7 @@ export var racegame = function() {
       });
 
       console.log('ground1.createCheckerboardTexture', ground1.createCheckerboardTexture)
+      await sleep(300);
       const checker2 = ground1.createCheckerboardTexture(256, 128, [0, 50, 50, 255], [20, 200, 200, 255]);
       let samplerTest = raceGame.device.createSampler({
         magFilter: 'nearest',
@@ -108,7 +110,7 @@ export var racegame = function() {
         position: {x: 0, y: 5.2, z: -10},
         rotation: {x: 0, y: 180, z: 0},
         scale: [1, 0.5, 2],
-        mass: 100,
+        mass: 150,
         friction: 0.5,
         vehicle: {
           wheelRadius: 0.5,
