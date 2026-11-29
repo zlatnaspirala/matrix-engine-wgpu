@@ -484,12 +484,21 @@ class MatrixCannon {
     const body = new CANNON.Body({mass: 0});
     const orientation = new CANNON.Quaternion();
     orientation.setFromAxisAngle(new CANNON.Vec3(1, 0, 0), -Math.PI / 2);
-    body.addShape(shape, new CANNON.Vec3(0, 0, 0), orientation);
-
     const pos = pOptions.position || {x: 0, y: 0, z: 0};
     const width = (columns - 1) * elementSize;
     const depth = (rows - 1) * elementSize;
-    body.position.set(pos.x - width * 0.5, pos.y, pos.z + depth * 0.5);
+
+    // Keep the rigid-body origin at the procedural mesh origin. The Cannon
+    // heightfield itself starts at local (0, 0), so offset the shape by half
+    // its dimensions before rotating it into the engine's Y-up coordinates.
+    // This prevents PhysicsBridge._syncToObjects() from moving the visual mesh
+    // to the heightfield's lower-left corner.
+    body.addShape(
+      shape,
+      new CANNON.Vec3(-width * 0.5, -depth * 0.5, 0),
+      orientation
+    );
+    body.position.set(pos.x, pos.y, pos.z);
     body.name = pOptions.name || 'heightfield';
 
     if(pOptions.friction !== undefined) {
