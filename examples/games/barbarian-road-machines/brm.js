@@ -30,28 +30,68 @@ export var racegame = function() {
 
     async function onMeshesLoaded(meshes) {
 
+      // const columns = 34, rows = 31, elementSize = 1;
+
+      // const terrain = GeometryFactory.create("halfPipe",  2, 16, {
+      //   columns: columns,
+      //   rows: rows,
+      //   elementSize: elementSize
+      // });
+
+      // ground1 = raceGame.addProceduralMeshObj({
+      //   name: 'cannon-heightfield-visual',
+      //   position: {x: 0, y: 0, z: -10},
+      //   scale: [1, 1, 1],
+      //   geometryA: {
+      //     type: 'heightfield', size: 2, segments: columns - 1,
+      //     options: {heightData: terrain.heightData, columns, rows, elementSize}
+      //   },
+      //   texturesPaths: ['res/icons/editor/chatgpt-gen-bg-inv.webp'],
+      //   material: {type: 'standard'},
+      //   physics: {enabled: false},
+      //   raycast: {enabled: true, radius: 1}
+      // });
+
+
       const columns = 34, rows = 31, elementSize = 1;
 
-      const terrain = GeometryFactory.create("halfPipe",  2, 16, {
-        columns: columns,
-        rows: rows,
-        elementSize: elementSize
+      const terrain = GeometryFactory.create("halfPipe", 2, 16, {
+        columns,
+        rows,
+        elementSize
       });
+
+      // Amplify the vertical relief.
+      const yAmplitude = 4.0;
+
+      const heightData = new Float32Array(terrain.heightData.length);
+
+      for(let i = 0;i < terrain.heightData.length;i++) {
+        heightData[i] = terrain.heightData[i] * yAmplitude;
+      }
 
       ground1 = raceGame.addProceduralMeshObj({
         name: 'cannon-heightfield-visual',
         position: {x: 0, y: 0, z: -10},
         scale: [1, 1, 1],
+
         geometryA: {
-          type: 'heightfield', size: 2, segments: columns - 1,
-          options: {heightData: terrain.heightData, columns, rows, elementSize}
+          type: 'heightfield',
+          size: 2,
+          segments: columns - 1,
+          options: {
+            heightData,
+            columns,
+            rows,
+            elementSize
+          }
         },
+
         texturesPaths: ['res/icons/editor/chatgpt-gen-bg-inv.webp'],
         material: {type: 'standard'},
         physics: {enabled: false},
         raycast: {enabled: true, radius: 1}
       });
-
       // while(!ground1.done) {
       //   await new Promise(resolve => requestAnimationFrame(resolve));
       // }
