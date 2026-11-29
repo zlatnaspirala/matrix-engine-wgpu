@@ -236,6 +236,19 @@ import {uploadGLBModel} from "../../src/engine/loaders/webgpu-gltf.js";
 import graph from "./graph.js";
 import {shaderGraphsProdc} from "./shader-graphs.js";
 import {addRaycastsListener} from "../../src/engine/raycast.js";
+
+const __editorSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function __waitForEditorSceneObject(app, name, timeout = 10000) {
+  const startedAt = Date.now();
+  while(Date.now() - startedAt < timeout) {
+    const obj = app.getSceneObjectByName(name);
+    if(obj) return obj;
+    await __editorSleep(16);
+  }
+  console.warn("Editor scene object " + name + " did not become ready within " + timeout + "ms.");
+  return null;
+}
 `;
 }
 
@@ -290,7 +303,7 @@ async function cnp(ws, msg) {
 
   content.addLine(`let app = new MatrixEngineWGPU(`);
   content.addLine(CBoptions(p, n, msg.name, msg.features.physicsLib, msg.features.camera));
-  content.addLine(`, (app) => {`);
+  content.addLine(`, async (app) => {`);
   if(p) content.addLine(`addEventListener('PhysicsReady', async () => { `);
 
   content.addLine(`// [prevent - double call]`);
@@ -793,9 +806,8 @@ async function updatePos(msg, ws) {
   console.log('msg pos update :', msg.data);
   const content = new CodeBuilder();
   content.addLine(` // ME START ${msg.data.inputFor} ${msg.action + msg.data.property}`);
-  content.addLine(` setTimeout(() => {`);
-  content.addLine(` try { app.getSceneObjectByName('${msg.data.inputFor}').position.Set${msg.data.property.toUpperCase()}(${msg.data.value}); } catch(e) {}`);
-  content.addLine(` }, 800);`);
+  content.addLine(` const obj = await __waitForEditorSceneObject(app, ${JSON.stringify(msg.data.inputFor)});`);
+  content.addLine(` if(obj) obj.position.Set${msg.data.property.toUpperCase()}(${msg.data.value});`);
   content.addLine(` // ME END ${msg.data.inputFor} ${msg.action + msg.data.property}`);
 
   const objScript = path.join(PROJECTS_DIR, msg.projectName + "\\app-gen.js");
@@ -812,9 +824,8 @@ async function updateRot(msg, ws) {
   console.log('msg rot update :', msg.data);
   const content = new CodeBuilder();
   content.addLine(` // ME START ${msg.data.inputFor} ${msg.action + msg.data.property}`);
-  content.addLine(` setTimeout(() => {`);
-  content.addLine(`  try { app.getSceneObjectByName('${msg.data.inputFor}').rotation.${msg.data.property} = ${msg.data.value}; } catch(e) {}`);
-  content.addLine(` }, 800);`);
+  content.addLine(` const obj = await __waitForEditorSceneObject(app, ${JSON.stringify(msg.data.inputFor)});`);
+  content.addLine(` if(obj) obj.rotation.${msg.data.property} = ${msg.data.value};`);
   content.addLine(` // ME END ${msg.data.inputFor} ${msg.action + msg.data.property}`);
 
   const objScript = path.join(PROJECTS_DIR, msg.projectName + "\\app-gen.js");
@@ -831,9 +842,8 @@ async function updateScale(msg, ws) {
   console.log('msg scale update :', msg.data);
   const content = new CodeBuilder();
   content.addLine(` // ME START ${msg.data.inputFor} ${msg.action + msg.data.property}`);
-  content.addLine(` setTimeout(() => {`);
-  content.addLine(`  try {app.getSceneObjectByName('${msg.data.inputFor}').scale[${msg.data.property}] = ${msg.data.value};} catch(e){}`);
-  content.addLine(` }, 800);`);
+  content.addLine(` const obj = await __waitForEditorSceneObject(app, ${JSON.stringify(msg.data.inputFor)});`);
+  content.addLine(` if(obj) obj.scale[${msg.data.property}] = ${msg.data.value};`);
   content.addLine(` // ME END ${msg.data.inputFor} ${msg.action + msg.data.property}`);
 
   const objScript = path.join(PROJECTS_DIR, msg.projectName + "\\app-gen.js");
@@ -850,9 +860,8 @@ async function useScale(msg, ws) {
   console.log('msg usescale update :', msg);
   const content = new CodeBuilder();
   content.addLine(` // ME START ${msg.data.inputFor} ${msg.action + msg.data.property}`);
-  content.addLine(` setTimeout(() => {`);
-  content.addLine(`  try{app.getSceneObjectByName('${msg.data.inputFor}').useScale = ${msg.data.value};} catch(e) {}`);
-  content.addLine(` }, 800);`);
+  content.addLine(` const obj = await __waitForEditorSceneObject(app, ${JSON.stringify(msg.data.inputFor)});`);
+  content.addLine(` if(obj) obj.useScale = ${msg.data.value};`);
   content.addLine(` // ME END ${msg.data.inputFor} ${msg.action + msg.data.property}`);
 
   const objScript = path.join(PROJECTS_DIR, msg.projectName + "\\app-gen.js");
