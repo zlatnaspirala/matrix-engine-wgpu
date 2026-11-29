@@ -46039,7 +46039,7 @@ var racegame = function() {
         rows,
         elementSize
       });
-      const yAmplitude = 4;
+      const yAmplitude = 1;
       const heightData = new Float32Array(terrain.heightData.length);
       for (let i = 0; i < terrain.heightData.length; i++) {
         heightData[i] = terrain.heightData[i] * yAmplitude;
@@ -46050,7 +46050,7 @@ var racegame = function() {
         scale: [1, 1, 1],
         geometryA: {
           type: "heightfield",
-          size: 2,
+          size: 1,
           segments: columns - 1,
           options: {
             heightData,

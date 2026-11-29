@@ -34,7 +34,7 @@ export var racegame = function() {
         elementSize
       });
 
-      const yAmplitude = 4.0;
+      const yAmplitude = 1.0;
       const heightData = new Float32Array(terrain.heightData.length);
 
       for(let i = 0;i < terrain.heightData.length;i++) {
@@ -49,7 +49,7 @@ export var racegame = function() {
 
         geometryA: {
           type: 'heightfield',
-          size: 2,
+          size: 1,
           segments: columns - 1,
           options: {
             heightData,
