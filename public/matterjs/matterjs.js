@@ -1,10 +1,10 @@
 try {
   importScripts('matter.min.js');
-} catch (e) {
+} catch(e) {
   importScripts('https://unpkg.com/matrix-engine-wgpu@1.18.8/public/matterjs/matter.min.js');
 }
 // [x, y, z, qx, qy, qz, qw, active]
-const FLOATS_PER_BODY = 8; 
+const FLOATS_PER_BODY = 8;
 class MatterPhysicsWorker {
   constructor() {
     this.rigidBodies = [];
@@ -24,6 +24,8 @@ class MatterPhysicsWorker {
     this._arr = [0, 0, 0];
     this.TUNE = 0.005;
     this.kinematicTargets = new Map();
+    this.cloths = [];
+    this.clothDataPackets = [];
   }
 
   async init(options = {}) {
@@ -119,18 +121,15 @@ class MatterPhysicsWorker {
 
   addBody(pOptions) {
     const {geometry, position = {}, scale = [1, 1, 1], mass = 1, name = 'body', ...rest} = pOptions;
-
+    if(pOptions.geometry === 'Cloth') return this._addCloth(pOptions);
     // convert beast world units → Matter pixel space
     const mx = (position.x || 0) / this.TUNE;
-    const my = -(position.y || 0) / this.TUNE;  // flip Y
+    const my = -(position.y || 0) / this.TUNE;
+    // flip Y
     const sw = (scale[0]) / this.TUNE * 2;
     const sh = (scale[1]) / this.TUNE * 2;
-
     let body = null;
-
-
-    console.log('matter sw', scale[0] / this.TUNE, 'sh', scale[1] / this.TUNE);
-
+    // console.log('matter sw', scale[0] / this.TUNE, 'sh', scale[1] / this.TUNE);
     try {
       switch(geometry) {
         case 'Sphere':
@@ -165,7 +164,7 @@ class MatterPhysicsWorker {
           body = this.Bodies.rectangle(mx, my, sw, sh, {...rest, name});
       }
     } catch(e) {
-      console.error(`Failed to create body ${geometry}:`, e);
+      console.warn("Failed to create body:", geometry, e);
       return -1;
     }
 
@@ -202,6 +201,63 @@ class MatterPhysicsWorker {
     }
 
     return idx;
+  }
+
+  _addCloth(pOptions) {
+    const T = this.TUNE;
+    const nx = pOptions.nx || 10, ny = pOptions.ny || 10;
+    const w = pOptions.width || 5, h = pOptions.height || 5;
+    const p = pOptions.position || {x: 0, y: 0, z: 0};
+    const sx = w / nx, sy = h / ny;
+    const radius = (pOptions.radius || 0.05) / T;
+    const pm = (pOptions.mass || 1) / ((nx + 1) * (ny + 1));
+    const group = this.Body.nextGroup(true); // negative group: no self-collision
+    const pinned = new Set(pOptions.pinnedIndices || []);
+    if(pOptions.pinTop !== false) for(let x = 0;x <= nx;x++) pinned.add(x);
+
+    const startIndex = this.rigidBodies.length;
+    const parts = [];
+    for(let y = 0;y <= ny;y++) {
+      for(let x = 0;x <= nx;x++) {
+        const px = (p.x + (x - nx / 2) * sx) / T;
+        const py = -(p.y + (ny / 2 - y) * sy) / T;
+        const b = this.Bodies.circle(px, py, radius, {
+          isStatic: pinned.has(y * (nx + 1) + x),
+          frictionAir: pOptions.damping ?? 0.02,
+          collisionFilter: {group},
+          name: `${pOptions.name}_${x}_${y}`
+        });
+        this.Body.setMass(b, pm);
+        this.World.add(this.engine.world, b);
+        this.rigidBodies.push(b);
+        parts.push(b);
+      }
+    }
+    const link = (a, b, len) => this.World.add(this.engine.world, this.Constraint.create({
+      bodyA: a, bodyB: b, length: len / T,
+      stiffness: pOptions.stiffness ?? 0.9, damping: pOptions.constraintDamping ?? 0.05
+    }));
+    for(let y = 0;y <= ny;y++) {
+      for(let x = 0;x <= nx;x++) {
+        const a = parts[y * (nx + 1) + x];
+        if(x < nx) link(a, parts[y * (nx + 1) + x + 1], sx);
+        if(y < ny) link(a, parts[(y + 1) * (nx + 1) + x], sy);
+        if(pOptions.shear && x < nx && y < ny) link(a, parts[(y + 1) * (nx + 1) + x + 1], Math.hypot(sx, sy));
+      }
+    }
+    this._allocBuffer(this.rigidBodies.length);
+    const positions = new Float32Array(parts.length * 3);
+    this.cloths.push({startIndex, nx, ny, count: parts.length, z: p.z, positions, packet: {startIndex, positions}});
+    return startIndex;
+  }
+
+  applyClothForce(startIndex, x, y, z) {
+    const c = this.cloths.find(c => c.startIndex === startIndex);
+    if(!c) return;
+    for(let i = 0;i < c.count;i++) {
+      const b = this.rigidBodies[c.startIndex + i];
+      if(!b.isStatic) this.Body.applyForce(b, b.position, {x, y: -y});
+    }
   }
 
   tickKinematic() {
@@ -373,6 +429,8 @@ class MatterPhysicsWorker {
     if(body) {
       this.World.remove(this.engine.world, body);
       this.rigidBodies[idx] = null;
+      this.kinematicTargets.delete(idx);
+      if(this.bodyMap.get(body.name) === idx) this.bodyMap.delete(body.name);
     }
   }
 
@@ -392,12 +450,25 @@ class MatterPhysicsWorker {
       snap[base + 0] = body.position.x * this.TUNE;
       snap[base + 2] = 0;
       snap[base + 1] = -body.position.y * this.TUNE;
-      const quat = _eulerToQuat(0, 0, body.angle);
-      snap[base + 3] = quat[0];
-      snap[base + 4] = quat[1];
-      snap[base + 5] = quat[2];
-      snap[base + 6] = quat[3];
+      const halfAngle = body.angle * 0.5;
+      snap[base + 3] = 0;
+      snap[base + 4] = 0;
+      snap[base + 5] = Math.sin(halfAngle);
+      snap[base + 6] = Math.cos(halfAngle);
       snap[base + 7] = body.isStatic ? 0 : 1;
+    }
+    this.clothDataPackets.length = 0;
+    for(const c of this.cloths) {
+      const positions = c.positions;
+      for(let i = 0;i < c.count;i++) {
+        const b = this.rigidBodies[c.startIndex + i];
+        const offset = i * 3;
+        if(!b) {positions[offset] = positions[offset + 1] = 0; positions[offset + 2] = c.z; continue;}
+        positions[offset] = b.position.x * this.TUNE;
+        positions[offset + 1] = -b.position.y * this.TUNE;
+        positions[offset + 2] = c.z;
+      }
+      this.clothDataPackets.push(c.packet);
     }
   }
 
@@ -424,6 +495,25 @@ class MatterPhysicsWorker {
     if(!body) return;
     this.Body.setVelocity(body, {x: lx, y: ly});
     body.angularVelocity = az;
+  }
+
+  getBodyState(idx, msgID) {
+    const body = this.rigidBodies[idx];
+    if(!body) { self.postMessage({cmd: 'getBodyState', id: msgID, state: null}); return; }
+    const velocity = body.velocity || {x: 0, y: 0};
+    self.postMessage({cmd: 'getBodyState', id: msgID, state: {
+      position: {x: body.position.x * this.TUNE, y: -body.position.y * this.TUNE, z: 0},
+      quaternion: {x: 0, y: 0, z: Math.sin(body.angle * 0.5), w: Math.cos(body.angle * 0.5)},
+      linearVelocity: {x: velocity.x * this.TUNE, y: -velocity.y * this.TUNE, z: 0},
+      angularVelocity: {x: 0, y: 0, z: body.angularVelocity || 0},
+      sleeping: !!body.isSleeping
+    }});
+  }
+
+  setKinematicRotation(idx, x, y, z, w = 1) {
+    const body = this.rigidBodies[idx];
+    if(!body) return;
+    this.Body.setAngle(body, 2 * Math.atan2(z, w));
   }
 
   isSleeping(idx, msgID) {
@@ -501,18 +591,23 @@ self.onmessage = async ({data}) => {
       self.postMessage({cmd: 'ready', id});
       break;
     }
-    case 'addBody':
-      console.log('m add body');
+    case 'addBody': {
       const idx = m.addBody(data.pOptions);
-      self.postMessage({cmd: 'bodyAdded', id, idx, sab: m._sab});
+      const meta = m.cloths.find(c => c.startIndex === idx);
+      self.postMessage({cmd: 'bodyAdded', id, idx, sab: m._sab, count: meta ? meta.count : 1, nx: meta?.nx, ny: meta?.ny});
       break;
+    }
     case 'step':
       m.step();
       if(!m._useSAB && m._snapshot) {
         const copy = m._snapshot.slice();
-        self.postMessage({cmd: 'snapshot', snap: copy}, [copy.buffer]);
+        self.postMessage({cmd: 'snapshot', snap: copy, clothPackets: m.clothDataPackets}, [copy.buffer]);
       }
       break;
+    case 'applyClothForce':
+      m.applyClothForce(data.startIndex, data.x, data.y, data.z);
+      break;
+    case 'setKinematicRotation': m.setKinematicRotation(data.idx, data.x, data.y, data.z, data.w); break;
     case 'setKinematicTransform':
       m.setKinematicTransform(data.idx, data.x, data.y, data.z);
       break;
@@ -544,6 +639,7 @@ self.onmessage = async ({data}) => {
     case 'speedUpSimulation': m.speedUpSimulation(data.value); break;
     case 'getPosition': m.getPosition(data.idx, data.id); break;
     case 'shootBody': m.shootBody(data.idx, data.lx, data.ly, data.lz, data.ax, data.ay, data.az); break;
+    case 'getBodyState': m.getBodyState(data.idx, data.id); break;
     case 'isSleeping': m.isSleeping(data.idx, data.id); break;
     case 'setKinematicInterpolate': m.setKinematicInterpolate(data.idx, data.targetX, data.targetY, data.targetZ, data.lerpFactor = 0.1); break;
     case 'switchToKinematic': m.switchToKinematic(data.idx); break;

@@ -40,8 +40,8 @@ import {AdvancedVolumetricPass} from "./engine/postprocessing/volumetric-advance
 import {CloudsVolumetric} from "./engine/postprocessing/clouds-volumetric.js";
 import {CloudsVolumetric2} from "./engine/postprocessing/cloudes-volumetric-2.js";
 import {FXAAPass} from "./engine/postprocessing/fxaa.js";
-import {MotionBlurPass} from "./engine/postprocessing/motion-blur,js";
 import {GradePass} from "./engine/postprocessing/grade.js";
+import {MotionBlurPass} from "./engine/postprocessing/motion-blur.js";
 
 /**
  * The world of Beast.
@@ -82,7 +82,7 @@ if('serviceWorker' in navigator) {
         }
       }).catch((cacheErr) => {
         APP_READY = true;
-        console.warn('cacheErr[APP_READY forced]:', cacheErr);
+        console.info('cacheErr[APP_READY forced]:', cacheErr);
       });
     });
   }
@@ -610,7 +610,7 @@ export default class MatrixEngineWGPU {
     console.log("%c ----------------------------------------------------------------------------------------------------------------- ", LOG_FUNNY);
     console.log("%c 🧬 Matrix-Engine-Wgpu 🧬 ", LOG_FUNNY_BIG_NEON);
     console.log("%c ----------------------------------------------------------------------------------------------------------------- ", LOG_FUNNY);
-    console.log("%c Version 2.1.0 [The Beast] ", LOG_FUNNY);
+    console.log("%c Version 2.2.0 [The Beast] ", LOG_FUNNY);
     console.log("%c👽", LOG_FUNNY_EXTRABIG);
     console.log(
       "%cMatrix Engine WGPU - Gate is open \n" +
@@ -618,7 +618,7 @@ export default class MatrixEngineWGPU {
       " - Optimised MediaPipe buildin library implemented (use buildin render or use the beast render).\n" +
       " - Code Creator - standalone (use engine from npm) ai top level code generator.\n" +
       " - Creative power with intuitive visual scripting work flow and ai graph generetor.\n" +
-      " - New Features: NUI-Commander Game runner, Mediapipe Face/Pose/Hand, Culling render mode CPU/GPU, FXAA, Horizontal-Z-Buffer ray/reflection, sprite2DPack (effect pass) .\n" +
+      " - New Features: FXAA, gradle, motion blur, NUI-Commander Game runner, Mediapipe Face/Pose/Hand, Culling render mode CPU/GPU, FXAA, Horizontal-Z-Buffer ray/reflection, sprite2DPack (effect pass) .\n" +
       "   2DSprite batch manager, new game template for Jumping Cube game and PlaneCamera (3d projection but follow in 2d plane x/y).\n" +
       "🔥 Mobile support: chrome-android tested. 🔥", LOG_FUNNY);
     console.log(
@@ -1094,7 +1094,7 @@ export default class MatrixEngineWGPU {
     }
     if(typeof o.physics.enabled === 'undefined') o.physics.enabled = true;
     if(typeof o.physics.geometry === 'undefined') o.physics.geometry = "Cube";
-    if(typeof o.physics.radius === 'undefined') o.physics.radius = o.scale
+    if(typeof o.physics.radius === 'undefined') o.physics.radius = (typeof o.scale == Number ? o.scale : o.scale[0]);
     if(typeof o.physics.mass === 'undefined') o.physics.mass = 1;
     if(typeof o.physics.name === 'undefined') o.physics.name = o.name;
     if(typeof o.physics.scale === 'undefined') o.physics.scale = o.scale;
@@ -1118,7 +1118,7 @@ export default class MatrixEngineWGPU {
     o.materialBGL = this.materialBGL;
     o.uniformBufferBindGroupLayout = this.uniformBufferBindGroupLayout;
 
-    if(o.physics.enabled !== true || o.physics.geometry !== 'Cloth') {
+    if(o.physics.enabled !== true || (o.physics.geometry !== 'Cloth' && o.physics.geometry !== 'SoftBody')) {
       o.dummyClothBuffer = this.dummyClothBuffer;
     }
 
@@ -1172,7 +1172,15 @@ export default class MatrixEngineWGPU {
     }
     if(typeof o.physics.enabled === 'undefined') o.physics.enabled = true;
     if(typeof o.physics.geometry === 'undefined') o.physics.geometry = "Cube";
-    if(typeof o.physics.radius === 'undefined') o.physics.radius = o.scale;
+    if(typeof o.physics.radius === 'undefined') {
+      if(o.physics.geometry === 'SoftBody') {
+        o.physics.radius = 0.05;
+      } else {
+        o.physics.radius = typeof o.scale === 'number'
+          ? o.scale
+          : o.scale[0];
+      }
+    }
     if(typeof o.physics.mass === 'undefined') o.physics.mass = 1;
     if(typeof o.physics.name === 'undefined') o.physics.name = o.name;
     if(typeof o.physics.scale === 'undefined') o.physics.scale = o.scale;
@@ -1190,7 +1198,7 @@ export default class MatrixEngineWGPU {
     o.materialBGL = this.materialBGL;
     o.uniformBufferBindGroupLayout = this.uniformBufferBindGroupLayout;
 
-    if(o.physics.enabled !== true || o.physics.geometry !== 'Cloth') {
+    if(o.physics.enabled !== true || (o.physics.geometry !== 'Cloth' && o.physics.geometry !== 'SoftBody')) {
       o.dummyClothBuffer = this.dummyClothBuffer;
     }
 
@@ -1311,6 +1319,7 @@ export default class MatrixEngineWGPU {
       let commandEncoder = this.device.createCommandEncoder();
       if(this.matrixPhysics) this.matrixPhysics.updatePhysics();
       this.updateLights();
+
       this._sceneData[44] = (performance.now() - this.startTime) / 1000;
       this.device.queue.writeBuffer(this.globalSceneUniformBuffer, 0, this._sceneData.buffer, this._sceneData.byteOffset, this._sceneData.byteLength);
 
@@ -1355,10 +1364,7 @@ export default class MatrixEngineWGPU {
         mesh.updateModelUniformBuffer(i);
         if(mesh.updateMorphAnimation) mesh.updateMorphAnimation(this.now);
         if(mesh.update) mesh.update(now2);
-        // chatgpt SUGGESTION START
-        // Import each external video frame before encoding the render pass.
         if(mesh.isVideo) mesh.updateVideoTexture();
-        // chatgpt SUGGESTION end
         if(mesh.sourceCanvas) mesh.updateCanvasInlineTexture();
         if(mesh.effects) {
           for(const effectName in mesh.effects) {
@@ -1381,8 +1387,8 @@ export default class MatrixEngineWGPU {
             l = mesh.materialBindGroup;
           }
           pass.setBindGroup(2, mesh.modelBindGroup);
-          if(mesh.material.type === "mirror") pass.setBindGroup(3, mesh.mirrorBindGroup);
-          if(mesh.material.type === "water") pass.setBindGroup(3, mesh.waterBindGroup);
+          if(mesh.mirrorBindGroup) pass.setBindGroup(3, mesh.mirrorBindGroup);
+          if(mesh.waterBindGroup) pass.setBindGroup(3, mesh.waterBindGroup);
           mesh.drawElements(pass, this.lightContainer);
         }
       }
@@ -1398,13 +1404,11 @@ export default class MatrixEngineWGPU {
         // });
         pass.setPipeline(pipeline);
         for(const mesh of meshes) {
-          // chatgpt SUGGESTION START
           if(mesh.isVideo && !mesh.videoFrameReady) continue;
-          // chatgpt SUGGESTION end
           pass.setBindGroup(1, mesh.materialBindGroup);
           pass.setBindGroup(2, mesh.modelBindGroup);
-          if(mesh.material.type === "mirror") pass.setBindGroup(3, mesh.mirrorBindGroup);
-          if(mesh.material.type === "water") pass.setBindGroup(3, mesh.waterBindGroup);
+          if(mesh.mirrorBindGroup) pass.setBindGroup(3, mesh.mirrorBindGroup);
+          if(mesh.waterBindGroup) pass.setBindGroup(3, mesh.waterBindGroup);
           mesh.drawElements(pass, this.lightContainer);
         }
       }
@@ -1468,10 +1472,8 @@ export default class MatrixEngineWGPU {
         this._lastCanvasTex = canvasTexture;
         this._canvasView = canvasTexture.createView();
       }
-      // if(this.bloomPass.enabled === true) this.bloomPass.render(commandEncoder, this.bloomOutputTex.createView());
+
       if(this.bloomPass.enabled === true) this.bloomPass.render(commandEncoder, this._bloomOutputView);
-
-
       this.finalPS.colorAttachments[0].view = this._canvasView;
       const hdrView = this.bloomPass.enabled ? this._bloomOutputView : this.sceneTextureView;
       const ssrView = this.ssrPass.enabled ? this.ssrPass.ssrOutputView : this._dummySSRView;
@@ -1491,22 +1493,9 @@ export default class MatrixEngineWGPU {
         pass.draw(6);
         pass.end();
       }
-      // this.finalPS.colorAttachments[0].view = this._canvasView;
-      // if(this.fxaaPass.enabled === true) {
-      //   const hdrView = this.bloomPass.enabled ? this._bloomOutputView : this.sceneTextureView;
-      //   const ssrView = this.ssrPass.enabled ? this.ssrPass.ssrOutputView : this._dummySSRView;
-      //   this.fxaaPass.render(commandEncoder, hdrView, ssrView, this._canvasView);
-      // } else {
-      //   pass = commandEncoder.beginRenderPass(this.finalPS);
-      //   pass.setPipeline(this.presentPipeline);
-      //   pass.setBindGroup(0, this._activeBindGroup);
-      //   pass.draw(6);
-      //   pass.end();
-      // }
-
       this.submitQueue[0] = commandEncoder.finish();
       this.device.queue.submit(this.submitQueue);
-      this.submitQueue[0] = null;
+      // this.submitQueue[0] = null;
       if(this.collisionSystem) this.collisionSystem.update();
       this.graphUpdate(this.now);
       this.blendQueue.length = 0;
@@ -1560,7 +1549,7 @@ export default class MatrixEngineWGPU {
     let r = [];
     o.textureCache = this.textureCache;
 
-    if(o.physics.enabled !== true || o.physics.geometry !== 'Cloth') {
+    if(o.physics.enabled !== true || (o.physics.geometry !== 'Cloth' && o.physics.geometry !== 'SoftBody')) {
       o.dummyClothBuffer = this.dummyClothBuffer;
     }
 
@@ -1660,7 +1649,7 @@ export default class MatrixEngineWGPU {
     let results = [];
     let skinnedNodeIndex = 0;
 
-    if(o.physics.enabled !== true || o.physics.geometry !== 'Cloth') {
+    if(o.physics.enabled !== true || (o.physics.geometry !== 'Cloth' && o.physics.geometry !== 'SoftBody')) {
       o.dummyClothBuffer = this.dummyClothBuffer;
     }
 

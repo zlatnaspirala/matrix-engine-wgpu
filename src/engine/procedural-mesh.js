@@ -55,9 +55,21 @@ export default class ProceduralMeshObj extends Materials {
     this.shadowsCast = true;
     this.sceneBGL = o.sceneBGL;
     this.materialBGL = o.materialBGL;
-    this.uniformBufferBindGroupLayout = o.uniformBufferBindGroupLayout;
+    // Procedural meshes need one additional UV-scale uniform. Use a private
+    // compatible layout so regular and instanced meshes keep the shared layout.
+    this.uniformBufferBindGroupLayout = this.device.createBindGroupLayout({
+      label: 'proceduralMeshUniformBufferBindGroupLayout',
+      entries: [
+        {binding: 0, visibility: GPUShaderStage.VERTEX, buffer: {type: 'uniform'}},
+        {binding: 1, visibility: GPUShaderStage.VERTEX, buffer: {type: 'uniform'}},
+        {binding: 2, visibility: GPUShaderStage.VERTEX, buffer: {type: 'uniform'}},
+        {binding: 3, visibility: GPUShaderStage.VERTEX, buffer: {type: 'uniform'}},
+        {binding: 4, visibility: GPUShaderStage.VERTEX, buffer: {type: 'read-only-storage'}},
+        {binding: 5, visibility: GPUShaderStage.VERTEX, buffer: {type: 'uniform'}}
+      ]
+    });
 
-    if(o.physics.geometry !== 'Cloth') {
+    if(o.physics.geometry !== 'Cloth' && o.physics.geometry !== 'SoftBody') {
       this.dummyClothBuffer = o.dummyClothBuffer;
     }
     this._o = o;
@@ -394,7 +406,8 @@ export default class ProceduralMeshObj extends Materials {
         {binding: 1, visibility: GPUShaderStage.VERTEX, buffer: {type: 'uniform'}}, // bones
         {binding: 2, visibility: GPUShaderStage.VERTEX, buffer: {type: 'uniform'}}, // vertexAnim
         {binding: 3, visibility: GPUShaderStage.VERTEX, buffer: {type: 'uniform'}}, // morphBlend
-        {binding: 4, visibility: GPUShaderStage.VERTEX, buffer: {type: 'read-only-storage'}}
+        {binding: 4, visibility: GPUShaderStage.VERTEX, buffer: {type: 'read-only-storage'}},
+        {binding: 5, visibility: GPUShaderStage.VERTEX, buffer: {type: 'uniform'}}
       ]
     });
 
@@ -408,11 +421,13 @@ export default class ProceduralMeshObj extends Materials {
       ]
     });
 
-    if(this.o_.physics.geometry === 'Cloth') {
-      const maxClothParticles = 384;
+    if(this.o_.physics.geometry === 'Cloth' || this.o_.physics.geometry === 'SoftBody') {
+      const vertexCount = this.o_.physics.geometry === 'SoftBody'
+        ? Math.max(1, Math.ceil((this.o_.physics.vertices?.length || 0) / 3))
+        : 384;
       this.clothBuffer = this.device.createBuffer({
-        label: "Cloth Physics Storage Buffer",
-        size: maxClothParticles * 4 * Float32Array.BYTES_PER_ELEMENT,
+        label: this.o_.physics.geometry === 'SoftBody' ? "SoftBody Physics Storage Buffer" : "Cloth Physics Storage Buffer",
+        size: vertexCount * 4 * Float32Array.BYTES_PER_ELEMENT,
         usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
       });
     } else {
@@ -424,12 +439,15 @@ export default class ProceduralMeshObj extends Materials {
       clothBuffer: this.clothBuffer,
       enableCloth: (startIndex = 0) => {
         this.vertexAnim.active = true;
-        this.vertexAnimParams[1] |= VERTEX_ANIM_FLAGS.CLOTH; // Ensure you have a CLOTH flag in your literals
-        this.vertexAnimParams[28] = startIndex; // Store offset if needed in vertexAnimParams
+        const physicsFlag = this.o_.physics.geometry === 'SoftBody'
+          ? VERTEX_ANIM_FLAGS.SOFT_BODY
+          : VERTEX_ANIM_FLAGS.CLOTH;
+        this.vertexAnimParams[1] |= physicsFlag;
+        this.vertexAnimParams[28] = startIndex;
         this.updateVertexAnimBuffer();
       },
       disableCloth: () => {
-        this.vertexAnimParams[1] &= ~VERTEX_ANIM_FLAGS.CLOTH;
+        this.vertexAnimParams[1] &= ~(VERTEX_ANIM_FLAGS.CLOTH | VERTEX_ANIM_FLAGS.SOFT_BODY);
         this.vertexAnim.clothBuffer = null;
         this.updateVertexAnimBuffer();
         // this.updateModelBindGroup();
@@ -554,13 +572,15 @@ export default class ProceduralMeshObj extends Materials {
       size: 8,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
+    this.device.queue.writeBuffer(this.uvScaleBuffer, 0, new Float32Array([1.0, 1.0]));
 
     const entries = [
       {binding: 0, resource: {buffer: this.modelUniformBuffer}},
       {binding: 1, resource: {buffer: this.bonesBuffer}},
       {binding: 2, resource: {buffer: this.vertexAnimBuffer}},
       {binding: 3, resource: {buffer: this.morphBlendBuffer}},
-      {binding: 4, resource: {buffer: this.vertexAnim.clothBuffer, offset: 0, size: this.vertexAnim.clothBuffer.size, }}
+      {binding: 4, resource: {buffer: this.vertexAnim.clothBuffer, offset: 0, size: this.vertexAnim.clothBuffer.size, }},
+      {binding: 5, resource: {buffer: this.uvScaleBuffer}}
     ];
 
     this.modelBindGroup = this.device.createBindGroup({
@@ -694,6 +714,19 @@ export default class ProceduralMeshObj extends Materials {
       }
     });
     dispatchEvent(this.buildPipelineBucketsEvent);
+  }
+
+  setUVScale(x, y = x) {
+    // Recover safely if a prior/merged implementation left this property invalid.
+    if(!this.uvScaleBuffer || typeof this.uvScaleBuffer.destroy !== 'function') {
+      this.uvScaleBuffer = this.device.createBuffer({
+        label: 'Procedural Mesh UV Scale',
+        size: 8,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      });
+      this.device.queue.writeBuffer(this.uvScaleBuffer, 0, new Float32Array([1.0, 1.0]));
+    }
+    this.device.queue.writeBuffer(this.uvScaleBuffer, 0, new Float32Array([x, y]));
   }
 
   setMorphBlend(t) {

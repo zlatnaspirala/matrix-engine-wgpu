@@ -243,7 +243,10 @@ export class SpotLight {
         {binding: 1, visibility: GPUShaderStage.VERTEX, buffer: {type: 'uniform'}}, // bones
         {binding: 2, visibility: GPUShaderStage.VERTEX, buffer: {type: 'uniform'}}, // vertexAnim
         {binding: 3, visibility: GPUShaderStage.VERTEX, buffer: {type: 'uniform'}}, // morphBlend
-        {binding: 4, visibility: GPUShaderStage.VERTEX, buffer: {type: 'read-only-storage'}}
+        {binding: 4, visibility: GPUShaderStage.VERTEX, buffer: {type: 'read-only-storage'}},
+        // Procedural meshes carry UV scale at binding 5; keep the morph shadow
+        // layout compatible with their model bind group.
+        {binding: 5, visibility: GPUShaderStage.VERTEX, buffer: {type: 'uniform'}}
       ]
     });
 

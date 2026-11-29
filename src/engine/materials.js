@@ -236,8 +236,10 @@ export default class Materials {
     }
     this.isVideo = false;
     if(sampler) this.imageSampler = sampler;
-    // Recreate bind group only
-    this.createBindGroupForRender();
+    // A runtime texture replacement must not reuse a cached bind group:
+    // the cache key is material-based, while the texture resource has changed.
+    // Build a private bind group so other meshes sharing this material stay untouched.
+    this.createBindGroupForRender(this.material?.matKey ?? this.material?.pipelineKey, true);
   }
 
   changeMaterial(newType = 'graph', graphShader) {
@@ -762,7 +764,7 @@ export default class Materials {
     return this.glb.glbTextures[texIndex].createView();
   }
 
-  createBindGroupForRender(key) {
+  createBindGroupForRender(key, forceNew = false) {
     let textureResource = this.texture0.createView();
     if(this.material.useTextureFromGlb === true) {
       const material = this.skinnedNode.mesh.primitives[0].material;
@@ -771,7 +773,7 @@ export default class Materials {
     if(this.isVideo == true) return;
     key = JSON.stringify(key);
     // if(typeof this.material.share === 'undefined' || this.material.share == true) {
-    if(typeof this.material.share !== 'undefined' && this.material.share == true) {
+    if(!forceNew && typeof this.material.share !== 'undefined' && this.material.share == true) {
       if(!this.materialBindGroupCache._cache.has(key)) {
         // console.log('[CREATE NEW] materialBindGroup [key] = ', key);
         this.materialBindGroupCache._cache.set(key,

@@ -3,17 +3,39 @@
 
 [2.2.x]
  New postproccessing
+
+ - Added Google AI Studio projects:
+
+   - https://github.com/zlatnaspirala/the-beast-animator
+   
+   Browser-based Natural User Interface (NUI) motion capture studio that converts live webcam video, uploaded video tracks, and 478-point MediaPipe Face Mesh streams into **Mixamo-compatible `.bvh`** and **multi-animation `.glb`** files ready for **The Beast Engine (`matrix-engine-wgpu`)**, **Blender**, and **Mixamo (`mixamo.com`)** pipelines.
+
+
+   - https://github.com/zlatnaspirala/the-beast-block
+   like a tools - totally indipendent but distributed in engine repo.
+
+    A compact 3D blocking volume, level layout, and physics/asset metadata creator built for game engines.
+    - **Upstream Updates:** [https://github.com/zlatnaspirala/the-beast-block](https://github.com/zlatnaspirala/the-beast-block)
+    - **Distributed Into:** The Beast Engine — [https://github.com/zlatnaspirala/matrix-engine-wgpu](https://github.com/zlatnaspirala/matrix-engine-wgpu)
+    - **License:** [MIT](./LICENSE)
+
  - FXAA
  - GRADE
  - MotionBlurPass
  - CloudsVolumetric
  - CloudsVolumetric2
- - Networking is now modular 
+ - Networking is now modular/driven:
     - Kurento/Openvidu support
     - Native nodejs singnaling server (npm run dedicated)
-
     NETWORK API Level same :  NET DRIVE (kurento,node signaling)
 
+ - addHeightfield for AMMO ,cannonjs + example
+ - addVehicle for AMMO, cannonjs + example
+
+ - Test claude vs  chatgpt race gaem with the beast
+
+
+NET:
 ```js
 // Easy way
 freekyChat.net = activateNet2({
@@ -36,6 +58,39 @@ net = new NativeWebRTC({
 });
 
 ```
+
+```js
+carDemo.addProceduralMeshObj({
+  name: 'car-terrain',
+  position: {x: 0, y: 0, z: -10},
+  scale: [1, 1, 1],
+  geometryA: {
+    type: 'heightfield', size: 1, segments: terrainColumns - 1,
+    options: {
+      heightData: terrainHeights, columns: terrainColumns, rows: terrainRows,
+      elementSize: terrainElementSize
+    }
+  },
+  texturesPaths: ['res/icons/editor/chatgpt-gen-bg-inv.webp'],
+  material: {type: 'standard'},
+  physics: {enabled: false}
+});
+
+await carDemo.matrixPhysics.addHeightfield({
+  heightData: terrainHeights, columns: terrainColumns, rows: terrainRows,
+  elementSize: terrainElementSize, position: {x: 0, y: 0, z: -10},
+  friction: 1, name: 'car-terrain'
+});
+```
+
+
+Render warn log , this is price for better micro optimisation in render loop fn's.
+```js
+No bind group set at group index 3.
+ - While encoding [RenderPassEncoder "mainRenderPassDesc"].DrawIndexed(36, 1, 0, 0, 0).
+ - While finishing [CommandEncoder (unlabeled)].
+```
+
 
 
 [2.0.0]

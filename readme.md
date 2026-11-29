@@ -7,7 +7,10 @@
 ---
 
 ## Logo
-<img width="256" height="256" src="https://github.com/zlatnaspirala/matrix-engine-wgpu/blob/main/public/res/icons/512.webp?raw=true" />
+
+<img width="400" height="400" src="https://raw.githubusercontent.com/zlatnaspirala/matrix-engine-wgpu/refs/heads/main/non-project-files/logo-origin.png?raw=true" />
+
+>_Logo includes the official WebGPU logo. WebGPU logo by W3C Licensed under Creative Commons Attribution 4.0_
 
 ---
 
@@ -69,9 +72,12 @@ Code Creator does not need its own JavaScript bundle; use it from the watcher bu
 https://github.com/user-attachments/assets/d7d647e4-2672-488f-a1c7-cf8706e34fd8
 
 
-## Navite hybrid port
+## Native hybrid port
   Ported on android (used android studio) Page examples.html:
  - https://play.google.com/store/apps/details?id=nikolalukic.beast.engine&pli=1
+
+>_The Beast Native builds (Android) logo._
+<img width="128" height="128" src="https://github.com/zlatnaspirala/matrix-engine-wgpu/blob/main/public/res/icons/512.webp?raw=true" />
 
 
 ## Roadmap/sync to external parts
@@ -1137,6 +1143,21 @@ if (this.teams.length > 0)
  - It will be deeply integrated with rocketcraftingserver NodeJS MongoDB.
 
 
+### Physics support 
+
+AMMO    - primitives, cloths, Vehicle, softbodys(heavy cpu)
+JOLT    - primitives, cloths, softbodys
+CANNOJS - primitives, cloths, softbodys
+
+Examples for ammo:
+```js
+const vid = await carDemo.matrixPhysics.addVehicle(chassis, wheels, {
+  name: 'car', position: {x: 0, y: 3, z: -10}, rotation: {x: 0, y: 180, z: 0},
+  scale: [1, 0.5, 2], mass: 800,
+  vehicle: {wheelRadius: 0.5}
+});
+```
+
 ### About URLParams
 
 Built-in URL parameter checks support multilingual settings. Multilingual support is also available as a built-in option.
@@ -1471,6 +1492,9 @@ You may use, modify, and sell projects based on this code, provided that you kee
 
   Buildin FluidEffect class inspired by great job of Pavel (super fast solution):
   https://github.com/PavelDoGreat/WebGL-Fluid-Simulation
+
+
+  https://www.artstation.com/marketplace/library/VRl2A/638221/free-zbrush-model-alien-high-poly-ztl
 
 ---
 

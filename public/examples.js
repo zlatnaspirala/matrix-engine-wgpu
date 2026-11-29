@@ -11598,6 +11598,17 @@ var CameraPath = class _CameraPath {
     return 1;
   }
 };
+async function loadTextureView(device2, url) {
+  const bmp = await createImageBitmap(await (await fetch(url)).blob());
+  const tex = device2.createTexture({
+    size: [bmp.width, bmp.height],
+    format: "rgba8unorm",
+    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT
+    // required by copyExternalImageToTexture
+  });
+  device2.queue.copyExternalImageToTexture({ source: bmp }, { texture: tex }, [bmp.width, bmp.height]);
+  return tex.createView();
+}
 
 // src/me-config.js
 window.urlQ = urlQuery;
@@ -13991,6 +14002,11 @@ var WASDCamera = class _WASDCamera {
   rotationSpeed = 1;
   _dirtyAngle = true;
   usePointerEvents = false;
+  followMe = null;
+  // any {x, y, z}, e.g. mesh.position
+  followOffset = new Float32Array([0, 6, 14]);
+  followSmooth = 0.1;
+  // 1 = rigid, lower = softer
   static HALF_PI = Math.PI * 0.5;
   constructor(options2 = {}) {
     if (options2.position) {
@@ -14280,6 +14296,7 @@ var WASDCamera = class _WASDCamera {
   }
   // WASD MOVEMENT
   _applyDigitalMovement() {
+    if (this.followMe) return;
     const d2 = this._digital;
     if (d2 === 0) return;
     const right2 = this.right;
@@ -14356,6 +14373,29 @@ var WASDCamera = class _WASDCamera {
     this.yaw = y3;
     this._dirtyAngle = true;
   };
+  // FOLLOW (call updateFollow() from an autoUpdate item)
+  setFollow = (target, offset, smooth) => {
+    this.followMe = target;
+    if (offset) this.followOffset.set(offset);
+    if (smooth !== void 0) this.followSmooth = smooth;
+    this._dirtyAngle = true;
+  };
+  clearFollow = () => {
+    this.followMe = null;
+  };
+  updateFollow() {
+    const t3 = this.followMe;
+    if (!t3) return;
+    const p2 = this.position, o3 = this.followOffset, k2 = this.followSmooth;
+    const dx = t3.x + o3[0] - p2[0];
+    const dy = t3.y + o3[1] - p2[1];
+    const dz = t3.z + o3[2] - p2[2];
+    if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) < 5e-4) return;
+    p2[0] += dx * k2;
+    p2[1] += dy * k2;
+    p2[2] += dz * k2;
+    this._dirtyAngle = true;
+  }
   // LOOK CONTROL
   setLookEnabled = (enabled) => {
     this._lookDisabled = !enabled;
@@ -16086,14 +16126,14 @@ var Position = class {
   get Z() {
     return parseFloat(this.z);
   }
-  setPosition(newx, newy, newz) {
+  setPosition(newx, newy, newz, EMIT = false) {
     this.x = newx;
     this.y = newy;
     this.z = newz;
     this.targetX = newx;
     this.targetY = newy;
     this.targetZ = newz;
-    this.inMove = true;
+    if (EMIT === true) this.inMove = true;
   }
 };
 var Rotation = class {
@@ -16375,6 +16415,7 @@ const ANIM_NOISE: u32 = 16u;
 const ANIM_OCEAN: u32 = 32u;
 
 const ANIM_CLOTH: u32 = 128u;
+const ANIM_SOFT_BODY: u32 = 256u;
 
 fn applyWave(pos: vec3f) -> vec3f {
   let wave = sin(pos.x * vertexAnim.waveFrequency + vertexAnim.time * vertexAnim.waveSpeed) * 
@@ -16490,7 +16531,7 @@ fn main(
   let flags = u32(vertexAnim.flags);
 
   // If cloth simulation is active via flags, read position directly from the cloth storage buffer!
-  if ((flags & ANIM_CLOTH) != 0u) {
+  if ((flags & (ANIM_CLOTH | ANIM_SOFT_BODY)) != 0u) {
     basePosition = clothBuffer[vertexIndex].xyz;
   }
 
@@ -16498,13 +16539,18 @@ fn main(
   var finalPos  = skinned.position.xyz;
   var finalNorm = skinned.normal;
 
-  if ((flags & ~ANIM_CLOTH) != 0u && vertexAnim.globalIntensity > 0.0) {
+  if ((flags & ~(ANIM_CLOTH | ANIM_SOFT_BODY)) != 0u && vertexAnim.globalIntensity > 0.0) {
     let animated = applyVertexAnimation(finalPos, finalNorm);
     finalPos  = animated.position.xyz;
     finalNorm = animated.normal;
   }
 
-  let worldPos = model.modelMatrix * vec4f(finalPos, 1.0);
+  // SoftBody positions are already in world space from the physics worker.
+  let worldPos = select(
+    model.modelMatrix * vec4f(finalPos, 1.0),
+    vec4f(finalPos, 1.0),
+    (flags & ANIM_SOFT_BODY) != 0u
+  );
   let normalMatrix = mat3x3f(
     model.modelMatrix[0].xyz,
     model.modelMatrix[1].xyz,
@@ -16517,7 +16563,11 @@ fn main(
 
   // test
   // output.fragNorm = vec3f(0.0, 1.0, 0.0);
-  output.fragNorm  = normalize(normalMatrix * finalNorm);
+  output.fragNorm  = normalize(select(
+    normalMatrix * finalNorm,
+    finalNorm,
+    (flags & ANIM_SOFT_BODY) != 0u
+  ));
   
   output.uv        = uv * uvScale;
   return output;
@@ -20412,7 +20462,7 @@ var Materials = class {
     }
     this.isVideo = false;
     if (sampler) this.imageSampler = sampler;
-    this.createBindGroupForRender();
+    this.createBindGroupForRender(this.material?.matKey ?? this.material?.pipelineKey, true);
   }
   changeMaterial(newType = "graph", graphShader) {
     this.material.fromGraph = graphShader;
@@ -20873,7 +20923,7 @@ var Materials = class {
     const texIndex = texInfo.index;
     return this.glb.glbTextures[texIndex].createView();
   }
-  createBindGroupForRender(key) {
+  createBindGroupForRender(key, forceNew = false) {
     let textureResource = this.texture0.createView();
     if (this.material.useTextureFromGlb === true) {
       const material = this.skinnedNode.mesh.primitives[0].material;
@@ -20881,7 +20931,7 @@ var Materials = class {
     }
     if (this.isVideo == true) return;
     key = JSON.stringify(key);
-    if (typeof this.material.share !== "undefined" && this.material.share == true) {
+    if (!forceNew && typeof this.material.share !== "undefined" && this.material.share == true) {
       if (!this.materialBindGroupCache._cache.has(key)) {
         this.materialBindGroupCache._cache.set(
           key,
@@ -22719,6 +22769,22 @@ fn fsMain(input : VSOut) -> FragOut {
 var GeometryFactory = class _GeometryFactory {
   static create(type2, size2 = 1, segments = 16, options2 = {}) {
     switch (type2) {
+      case "heightfield":
+        return _GeometryFactory.heightfield(options2.heightData, options2.columns, options2.rows, options2.elementSize || 1);
+      case "terrain":
+        return _GeometryFactory.createTerrain(options2.preset || "rollingHills", options2);
+      case "rollingHills":
+        return _GeometryFactory.createRollingHills(options2);
+      case "halfPipe":
+        return _GeometryFactory.createHalfPipe(options2);
+      case "bigHill":
+        return _GeometryFactory.createBigHill(options2);
+      case "valley":
+        return _GeometryFactory.createValley(options2);
+      case "ridge":
+        return _GeometryFactory.createRidge(options2);
+      case "crater":
+        return _GeometryFactory.createCrater(options2);
       case "quad":
         return _GeometryFactory.quad(size2);
       case "cube":
@@ -22777,6 +22843,152 @@ var GeometryFactory = class _GeometryFactory {
       default:
         throw new Error(`Unknown geometry: ${type2}`);
     }
+  }
+  static heightfield(heightData, columns, rows, elementSize = 1) {
+    if (!heightData || !Number.isInteger(columns) || !Number.isInteger(rows) || columns < 2 || rows < 2 || heightData.length !== columns * rows) {
+      throw new RangeError("heightfield requires heightData with columns * rows samples and dimensions >= 2");
+    }
+    const positions = new Float32Array(columns * rows * 3);
+    const uvs = new Float32Array(columns * rows * 2);
+    const vertexCount = columns * rows;
+    if (vertexCount > 65535) {
+      throw new RangeError("ProceduralMeshObj currently uses uint16 indices; heightfield must contain <= 65535 vertices");
+    }
+    const indices = new Uint16Array((columns - 1) * (rows - 1) * 6);
+    const halfX = (columns - 1) * elementSize * 0.5;
+    const halfZ = (rows - 1) * elementSize * 0.5;
+    for (let z2 = 0; z2 < rows; z2++) {
+      for (let x3 = 0; x3 < columns; x3++) {
+        const i2 = z2 * columns + x3;
+        positions[i2 * 3] = x3 * elementSize - halfX;
+        positions[i2 * 3 + 1] = heightData[i2];
+        positions[i2 * 3 + 2] = z2 * elementSize - halfZ;
+        uvs[i2 * 2] = x3 / (columns - 1);
+        uvs[i2 * 2 + 1] = z2 / (rows - 1);
+      }
+    }
+    let t3 = 0;
+    for (let z2 = 0; z2 < rows - 1; z2++) {
+      for (let x3 = 0; x3 < columns - 1; x3++) {
+        const a2 = z2 * columns + x3, b2 = a2 + 1, c2 = a2 + columns, d2 = c2 + 1;
+        indices[t3++] = a2;
+        indices[t3++] = c2;
+        indices[t3++] = b2;
+        indices[t3++] = b2;
+        indices[t3++] = c2;
+        indices[t3++] = d2;
+      }
+    }
+    return { positions, uvs, indices };
+  }
+  /**
+   * Procedural heightmap presets.
+   * All presets return standard heightfield geometry: positions, uvs and indices.
+   * options: columns, rows, elementSize, baseHeight, heightScale, seed-independent shape controls.
+   */
+  static createTerrain(type2 = "rollingHills", options2 = {}) {
+    const columns = options2.columns || 65;
+    const rows = options2.rows || 65;
+    const elementSize = options2.elementSize ?? 2;
+    const baseHeight = options2.baseHeight ?? 2.5;
+    const heightScale = options2.heightScale ?? 1;
+    if (!Number.isInteger(columns) || !Number.isInteger(rows) || columns < 2 || rows < 2) {
+      throw new RangeError("Terrain columns and rows must be integers >= 2");
+    }
+    if (columns * rows > 65535) {
+      throw new RangeError("Terrain must contain <= 65535 vertices for uint16 heightfield indices");
+    }
+    const heights = new Float32Array(columns * rows);
+    const maxX = (columns - 1) * 0.5;
+    const maxZ = (rows - 1) * 0.5;
+    const smooth = (a2, b2, x3) => {
+      const t3 = Math.max(0, Math.min(1, (x3 - a2) / (b2 - a2)));
+      return t3 * t3 * (3 - 2 * t3);
+    };
+    const gauss = (x3, z2, cx, cz, sx, sz) => {
+      const dx = (x3 - cx) / sx, dz = (z2 - cz) / sz;
+      return Math.exp(-(dx * dx + dz * dz) * 0.5);
+    };
+    for (let z2 = 0; z2 < rows; z2++) {
+      for (let x3 = 0; x3 < columns; x3++) {
+        const nx = (x3 - maxX) / maxX;
+        const nz = (z2 - maxZ) / maxZ;
+        const radial = Math.sqrt(nx * nx + nz * nz);
+        let h2 = 0;
+        switch (type2) {
+          case "rollingHills":
+          case "hills":
+            h2 = Math.sin(nx * 5.2) * Math.cos(nz * 4.4) * 1.15 + Math.sin((nx + nz) * 3.1) * 0.55 + Math.max(0, 1 - radial * radial) * 0.8;
+            break;
+          case "halfPipe": {
+            const edge = Math.abs(nx);
+            const bowl = Math.pow(Math.min(1, edge), 1.75);
+            const wall = smooth(options2.wallStart ?? 0.48, options2.wallEnd ?? 0.9, edge);
+            h2 = bowl * (options2.depth ?? 3.2) + wall * (options2.wallHeight ?? 1.4);
+            h2 += Math.sin(nz * 5 + nx * 2) * 0.08;
+            break;
+          }
+          case "bigHill":
+          case "mountain": {
+            const peak = gauss(nx, nz, options2.peakX ?? 0, options2.peakZ ?? 0, options2.width ?? 0.34, options2.depth ?? 0.34);
+            const shoulder = gauss(nx, nz, options2.peakX ?? 0, options2.peakZ ?? 0, 0.68, 0.62);
+            h2 = peak * (options2.height ?? 7.5) + shoulder * 1.25;
+            h2 += Math.sin(nx * 10 + nz * 4) * Math.cos(nz * 8) * peak * 0.35;
+            break;
+          }
+          case "valley": {
+            const valleyWidth = options2.valleyWidth ?? 0.24;
+            const ridgeL = gauss(nx, nz, -0.62, 0, 0.36, 0.95);
+            const ridgeR = gauss(nx, nz, 0.62, 0, 0.36, 0.95);
+            const valley = gauss(nx, nz, 0, 0, valleyWidth, 0.95);
+            h2 = (ridgeL + ridgeR) * (options2.ridgeHeight ?? 4.5) - valley * (options2.valleyDepth ?? 1.2);
+            h2 += Math.sin(nz * 6 + nx * 2) * 0.22;
+            break;
+          }
+          case "ridge": {
+            const ridgeLine = Math.sin(nz * (options2.winding ?? 2.4)) * 0.28;
+            const distance2 = Math.abs(nx - ridgeLine);
+            h2 = Math.exp(-distance2 * (options2.sharpness ?? 10)) * (options2.height ?? 5);
+            h2 += Math.sin(nz * 9) * Math.exp(-distance2 * 4) * 0.35;
+            break;
+          }
+          case "crater": {
+            const radius = options2.radius ?? 0.48;
+            const rim = Math.exp(-Math.pow((radial - radius) / (options2.rimWidth ?? 0.09), 2)) * (options2.rimHeight ?? 2.4);
+            const basin = -Math.exp(-Math.pow(radial / (radius * 0.72), 2)) * (options2.craterDepth ?? 2.2);
+            h2 = rim + basin + gauss(nx, nz, 0, 0, 0.95, 0.95) * 0.4;
+            break;
+          }
+          default:
+            throw new Error(`Unknown terrain preset: ${type2}`);
+        }
+        heights[z2 * columns + x3] = baseHeight + h2 * heightScale;
+      }
+    }
+    const geometry = _GeometryFactory.heightfield(heights, columns, rows, elementSize);
+    geometry.heightData = heights;
+    geometry.columns = columns;
+    geometry.rows = rows;
+    geometry.elementSize = elementSize;
+    return geometry;
+  }
+  static createRollingHills(options2 = {}) {
+    return _GeometryFactory.createTerrain("rollingHills", options2);
+  }
+  static createHalfPipe(options2 = {}) {
+    return _GeometryFactory.createTerrain("halfPipe", options2);
+  }
+  static createBigHill(options2 = {}) {
+    return _GeometryFactory.createTerrain("bigHill", options2);
+  }
+  static createValley(options2 = {}) {
+    return _GeometryFactory.createTerrain("valley", options2);
+  }
+  static createRidge(options2 = {}) {
+    return _GeometryFactory.createTerrain("ridge", options2);
+  }
+  static createCrater(options2 = {}) {
+    return _GeometryFactory.createTerrain("crater", options2);
   }
   static computeFlatNormals(positions, indices) {
     const normals = new Float32Array(positions.length);
@@ -24923,8 +25135,10 @@ var VERTEX_ANIM_FLAGS = {
   // 32
   DISPLACEMENT: 1 << 6,
   // 64
-  CLOTH: 1 << 7
+  CLOTH: 1 << 7,
   // 128
+  SOFT_BODY: 1 << 8
+  // 256
 };
 
 // src/shaders/standalone/pointer.effect.js
@@ -25970,7 +26184,7 @@ var MEMeshObj = class extends Materials {
     this.sceneBGL = o3.sceneBGL;
     this.materialBGL = o3.materialBGL;
     this.uniformBufferBindGroupLayout = o3.uniformBufferBindGroupLayout;
-    if (o3.physics.geometry !== "Cloth") {
+    if (o3.physics.geometry !== "Cloth" && o3.physics.geometry !== "SoftBody") {
       this.dummyClothBuffer = o3.dummyClothBuffer;
     }
     this.useScale = o3.useScale || false;
@@ -26241,7 +26455,7 @@ var MEMeshObj = class extends Materials {
       }
       this.vertexNormalsBuffer = this.device.createBuffer({
         size: this.mesh.vertexNormals.length * Float32Array.BYTES_PER_ELEMENT,
-        usage: GPUBufferUsage.VERTEX,
+        usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
         mappedAtCreation: true
       });
       {
@@ -26371,11 +26585,11 @@ var MEMeshObj = class extends Materials {
         size: this.vertexAnimParams.byteLength,
         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
       });
-      if (o_.physics.geometry === "Cloth") {
-        const maxClothParticles = 384;
+      if (o_.physics.geometry === "Cloth" || o_.physics.geometry === "SoftBody") {
+        const vertexCount = o_.physics.geometry === "SoftBody" ? Math.max(1, Math.ceil((o_.physics.vertices?.length || 0) / 3)) : 384;
         this.clothBuffer = this.device.createBuffer({
-          label: "ClothPhysicsStorage",
-          size: maxClothParticles * 4 * Float32Array.BYTES_PER_ELEMENT,
+          label: o_.physics.geometry === "SoftBody" ? "SoftBody Physics Storage" : "ClothPhysicsStorage",
+          size: vertexCount * 4 * Float32Array.BYTES_PER_ELEMENT,
           usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
         });
       } else {
@@ -26386,12 +26600,13 @@ var MEMeshObj = class extends Materials {
         clothBuffer: this.clothBuffer,
         enableCloth: (startIndex = 0) => {
           this.vertexAnim.active = true;
-          this.vertexAnimParams[1] |= VERTEX_ANIM_FLAGS.CLOTH;
+          const physicsFlag = o_.physics.geometry === "SoftBody" ? VERTEX_ANIM_FLAGS.SOFT_BODY : VERTEX_ANIM_FLAGS.CLOTH;
+          this.vertexAnimParams[1] |= physicsFlag;
           this.vertexAnimParams[28] = startIndex;
           this.updateVertexAnimBuffer();
         },
         disableCloth: () => {
-          this.vertexAnimParams[1] &= ~VERTEX_ANIM_FLAGS.CLOTH;
+          this.vertexAnimParams[1] &= ~(VERTEX_ANIM_FLAGS.CLOTH | VERTEX_ANIM_FLAGS.SOFT_BODY);
           this.vertexAnim.clothBuffer = null;
           this.updateVertexAnimBuffer();
         },
@@ -27893,6 +28108,7 @@ struct VertexAnimParams {
 @group(2) @binding(2) var<uniform> vertexAnim: VertexAnimParams;
 @group(2) @binding(3) var<uniform> morphBlend: f32;
 @group(2) @binding(4) var<storage, read> clothBuffer: array<vec4f>;
+@group(2) @binding(5) var<uniform> uvScale: vec2f;
 
 const ANIM_WAVE: u32 = 1u;
 const ANIM_WIND: u32 = 2u;
@@ -28003,7 +28219,7 @@ fn main(@builtin(vertex_index) vertexIndex: u32, input: VertexInput) -> VertexOu
     output.shadowPos = scene.lightViewProjMatrix * worldPos;
     // output.fragNorm  = norm;
     output.fragNorm  = normalize(normalMatrix*blendedNormal);
-    output.uv        = input.uv;
+    output.uv        = input.uv * uvScale;
     return output;
   }
 
@@ -28029,7 +28245,7 @@ fn main(@builtin(vertex_index) vertexIndex: u32, input: VertexInput) -> VertexOu
   output.fragPos   = worldPos.xyz;
   output.shadowPos = scene.lightViewProjMatrix * worldPos;
   output.fragNorm  = normalize(normalMatrix * blendedNormal);
-  output.uv        = input.uv;
+  output.uv        = input.uv * uvScale;
 
   return output;
 }
@@ -28395,7 +28611,10 @@ var SpotLight = class {
         // vertexAnim
         { binding: 3, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } },
         // morphBlend
-        { binding: 4, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } }
+        { binding: 4, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },
+        // Procedural meshes carry UV scale at binding 5; keep the morph shadow
+        // layout compatible with their model bind group.
+        { binding: 5, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } }
       ]
     });
     this.shadowPipeline = this.device.createRenderPipeline({
@@ -47724,34 +47943,52 @@ function rayIntersectsAABB(rayOrigin, rayDirection, boxMin, boxMax) {
   return { t: t3, hitPoint };
 }
 function computeWorldVertsAndAABB(object) {
-  if (object._aabbCache && object._aabbCache.x === object.position.x && object._aabbCache.y === object.position.y && object._aabbCache.z === object.position.z) {
-    return object._aabbCache;
+  const mesh = object.meshA || object.mesh;
+  const verts = mesh?.vertices;
+  if (!verts?.length) return null;
+  let local2 = mesh._raycastLocalAABB;
+  if (!local2 || local2.vertices !== verts || local2.length !== verts.length) {
+    const min3 = [Infinity, Infinity, Infinity];
+    const max3 = [-Infinity, -Infinity, -Infinity];
+    for (let i2 = 0; i2 < verts.length; i2 += 3) {
+      const x3 = verts[i2], y3 = verts[i2 + 1], z2 = verts[i2 + 2];
+      if (x3 < min3[0]) min3[0] = x3;
+      if (y3 < min3[1]) min3[1] = y3;
+      if (z2 < min3[2]) min3[2] = z2;
+      if (x3 > max3[0]) max3[0] = x3;
+      if (y3 > max3[1]) max3[1] = y3;
+      if (z2 > max3[2]) max3[2] = z2;
+    }
+    local2 = mesh._raycastLocalAABB = { vertices: verts, length: verts.length, min: min3, max: max3 };
   }
   const modelMatrix = object.getModelMatrix(object.position, true);
-  const min2 = [Infinity, Infinity, Infinity];
-  const max2 = [-Infinity, -Infinity, -Infinity];
-  const verts = object.meshA ? object.meshA.vertices : object.mesh.vertices;
-  for (let i2 = 0; i2 < verts.length; i2 += 3) {
-    const world = vec3Impl.transformMat4(
-      [verts[i2], verts[i2 + 1], verts[i2 + 2]],
-      modelMatrix
-    );
-    min2[0] = Math.min(min2[0], world[0]);
-    min2[1] = Math.min(min2[1], world[1]);
-    min2[2] = Math.min(min2[2], world[2]);
-    max2[0] = Math.max(max2[0], world[0]);
-    max2[1] = Math.max(max2[1], world[1]);
-    max2[2] = Math.max(max2[2], world[2]);
+  const box = object._aabbCache || (object._aabbCache = {
+    boxMin: [Infinity, Infinity, Infinity],
+    boxMax: [-Infinity, -Infinity, -Infinity]
+  });
+  const min2 = box.boxMin, max2 = box.boxMax;
+  min2[0] = min2[1] = min2[2] = Infinity;
+  max2[0] = max2[1] = max2[2] = -Infinity;
+  const lx = local2.min, hx = local2.max;
+  for (let mask = 0; mask < 8; mask++) {
+    const x3 = mask & 1 ? hx[0] : lx[0];
+    const y3 = mask & 2 ? hx[1] : lx[1];
+    const z2 = mask & 4 ? hx[2] : lx[2];
+    const wx = modelMatrix[0] * x3 + modelMatrix[4] * y3 + modelMatrix[8] * z2 + modelMatrix[12];
+    const wy = modelMatrix[1] * x3 + modelMatrix[5] * y3 + modelMatrix[9] * z2 + modelMatrix[13];
+    const wz = modelMatrix[2] * x3 + modelMatrix[6] * y3 + modelMatrix[10] * z2 + modelMatrix[14];
+    if (wx < min2[0]) min2[0] = wx;
+    if (wy < min2[1]) min2[1] = wy;
+    if (wz < min2[2]) min2[2] = wz;
+    if (wx > max2[0]) max2[0] = wx;
+    if (wy > max2[1]) max2[1] = wy;
+    if (wz > max2[2]) max2[2] = wz;
   }
-  object._aabbCache = {
-    modelMatrix,
-    boxMin: min2,
-    boxMax: max2,
-    x: object.position.x,
-    y: object.position.y,
-    z: object.position.z
-  };
-  return object._aabbCache;
+  box.modelMatrix = modelMatrix;
+  box.x = object.position.x;
+  box.y = object.position.y;
+  box.z = object.position.z;
+  return box;
 }
 function dispatchRayHitEvent(canvas, data) {
   const e2 = data.eventName === "click" ? rayHitEventClick : data.eventName === "mousedown" ? rayHitEventMouseDown : rayHitEventMouseMove;
@@ -47779,8 +48016,10 @@ function addRaycastsListener(canvasId = "canvas1", eventName = "click") {
     const { rayOrigin, rayDirection, screen: screen2 } = getRayFromMouse(event, canvas, camera);
     let closestHit = null;
     for (const object of app.mainRenderBundle) {
-      if (!object.raycast?.enabled) continue;
-      const { boxMin, boxMax } = computeWorldVertsAndAABB(object);
+      if (!object?.raycast?.enabled || typeof object.getModelMatrix !== "function") continue;
+      const bounds = computeWorldVertsAndAABB(object);
+      if (!bounds) continue;
+      const { boxMin, boxMax } = bounds;
       const hitAABB = rayIntersectsAABB(rayOrigin, rayDirection, boxMin, boxMax);
       if (!hitAABB) continue;
       const sphereHit = rayIntersectsSphere(rayOrigin, rayDirection, object.position, object.raycast.radius);
@@ -47891,8 +48130,18 @@ var ProceduralMeshObj = class extends Materials {
     this.shadowsCast = true;
     this.sceneBGL = o3.sceneBGL;
     this.materialBGL = o3.materialBGL;
-    this.uniformBufferBindGroupLayout = o3.uniformBufferBindGroupLayout;
-    if (o3.physics.geometry !== "Cloth") {
+    this.uniformBufferBindGroupLayout = this.device.createBindGroupLayout({
+      label: "proceduralMeshUniformBufferBindGroupLayout",
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } },
+        { binding: 1, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } },
+        { binding: 2, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } },
+        { binding: 3, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } },
+        { binding: 4, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },
+        { binding: 5, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } }
+      ]
+    });
+    if (o3.physics.geometry !== "Cloth" && o3.physics.geometry !== "SoftBody") {
       this.dummyClothBuffer = o3.dummyClothBuffer;
     }
     this._o = o3;
@@ -48222,7 +48471,8 @@ var ProceduralMeshObj = class extends Materials {
         // vertexAnim
         { binding: 3, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } },
         // morphBlend
-        { binding: 4, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } }
+        { binding: 4, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },
+        { binding: 5, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } }
       ]
     });
     this.shadowBindGroupLayout = this.device.createBindGroupLayout({
@@ -48237,11 +48487,11 @@ var ProceduralMeshObj = class extends Materials {
         // morphBlend
       ]
     });
-    if (this.o_.physics.geometry === "Cloth") {
-      const maxClothParticles = 384;
+    if (this.o_.physics.geometry === "Cloth" || this.o_.physics.geometry === "SoftBody") {
+      const vertexCount = this.o_.physics.geometry === "SoftBody" ? Math.max(1, Math.ceil((this.o_.physics.vertices?.length || 0) / 3)) : 384;
       this.clothBuffer = this.device.createBuffer({
-        label: "Cloth Physics Storage Buffer",
-        size: maxClothParticles * 4 * Float32Array.BYTES_PER_ELEMENT,
+        label: this.o_.physics.geometry === "SoftBody" ? "SoftBody Physics Storage Buffer" : "Cloth Physics Storage Buffer",
+        size: vertexCount * 4 * Float32Array.BYTES_PER_ELEMENT,
         usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
       });
     } else {
@@ -48252,12 +48502,13 @@ var ProceduralMeshObj = class extends Materials {
       clothBuffer: this.clothBuffer,
       enableCloth: (startIndex = 0) => {
         this.vertexAnim.active = true;
-        this.vertexAnimParams[1] |= VERTEX_ANIM_FLAGS.CLOTH;
+        const physicsFlag = this.o_.physics.geometry === "SoftBody" ? VERTEX_ANIM_FLAGS.SOFT_BODY : VERTEX_ANIM_FLAGS.CLOTH;
+        this.vertexAnimParams[1] |= physicsFlag;
         this.vertexAnimParams[28] = startIndex;
         this.updateVertexAnimBuffer();
       },
       disableCloth: () => {
-        this.vertexAnimParams[1] &= ~VERTEX_ANIM_FLAGS.CLOTH;
+        this.vertexAnimParams[1] &= ~(VERTEX_ANIM_FLAGS.CLOTH | VERTEX_ANIM_FLAGS.SOFT_BODY);
         this.vertexAnim.clothBuffer = null;
         this.updateVertexAnimBuffer();
       },
@@ -48384,12 +48635,14 @@ var ProceduralMeshObj = class extends Materials {
       size: 8,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
     });
+    this.device.queue.writeBuffer(this.uvScaleBuffer, 0, new Float32Array([1, 1]));
     const entries = [
       { binding: 0, resource: { buffer: this.modelUniformBuffer } },
       { binding: 1, resource: { buffer: this.bonesBuffer } },
       { binding: 2, resource: { buffer: this.vertexAnimBuffer } },
       { binding: 3, resource: { buffer: this.morphBlendBuffer } },
-      { binding: 4, resource: { buffer: this.vertexAnim.clothBuffer, offset: 0, size: this.vertexAnim.clothBuffer.size } }
+      { binding: 4, resource: { buffer: this.vertexAnim.clothBuffer, offset: 0, size: this.vertexAnim.clothBuffer.size } },
+      { binding: 5, resource: { buffer: this.uvScaleBuffer } }
     ];
     this.modelBindGroup = this.device.createBindGroup({
       label: "modelBindGroup mesh",
@@ -48515,6 +48768,17 @@ var ProceduralMeshObj = class extends Materials {
       }
     });
     dispatchEvent(this.buildPipelineBucketsEvent);
+  }
+  setUVScale(x3, y3 = x3) {
+    if (!this.uvScaleBuffer || typeof this.uvScaleBuffer.destroy !== "function") {
+      this.uvScaleBuffer = this.device.createBuffer({
+        label: "Procedural Mesh UV Scale",
+        size: 8,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
+      });
+      this.device.queue.writeBuffer(this.uvScaleBuffer, 0, new Float32Array([1, 1]));
+    }
+    this.device.queue.writeBuffer(this.uvScaleBuffer, 0, new Float32Array([x3, y3]));
   }
   setMorphBlend(t3) {
     this.morphBlend = Math.max(0, Math.min(1, t3));
@@ -50652,8 +50916,8 @@ var cullingPass = function() {
           l2 = mesh.materialBindGroup;
         }
         pass.setBindGroup(2, mesh.modelBindGroup);
-        if (mesh.material.type === "mirror") pass.setBindGroup(3, mesh.mirrorBindGroup);
-        if (mesh.material.type === "water") pass.setBindGroup(3, mesh.waterBindGroup);
+        if (mesh.mirrorBindGroup) pass.setBindGroup(3, mesh.mirrorBindGroup);
+        if (mesh.waterBindGroup) pass.setBindGroup(3, mesh.waterBindGroup);
         mesh.drawElements(pass);
       }
     }
@@ -50663,8 +50927,8 @@ var cullingPass = function() {
         if (mesh.isVideo && !mesh.videoFrameReady) continue;
         pass.setBindGroup(1, mesh.materialBindGroup);
         pass.setBindGroup(2, mesh.modelBindGroup);
-        if (mesh.material.type === "mirror") pass.setBindGroup(3, mesh.mirrorBindGroup);
-        if (mesh.material.type === "water") pass.setBindGroup(3, mesh.waterBindGroup);
+        if (mesh.mirrorBindGroup) pass.setBindGroup(3, mesh.mirrorBindGroup);
+        if (mesh.waterBindGroup) pass.setBindGroup(3, mesh.waterBindGroup);
         mesh.drawElements(pass);
       }
     }
@@ -50719,13 +50983,19 @@ var cullingPass = function() {
       this._lastCanvasTex = canvasTexture;
       this._canvasView = canvasTexture.createView();
     }
-    if (this.bloomPass.enabled === true) this.bloomPass.render(commandEncoder, this.bloomOutputTex.createView());
+    if (this.bloomPass.enabled === true) this.bloomPass.render(commandEncoder, this._bloomOutputView);
     this.finalPS.colorAttachments[0].view = this._canvasView;
-    pass = commandEncoder.beginRenderPass(this.finalPS);
-    pass.setPipeline(this.presentPipeline);
-    pass.setBindGroup(0, this._activeBindGroup);
-    pass.draw(6);
-    pass.end();
+    if (this.fxaaPass.enabled === true) {
+      const hdrView = this.bloomPass.enabled ? this._bloomOutputView : this.sceneTextureView;
+      const ssrView = this.ssrPass.enabled ? this.ssrPass.ssrOutputView : this._dummySSRView;
+      this.fxaaPass.render(commandEncoder, hdrView, ssrView, this._canvasView);
+    } else {
+      pass = commandEncoder.beginRenderPass(this.finalPS);
+      pass.setPipeline(this.presentPipeline);
+      pass.setBindGroup(0, this._activeBindGroup);
+      pass.draw(6);
+      pass.end();
+    }
     this.submitQueue[0] = commandEncoder.finish();
     this.device.queue.submit(this.submitQueue);
     this.submitQueue[0] = null;
@@ -50780,8 +51050,8 @@ var noShadowPass = function() {
           l2 = mesh.materialBindGroup;
         }
         pass.setBindGroup(2, mesh.modelBindGroup);
-        if (mesh.material.type === "mirror") pass.setBindGroup(3, mesh.mirrorBindGroup);
-        if (mesh.material.type === "water") pass.setBindGroup(3, mesh.waterBindGroup);
+        if (mesh.mirrorBindGroup) pass.setBindGroup(3, mesh.mirrorBindGroup);
+        if (mesh.waterBindGroup) pass.setBindGroup(3, mesh.waterBindGroup);
         mesh.drawElements(pass);
       }
     }
@@ -50791,8 +51061,8 @@ var noShadowPass = function() {
         if (mesh.isVideo && !mesh.videoFrameReady) continue;
         pass.setBindGroup(1, mesh.materialBindGroup);
         pass.setBindGroup(2, mesh.modelBindGroup);
-        if (mesh.material.type === "mirror") pass.setBindGroup(3, mesh.mirrorBindGroup);
-        if (mesh.material.type === "water") pass.setBindGroup(3, mesh.waterBindGroup);
+        if (mesh.mirrorBindGroup) pass.setBindGroup(3, mesh.mirrorBindGroup);
+        if (mesh.waterBindGroup) pass.setBindGroup(3, mesh.waterBindGroup);
         mesh.drawElements(pass);
       }
     }
@@ -50847,13 +51117,19 @@ var noShadowPass = function() {
       this._lastCanvasTex = canvasTexture;
       this._canvasView = canvasTexture.createView();
     }
-    if (this.bloomPass.enabled === true) this.bloomPass.render(commandEncoder, this.bloomOutputTex.createView());
+    if (this.bloomPass.enabled === true) this.bloomPass.render(commandEncoder, this._bloomOutputView);
     this.finalPS.colorAttachments[0].view = this._canvasView;
-    pass = commandEncoder.beginRenderPass(this.finalPS);
-    pass.setPipeline(this.presentPipeline);
-    pass.setBindGroup(0, this._activeBindGroup);
-    pass.draw(6);
-    pass.end();
+    if (this.fxaaPass.enabled === true) {
+      const hdrView = this.bloomPass.enabled ? this._bloomOutputView : this.sceneTextureView;
+      const ssrView = this.ssrPass.enabled ? this.ssrPass.ssrOutputView : this._dummySSRView;
+      this.fxaaPass.render(commandEncoder, hdrView, ssrView, this._canvasView);
+    } else {
+      pass = commandEncoder.beginRenderPass(this.finalPS);
+      pass.setPipeline(this.presentPipeline);
+      pass.setBindGroup(0, this._activeBindGroup);
+      pass.draw(6);
+      pass.end();
+    }
     this.submitQueue[0] = commandEncoder.finish();
     this.device.queue.submit(this.submitQueue);
     this.submitQueue[0] = null;
@@ -50924,9 +51200,122 @@ var nanoPass = function() {
 };
 
 // src/engine/physics/bridge.js
+function calculateSoftBodyNormals(positions, indices, vertexCount, fallbackNormals, normals, v2n, nodeAcc) {
+  normals = normals || new Float32Array(vertexCount * 3);
+  normals.fill(0);
+  for (let i2 = 0; i2 + 2 < indices.length; i2 += 3) {
+    const ia2 = indices[i2], ib = indices[i2 + 1], ic2 = indices[i2 + 2];
+    if (ia2 >= vertexCount || ib >= vertexCount || ic2 >= vertexCount) continue;
+    const ax = positions[ia2 * 4], ay = positions[ia2 * 4 + 1], az = positions[ia2 * 4 + 2];
+    const bx = positions[ib * 4], by = positions[ib * 4 + 1], bz = positions[ib * 4 + 2];
+    const cx = positions[ic2 * 4], cy = positions[ic2 * 4 + 1], cz = positions[ic2 * 4 + 2];
+    const abx = bx - ax, aby = by - ay, abz = bz - az;
+    const acx = cx - ax, acy = cy - ay, acz = cz - az;
+    const nx = aby * acz - abz * acy;
+    const ny = abz * acx - abx * acz;
+    const nz = abx * acy - aby * acx;
+    normals[ia2 * 3] += nx;
+    normals[ia2 * 3 + 1] += ny;
+    normals[ia2 * 3 + 2] += nz;
+    normals[ib * 3] += nx;
+    normals[ib * 3 + 1] += ny;
+    normals[ib * 3 + 2] += nz;
+    normals[ic2 * 3] += nx;
+    normals[ic2 * 3 + 1] += ny;
+    normals[ic2 * 3 + 2] += nz;
+  }
+  if (v2n && nodeAcc) {
+    nodeAcc.fill(0);
+    for (let i2 = 0; i2 < vertexCount; i2++) {
+      const n3 = v2n[i2] * 3, o3 = i2 * 3;
+      nodeAcc[n3] += normals[o3];
+      nodeAcc[n3 + 1] += normals[o3 + 1];
+      nodeAcc[n3 + 2] += normals[o3 + 2];
+    }
+    for (let i2 = 0; i2 < vertexCount; i2++) {
+      const n3 = v2n[i2] * 3, o3 = i2 * 3;
+      normals[o3] = nodeAcc[n3];
+      normals[o3 + 1] = nodeAcc[n3 + 1];
+      normals[o3 + 2] = nodeAcc[n3 + 2];
+    }
+  }
+  for (let i2 = 0; i2 < vertexCount; i2++) {
+    const o3 = i2 * 3;
+    const len2 = Math.hypot(normals[o3], normals[o3 + 1], normals[o3 + 2]);
+    if (len2 > 1e-10) {
+      normals[o3] /= len2;
+      normals[o3 + 1] /= len2;
+      normals[o3 + 2] /= len2;
+    } else if (fallbackNormals && fallbackNormals.length >= o3 + 3) {
+      normals[o3] = fallbackNormals[o3];
+      normals[o3 + 1] = fallbackNormals[o3 + 1];
+      normals[o3 + 2] = fallbackNormals[o3 + 2];
+    } else {
+      normals[o3] = 0;
+      normals[o3 + 1] = 1;
+      normals[o3 + 2] = 0;
+    }
+  }
+  return normals;
+}
+function updateSoftBodyNormals(meta, positions, vertexCount, v2n) {
+  const normalBuffer = meta.mesh.vertexNormalsBuffer;
+  const indices = meta.mesh.mesh?.indices;
+  if (!normalBuffer || !indices?.length) return;
+  if (!meta._normalScratch || meta._normalScratch.length !== vertexCount * 3) {
+    meta._normalScratch = new Float32Array(vertexCount * 3);
+  }
+  if (v2n && !meta._nodeAcc) {
+    let maxNode = 0;
+    for (let k2 = 0; k2 < v2n.length; k2++) if (v2n[k2] > maxNode) maxNode = v2n[k2];
+    meta._nodeAcc = new Float32Array((maxNode + 1) * 3);
+  }
+  calculateSoftBodyNormals(
+    positions,
+    indices,
+    vertexCount,
+    meta.mesh.mesh?.vertexNormals,
+    meta._normalScratch,
+    v2n,
+    meta._nodeAcc
+  );
+  app.device.queue.writeBuffer(normalBuffer, 0, meta._normalScratch);
+}
+function updateCannonSoftBodyNormals(meta, positions, vertexCount, v2n) {
+  meta._normalUpdateFrame = (meta._normalUpdateFrame || 0) + 1;
+  if (meta._normalUpdateFrame & 1) {
+    updateSoftBodyNormals(meta, positions, vertexCount, v2n);
+  }
+}
+function uploadClothPackets(packets, clothMap, softBodyNormalUpdater) {
+  if (!packets?.length) return;
+  const device2 = app.device;
+  for (let p2 = 0; p2 < packets.length; p2++) {
+    const packet = packets[p2];
+    const meta = clothMap.get(packet.startIndex);
+    const buf = meta?.mesh?.vertexAnim?.clothBuffer;
+    if (!buf) continue;
+    const src = packet.positions, v2n = meta.v2n;
+    if (meta.isSoftBody) meta.positions = src;
+    const n3 = v2n ? v2n.length : meta.count;
+    if (!meta._scratch || meta._scratch.length !== n3 * 4) meta._scratch = new Float32Array(n3 * 4);
+    const dst = meta._scratch;
+    const o3 = meta.off;
+    for (let i2 = 0; i2 < n3; i2++) {
+      const s2 = (v2n ? v2n[i2] : i2) * 3;
+      const d2 = i2 * 4;
+      dst[d2] = src[s2] + (o3 ? o3[i2 * 3] : 0);
+      dst[d2 + 1] = src[s2 + 1] + (o3 ? o3[i2 * 3 + 1] : 0);
+      dst[d2 + 2] = src[s2 + 2] + (o3 ? o3[i2 * 3 + 2] : 0);
+    }
+    device2.queue.writeBuffer(buf, 0, dst);
+    if (meta.isSoftBody) softBodyNormalUpdater(meta, dst, n3, v2n);
+  }
+}
 var PhysicsBridge = class {
   constructor(workerUrl) {
     this._worker = null;
+    this._softBodyNormalUpdater = updateSoftBodyNormals;
     const isModule = workerUrl.indexOf("ammo") === -1 && workerUrl.indexOf("matter") === -1;
     const needsBlobBridge = new URL(workerUrl, location.href).origin !== location.origin;
     if (needsBlobBridge) {
@@ -50963,6 +51352,7 @@ var PhysicsBridge = class {
     this.collisionRemoved = (e2) => {
     };
     this.tempRot = mat4Impl.create();
+    this._quatScratch = new Float32Array(4);
     this._paused = false;
     this.updates = [];
     this._kinematicIdx = new Uint16Array(1024);
@@ -50970,6 +51360,13 @@ var PhysicsBridge = class {
     this._kinematicCount = 0;
     this.c = 0;
     this._clothMap = /* @__PURE__ */ new Map();
+  }
+  get _PHYSICS_DRIVE() {
+    return this._physicsDrive;
+  }
+  set _PHYSICS_DRIVE(value) {
+    this._physicsDrive = value;
+    this._softBodyNormalUpdater = value === "CANNON" ? updateCannonSoftBodyNormals : updateSoftBodyNormals;
   }
   getBodyByName(name2) {
     for (const [idx, meObj] of this._bodyIndexMap) if (meObj.name === name2) return idx;
@@ -51001,54 +51398,27 @@ var PhysicsBridge = class {
     }
     this._doAddPhysics(MEObject, pOptions);
   }
-  // _doAddPhysics(MEObject, pOptions) {
-  //   MEObject.isKinematic = pOptions.state === 4;
-  //   this._send('addBody', {pOptions}).then((startIndex) => {
-  //     // Check if this specific body option was a Cloth
-  //     if(pOptions.geometry === 'Cloth') {
-  //       console.log("addBody cloth startIndex:", startIndex);
-  //       // nx: 15, // Must match your OBJ's width subdivisions + 1 (or match total vertex math)
-  //       // ny: 23, // Must match your OBJ's height subdivisions + 1
-  //       const nx = pOptions.nx || 15;
-  //       const ny = pOptions.ny || 23;
-  //       const count = (nx + 1) * (ny + 1);
-  //       if(!this._clothMap) this._clothMap = new Map();
-  //       this._clothMap.set(startIndex, {
-  //         mesh: MEObject,
-  //         startIndex: startIndex,
-  //         nx: nx,
-  //         ny: ny,
-  //         count: count
-  //       });
-  //       console.log("Cloth registered successfully:", {startIndex, nx, ny, count});
-  //     } else {
-  //       // Regular rigid body
-  //       this._bodyIndexMap.set(startIndex, MEObject);
-  //     }
-  //   });
-  // }
   _doAddPhysics(MEObject, pOptions) {
     MEObject.isKinematic = pOptions.state === 4;
     this._send("addBody", { pOptions }).then((response) => {
       const startIndex = typeof response === "object" ? response.idx : response;
+      if (startIndex === void 0 || startIndex < 0) return;
+      if (pOptions.geometry === "SoftBody") {
+        this._clothMap.set(startIndex, {
+          mesh: MEObject,
+          startIndex,
+          count: response?.count ?? 0,
+          v2n: response?.vertexToNode || null,
+          off: response?.vertexOffsets || null,
+          isSoftBody: true
+        });
+        return;
+      }
       if (pOptions.geometry === "Cloth") {
         const nx = response?.nx ?? pOptions.nx ?? 10;
         const ny = response?.ny ?? pOptions.ny ?? 10;
         const count = response?.count ?? (nx + 1) * (ny + 1);
-        this._clothMap.set(startIndex, {
-          mesh: MEObject,
-          startIndex,
-          nx,
-          ny,
-          count
-        });
-        console.log(
-          "[CLOTH REGISTERED]",
-          startIndex,
-          nx,
-          ny,
-          count
-        );
+        this._clothMap.set(startIndex, { mesh: MEObject, startIndex, nx, ny, count });
         return;
       }
       this._bodyIndexMap.set(startIndex, MEObject);
@@ -51076,16 +51446,10 @@ var PhysicsBridge = class {
     this._worker.postMessage({ cmd: "setKinematicRotation", idx, x: x3, y: y3, z: z2, w: w2 });
   }
   setKinematicTransform(idx, x3, y3, z2 = 0) {
-    let count = 0;
-    for (const [idx_, meObj] of this._bodyIndexMap) {
-      if (!meObj.isKinematic && idx_ !== idx) continue;
-      meObj.position.setPosition(x3, y3, z2);
-      count++;
-    }
-    this._kinematicCount = count;
-    if (count > 0) {
-      this._worker.postMessage({ cmd: "setKinematicTransform", count, idx, x: x3, y: y3, z: z2 });
-    }
+    const meObj = this._bodyIndexMap.get(idx);
+    if (meObj?.position?.setPosition) meObj.position.setPosition(x3, y3, z2, false);
+    if (idx === void 0 || idx < 0) return;
+    this._worker.postMessage({ cmd: "setKinematicTransform", count: 1, idx, x: x3, y: y3, z: z2 });
   }
   updatePhysics() {
     this._worker.postMessage({ cmd: "step" });
@@ -51150,11 +51514,15 @@ var PhysicsBridge = class {
     this._worker.postMessage({ cmd: "deactivate", idx });
   }
   switchToKinematic(idx) {
-    if (idx === void 0) return;
+    if (idx === void 0 || idx < 0) return;
+    const meObj = this._bodyIndexMap.get(idx);
+    if (meObj) meObj.isKinematic = true;
     this._worker.postMessage({ cmd: "switchToKinematic", idx });
   }
   switchToDinamic(idx) {
     if (idx === void 0) return;
+    const meObj = this._bodyIndexMap.get(idx);
+    if (meObj) meObj.isKinematic = false;
     this._worker.postMessage({ cmd: "switchToDinamic", idx });
   }
   setSleepingThresholds(idx, linear, angular) {
@@ -51188,6 +51556,50 @@ var PhysicsBridge = class {
     if (constraintIdx === void 0) return;
     this._worker.postMessage({ cmd: "enableAngularMotor", constraintIdx, enable, targetVelocity, maxMotorImpulse });
   }
+  // Heightfield terrain for Ammo, Cannon, and Jolt. heightData is a row-major Float32Array (rows * columns).
+  // The selected physics worker owns the native heightfield shape for its lifetime.
+  addHeightfield({ heightData, columns, rows, elementSize = 1, position = { x: 0, y: 0, z: 0 }, minHeight, maxHeight, friction = 1, name: name2 = "heightfield" } = {}) {
+    if (!(heightData instanceof Float32Array)) throw new TypeError("heightData must be a Float32Array");
+    if (!Number.isInteger(columns) || !Number.isInteger(rows) || columns < 2 || rows < 2) {
+      throw new RangeError("Heightfield columns and rows must both be integers >= 2");
+    }
+    if (heightData.length !== columns * rows) {
+      throw new RangeError(`heightData length must equal columns * rows (${columns * rows})`);
+    }
+    if (!Number.isFinite(elementSize) || elementSize <= 0) throw new RangeError("elementSize must be > 0");
+    return this._send("addBody", {
+      pOptions: {
+        geometry: "Heightfield",
+        heightData,
+        columns,
+        rows,
+        elementSize,
+        position,
+        minHeight,
+        maxHeight,
+        friction,
+        mass: 0,
+        name: name2
+      }
+    }).then((idx) => idx);
+  }
+  // Ammo, Cannon, and Jolt vehicles register chassis and wheel snapshot slots here.
+  addVehicle(chassisObj, wheelObjs, pOptions) {
+    return this._send("addVehicle", { pOptions }).then(({ idx, vid, wheelStart }) => {
+      for (const [i2, obj2] of [[idx, chassisObj], ...wheelObjs.map((w2, k2) => [wheelStart + k2, w2])]) {
+        obj2.isKinematic = false;
+        obj2.itIsPhysicsBody = true;
+        this._bodyIndexMap.set(i2, obj2);
+      }
+      return vid;
+    });
+  }
+  vehicleControl(vid, engine, steering, brake = 0) {
+    this._worker.postMessage({ cmd: "vehicleControl", vid, engine, steering, brake });
+  }
+  getVehicleSpeed(vid) {
+    return this._send("getVehicleSpeed", { vid });
+  }
   getPosition(idx) {
     return this._send("getPosition", { idx });
   }
@@ -51218,11 +51630,28 @@ var PhysicsBridge = class {
   isSleeping(idx) {
     return this._send("isSleeping", { idx });
   }
+  getBodyState(idx) {
+    if (idx === void 0 || idx < 0) return Promise.resolve(null);
+    return this._send("getBodyState", { idx });
+  }
   setKinematicInterpolate(idx, targetX, targetY, targetZ = 0, lerpFactor) {
     this._worker.postMessage({ cmd: "setKinematicInterpolate", idx, targetX, targetY, targetZ, lerpFactor });
   }
   createSphereBoundary(idxs, pos2 = { x: 0, y: 0, z: 0 }, radius = 20) {
     this._worker.postMessage({ cmd: "createSphereBoundary", idxs, pos: pos2, radius });
+  }
+  applyClothForce(startIndex, x3, y3, z2) {
+    this._worker.postMessage({ cmd: "applyClothForce", startIndex, x: x3, y: y3, z: z2 });
+  }
+  getSoftBodyIndex(name2) {
+    for (const [idx, meta] of this._clothMap) {
+      if (meta.isSoftBody && meta.mesh?.name === name2) return idx;
+    }
+    return -1;
+  }
+  getSoftBodySnapshot(startIndex) {
+    const meta = this._clothMap.get(startIndex);
+    return meta?.isSoftBody ? meta.positions || null : null;
   }
   _syncToObjects() {
     const snap = this._snapshot;
@@ -51231,36 +51660,22 @@ var PhysicsBridge = class {
     for (const [idx, meObj] of this._bodyIndexMap) {
       if (!meObj.modelMatrix) continue;
       const b2 = idx * STRIDE;
-      const pos2 = snap.subarray(b2, b2 + 3);
-      const quat = snap.subarray(b2 + 3, b2 + 7);
+      const x3 = snap[b2], y3 = snap[b2 + 1], z2 = snap[b2 + 2];
+      const quat = this._quatScratch;
+      quat[0] = snap[b2 + 3];
+      quat[1] = snap[b2 + 4];
+      quat[2] = snap[b2 + 5];
+      quat[3] = snap[b2 + 6];
       mat4Impl.fromQuat(quat, meObj.modelMatrix);
-      meObj.modelMatrix[12] = pos2[0];
-      meObj.modelMatrix[13] = pos2[1];
-      meObj.modelMatrix[14] = pos2[2];
+      meObj.modelMatrix[12] = x3;
+      meObj.modelMatrix[13] = y3;
+      meObj.modelMatrix[14] = z2;
       mat4Impl.scale(meObj.modelMatrix, meObj.scale, meObj.modelMatrix);
       meObj.modelMatrix[15] = 1;
       meObj.position.inMove = true;
-      meObj.position.x = pos2[0];
-      meObj.position.y = pos2[1];
-      meObj.position.z = pos2[2];
-    }
-    if (this._clothMap) {
-      for (const [startIndex, clothData] of this._clothMap) {
-        const meObj = clothData.mesh;
-        const count = clothData.count;
-        try {
-          const clothPositions = new Float32Array(count * 4);
-          for (let i2 = 0; i2 < count; i2++) {
-            const base = (startIndex + i2) * STRIDE;
-            clothPositions[i2 * 4 + 0] = snap[base + 0];
-            clothPositions[i2 * 4 + 1] = snap[base + 1];
-            clothPositions[i2 * 4 + 2] = snap[base + 2];
-            clothPositions[i2 * 4 + 3] = 0;
-          }
-          app.device.queue.writeBuffer(meObj.vertexAnim.clothBuffer, 0, clothPositions);
-        } catch (err) {
-        }
-      }
+      meObj.position.x = x3;
+      meObj.position.y = y3;
+      meObj.position.z = z2;
     }
   }
   _send(cmd, extra = {}) {
@@ -51282,10 +51697,18 @@ var PhysicsBridge = class {
     switch (data.cmd) {
       case "ready":
       case "bodyAdded":
+        if (data.sab) this._snapshot = new Float32Array(data.sab, 4);
         const resolveFn = this._pending.get(data.id);
         if (resolveFn) {
           if (data.count && data.count > 1) {
-            resolveFn({ idx: data.idx, count: data.count, nx: data.nx, ny: data.ny });
+            resolveFn({
+              idx: data.idx,
+              count: data.count,
+              nx: data.nx,
+              ny: data.ny,
+              vertexToNode: data.vertexToNode,
+              vertexOffsets: data.vertexOffsets
+            });
           } else {
             resolveFn(data.idx);
           }
@@ -51294,23 +51717,8 @@ var PhysicsBridge = class {
         break;
       case "snapshot":
         this._snapshot = data.snap;
-        if (data.clothPackets) {
-          for (const packet of data.clothPackets) {
-            const clothMeta = this._clothMap.get(packet.startIndex);
-            if (clothMeta && clothMeta.mesh && clothMeta.mesh.vertexAnim?.clothBuffer) {
-              const count = clothMeta.count;
-              const src = packet.positions;
-              const clothPositions = new Float32Array(count * 4);
-              for (let i2 = 0; i2 < count; i2++) {
-                clothPositions[i2 * 4 + 0] = src[i2 * 3 + 0];
-                clothPositions[i2 * 4 + 1] = src[i2 * 3 + 1];
-                clothPositions[i2 * 4 + 2] = src[i2 * 3 + 2];
-                clothPositions[i2 * 4 + 3] = 0;
-              }
-              app.device.queue.writeBuffer(clothMeta.mesh.vertexAnim.clothBuffer, 0, clothPositions);
-            }
-          }
-        }
+        uploadClothPackets(data.clothPackets, this._clothMap, this._softBodyNormalUpdater);
+        uploadClothPackets(data.softBodyPackets, this._clothMap, this._softBodyNormalUpdater);
         this._syncToObjects();
         break;
       case "collision":
@@ -51339,12 +51747,25 @@ var PhysicsBridge = class {
         this._pending.get(data.id)?.(data.position);
         this._pending.delete(data.id);
         break;
+      case "vehicleAdded":
+        if (data.sab) this._snapshot = new Float32Array(data.sab, 4);
+        this._pending.get(data.id)?.(data);
+        this._pending.delete(data.id);
+        break;
+      case "getVehicleSpeed":
+        this._pending.get(data.id)?.(data.speed);
+        this._pending.delete(data.id);
+        break;
       case "getQuaternion":
         this._pending.get(data.id)?.(data.quaternion);
         this._pending.delete(data.id);
         break;
       case "getDiceFace":
         this._pending.get(data.id)?.(data.face);
+        this._pending.delete(data.id);
+        break;
+      case "getBodyState":
+        this._pending.get(data.id)?.(data.state || null);
         this._pending.delete(data.id);
         break;
       case "isSleeping":
@@ -51407,8 +51828,8 @@ var mobile1 = function() {
           l2 = mesh.materialBindGroup;
         }
         pass.setBindGroup(2, mesh.modelBindGroup);
-        if (mesh.material.type == "mirror") pass.setBindGroup(3, mesh.mirrorBindGroup);
-        if (mesh.material.type == "water") pass.setBindGroup(3, mesh.waterBindGroup);
+        if (mesh.mirrorBindGroup) pass.setBindGroup(3, mesh.mirrorBindGroup);
+        if (mesh.waterBindGroup) pass.setBindGroup(3, mesh.waterBindGroup);
         mesh.drawElements(pass);
       }
     }
@@ -51426,7 +51847,8 @@ var mobile1 = function() {
       for (const mesh of meshes) {
         pass.setBindGroup(1, mesh.materialBindGroup);
         pass.setBindGroup(2, mesh.modelBindGroup);
-        if (mesh.material.type == "mirror") pass.setBindGroup(3, mesh.mirrorBindGroup);
+        if (mesh.mirrorBindGroup) pass.setBindGroup(3, mesh.mirrorBindGroup);
+        if (mesh.waterBindGroup) pass.setBindGroup(3, mesh.waterBindGroup);
         mesh.drawElements(pass);
       }
     }
@@ -53122,14 +53544,21 @@ async function GPUIndirectDraws() {
       this._lastCanvasTex = canvasTexture;
       this._canvasView = canvasTexture.createView();
     }
-    if (this.bloomPass.enabled === true) this.bloomPass.render(commandEncoder, this.bloomOutputTex.createView());
+    if (this.bloomPass.enabled === true) this.bloomPass.render(commandEncoder, this._bloomOutputView);
     this.finalPS.colorAttachments[0].view = this._canvasView;
-    pass = commandEncoder.beginRenderPass(this.finalPS);
-    pass.setPipeline(this.presentPipeline);
-    pass.setBindGroup(0, this._activeBindGroup);
-    pass.draw(6);
-    pass.end();
-    this.device.queue.submit([commandEncoder.finish()]);
+    if (this.fxaaPass.enabled === true) {
+      const hdrView = this.bloomPass.enabled ? this._bloomOutputView : this.sceneTextureView;
+      const ssrView = this.ssrPass.enabled ? this.ssrPass.ssrOutputView : this._dummySSRView;
+      this.fxaaPass.render(commandEncoder, hdrView, ssrView, this._canvasView);
+    } else {
+      pass = commandEncoder.beginRenderPass(this.finalPS);
+      pass.setPipeline(this.presentPipeline);
+      pass.setBindGroup(0, this._activeBindGroup);
+      pass.draw(6);
+      pass.end();
+    }
+    this.submitQueue[0] = commandEncoder.finish();
+    this.device.queue.submit(this.submitQueue);
     if (this.collisionSystem) this.collisionSystem.update();
   } catch (err) {
     if (this.logLoopError) console.log(`%cLoop(warn): ${err} Info: ${err.stack}`, LOG_WARN);
@@ -55140,203 +55569,6 @@ function fxaaWGSL() {
   `;
 }
 
-// src/engine/postprocessing/motion-blur,js
-var MotionBlurPass = class {
-  constructor(width, height, device2, options2 = {}) {
-    this.enabled = false;
-    this.device = device2;
-    this.width = width;
-    this.height = height;
-    this.params = {
-      strength: options2.strength ?? 0.6,
-      samples: options2.samples ?? 12,
-      maxBlur: options2.maxBlur ?? 0.03,
-      depthTol: options2.depthTol ?? 3e-4
-    };
-    this._u = new Float32Array(24);
-    this.debug = 0;
-    this.ranFrames = 0;
-    this.uniformBuffer = device2.createBuffer({
-      label: "MotionBlur uniforms",
-      size: 96,
-      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
-    });
-    this._reproj = mat4Impl.create();
-    this._prevVP = new Float32Array(16);
-    this._hasPrev = false;
-    this.sampler = device2.createSampler({ magFilter: "linear", minFilter: "linear", addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" });
-    this.tex = this._createTex();
-    this.texView = this.tex.createView();
-    this.pipeline = device2.createRenderPipeline({
-      label: "MotionBlur pipeline",
-      layout: "auto",
-      vertex: { module: device2.createShaderModule({ code: fullscreenQuadWGSL() }), entryPoint: "vert" },
-      fragment: {
-        module: device2.createShaderModule({ code: motionBlurWGSL() }),
-        entryPoint: "main",
-        targets: [{ format: "rgba16float" }]
-      },
-      primitive: { topology: "triangle-list" }
-    });
-    this._passDesc = {
-      label: "MotionBlur pass",
-      colorAttachments: [{ view: this.texView, loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }]
-    };
-    this._bg = null;
-    this._lastScene = null;
-    this._lastDepth = null;
-  }
-  _createTex() {
-    return this.device.createTexture({
-      label: "MotionBlur out",
-      size: [this.width, this.height],
-      format: "rgba16float",
-      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC
-    });
-  }
-  setStrength = (v2) => {
-    this.params.strength = v2;
-  };
-  setSamples = (v2) => {
-    this.params.samples = Math.max(2, Math.min(32, v2 | 0));
-  };
-  setMaxBlur = (v2) => {
-    this.params.maxBlur = v2;
-  };
-  setDepthTol = (v2) => {
-    this.params.depthTol = v2;
-  };
-  setDebug = (m2) => {
-    this.debug = m2;
-  };
-  resize(width, height) {
-    this.width = width;
-    this.height = height;
-    this.tex.destroy();
-    this.tex = this._createTex();
-    this.texView = this.tex.createView();
-    this._passDesc.colorAttachments[0].view = this.texView;
-    this._bg = null;
-  }
-  _same(a2, b2) {
-    for (let i2 = 0; i2 < 16; i2++) if (a2[i2] !== b2[i2]) return false;
-    return true;
-  }
-  /**
-   * @param {GPUCommandEncoder} encoder
-   * @param {GPUTexture}     sceneTexture   needs COPY_DST
-   * @param {GPUTextureView} sceneView
-   * @param {GPUTextureView} depthView      mainDepthView
-   * @param {Float32Array}   invViewProj    inverse of current VP
-   * @param {Float32Array}   viewProj       current VP
-   */
-  render(encoder, sceneTexture, sceneView, depthView, invViewProj, viewProj) {
-    if (!this._hasPrev) {
-      this._prevVP.set(viewProj);
-      this._hasPrev = true;
-      return;
-    }
-    if (this._same(viewProj, this._prevVP)) return;
-    mat4Impl.multiply(this._prevVP, invViewProj, this._reproj);
-    const u2 = this._u;
-    u2.set(this._reproj, 0);
-    u2[16] = this.params.strength;
-    u2[17] = this.params.samples;
-    u2[18] = this.params.maxBlur;
-    u2[19] = this.params.depthTol;
-    u2[20] = this.debug;
-    this.device.queue.writeBuffer(this.uniformBuffer, 0, u2);
-    if (!this._bg || this._lastScene !== sceneView || this._lastDepth !== depthView) {
-      this._bg = this.device.createBindGroup({
-        label: "MotionBlur bindgroup",
-        layout: this.pipeline.getBindGroupLayout(0),
-        entries: [
-          { binding: 0, resource: sceneView },
-          { binding: 1, resource: depthView },
-          { binding: 2, resource: this.sampler },
-          { binding: 3, resource: { buffer: this.uniformBuffer } }
-        ]
-      });
-      this._lastScene = sceneView;
-      this._lastDepth = depthView;
-    }
-    const pass = encoder.beginRenderPass(this._passDesc);
-    pass.setPipeline(this.pipeline);
-    pass.setBindGroup(0, this._bg);
-    pass.draw(6);
-    pass.end();
-    encoder.copyTextureToTexture({ texture: this.tex }, { texture: sceneTexture }, [this.width, this.height]);
-    this.ranFrames++;
-    this._prevVP.set(viewProj);
-  }
-};
-function motionBlurWGSL() {
-  return (
-    /* wgsl */
-    `
-  struct MB {
-    reproj: mat4x4<f32>,
-    strength: f32,
-    samples: f32,
-    maxBlur: f32,
-    depthTol: f32,
-    debug: f32,
-    _p0: f32,
-    _p1: f32,
-    _p2: f32,
-  };
-
-  @group(0) @binding(0) var sceneTex : texture_2d<f32>;
-  @group(0) @binding(1) var depthTex : texture_depth_2d;
-  @group(0) @binding(2) var samp     : sampler;
-  @group(0) @binding(3) var<uniform> mb : MB;
-
-  fn depthAt(uv: vec2<f32>, dims: vec2<f32>) -> f32 {
-    let px = vec2<i32>(clamp(uv * dims, vec2<f32>(0.0), dims - vec2<f32>(1.0)));
-    return textureLoad(depthTex, px, 0);
-  }
-
-  @fragment
-  fn main(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
-    let dims = vec2<f32>(textureDimensions(sceneTex));
-    let uv = p.xy / dims;
-    let center = textureSampleLevel(sceneTex, samp, uv, 0.0);
-    let d0 = depthAt(uv, dims);
-
-    let ndc = vec4<f32>(uv.x * 2.0 - 1.0, (1.0 - uv.y) * 2.0 - 1.0, d0, 1.0);
-    let pc = mb.reproj * ndc;
-    let prevNdc = pc.xy / pc.w;
-
-    // NDC delta -> UV delta (y flipped)
-    let raw = (ndc.xy - prevNdc) * vec2<f32>(0.5, -0.5);
-    if (mb.debug > 0.5 && mb.debug < 1.5) {
-      // velocity view: red = horizontal, green = vertical (60 = ~1% of screen per frame -> full color)
-      return vec4<f32>(center.rgb * 0.3 + vec3<f32>(abs(raw) * 60.0, 0.0), 1.0);
-    }
-    if (mb.debug > 1.5 && uv.x > 0.5) { return center; }   // right half untouched for comparison
-    var v = raw * mb.strength;
-    let len = length(v);
-    if (len * max(dims.x, dims.y) < 0.75) { return center; }   // sub-pixel: skip
-    if (len > mb.maxBlur) { v = v * (mb.maxBlur / len); }
-
-    let n = i32(mb.samples);
-    var acc = center.rgb;
-    var wsum = 1.0;
-    for (var i = 0; i < n; i++) {
-      let t = (f32(i) + 0.5) / f32(n) - 0.5;
-      let suv = uv + v * t;
-      let sd = depthAt(suv, dims);
-      // Reject taps that are nearer than the center pixel (foreground bleeding onto background)
-      let w = select(0.0, 1.0, sd >= d0 - mb.depthTol);
-      acc += textureSampleLevel(sceneTex, samp, suv, 0.0).rgb * w;
-      wsum += w;
-    }
-    return vec4<f32>(acc / wsum, center.a);
-  }
-  `
-  );
-}
-
 // src/engine/postprocessing/grade.js
 var TONEMAP = { reinhard: 0, aces: 1, agx: 2, neutral: 3 };
 var GradePass = class {
@@ -55631,6 +55863,203 @@ function gradeWGSL() {
   );
 }
 
+// src/engine/postprocessing/motion-blur.js
+var MotionBlurPass = class {
+  constructor(width, height, device2, options2 = {}) {
+    this.enabled = false;
+    this.device = device2;
+    this.width = width;
+    this.height = height;
+    this.params = {
+      strength: options2.strength ?? 0.6,
+      samples: options2.samples ?? 12,
+      maxBlur: options2.maxBlur ?? 0.03,
+      depthTol: options2.depthTol ?? 3e-4
+    };
+    this._u = new Float32Array(24);
+    this.debug = 0;
+    this.ranFrames = 0;
+    this.uniformBuffer = device2.createBuffer({
+      label: "MotionBlur uniforms",
+      size: 96,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
+    });
+    this._reproj = mat4Impl.create();
+    this._prevVP = new Float32Array(16);
+    this._hasPrev = false;
+    this.sampler = device2.createSampler({ magFilter: "linear", minFilter: "linear", addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" });
+    this.tex = this._createTex();
+    this.texView = this.tex.createView();
+    this.pipeline = device2.createRenderPipeline({
+      label: "MotionBlur pipeline",
+      layout: "auto",
+      vertex: { module: device2.createShaderModule({ code: fullscreenQuadWGSL() }), entryPoint: "vert" },
+      fragment: {
+        module: device2.createShaderModule({ code: motionBlurWGSL() }),
+        entryPoint: "main",
+        targets: [{ format: "rgba16float" }]
+      },
+      primitive: { topology: "triangle-list" }
+    });
+    this._passDesc = {
+      label: "MotionBlur pass",
+      colorAttachments: [{ view: this.texView, loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 1 } }]
+    };
+    this._bg = null;
+    this._lastScene = null;
+    this._lastDepth = null;
+  }
+  _createTex() {
+    return this.device.createTexture({
+      label: "MotionBlur out",
+      size: [this.width, this.height],
+      format: "rgba16float",
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC
+    });
+  }
+  setStrength = (v2) => {
+    this.params.strength = v2;
+  };
+  setSamples = (v2) => {
+    this.params.samples = Math.max(2, Math.min(32, v2 | 0));
+  };
+  setMaxBlur = (v2) => {
+    this.params.maxBlur = v2;
+  };
+  setDepthTol = (v2) => {
+    this.params.depthTol = v2;
+  };
+  setDebug = (m2) => {
+    this.debug = m2;
+  };
+  resize(width, height) {
+    this.width = width;
+    this.height = height;
+    this.tex.destroy();
+    this.tex = this._createTex();
+    this.texView = this.tex.createView();
+    this._passDesc.colorAttachments[0].view = this.texView;
+    this._bg = null;
+  }
+  _same(a2, b2) {
+    for (let i2 = 0; i2 < 16; i2++) if (a2[i2] !== b2[i2]) return false;
+    return true;
+  }
+  /**
+   * @param {GPUCommandEncoder} encoder
+   * @param {GPUTexture}     sceneTexture   needs COPY_DST
+   * @param {GPUTextureView} sceneView
+   * @param {GPUTextureView} depthView      mainDepthView
+   * @param {Float32Array}   invViewProj    inverse of current VP
+   * @param {Float32Array}   viewProj       current VP
+   */
+  render(encoder, sceneTexture, sceneView, depthView, invViewProj, viewProj) {
+    if (!this._hasPrev) {
+      this._prevVP.set(viewProj);
+      this._hasPrev = true;
+      return;
+    }
+    if (this._same(viewProj, this._prevVP)) return;
+    mat4Impl.multiply(this._prevVP, invViewProj, this._reproj);
+    const u2 = this._u;
+    u2.set(this._reproj, 0);
+    u2[16] = this.params.strength;
+    u2[17] = this.params.samples;
+    u2[18] = this.params.maxBlur;
+    u2[19] = this.params.depthTol;
+    u2[20] = this.debug;
+    this.device.queue.writeBuffer(this.uniformBuffer, 0, u2);
+    if (!this._bg || this._lastScene !== sceneView || this._lastDepth !== depthView) {
+      this._bg = this.device.createBindGroup({
+        label: "MotionBlur bindgroup",
+        layout: this.pipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: sceneView },
+          { binding: 1, resource: depthView },
+          { binding: 2, resource: this.sampler },
+          { binding: 3, resource: { buffer: this.uniformBuffer } }
+        ]
+      });
+      this._lastScene = sceneView;
+      this._lastDepth = depthView;
+    }
+    const pass = encoder.beginRenderPass(this._passDesc);
+    pass.setPipeline(this.pipeline);
+    pass.setBindGroup(0, this._bg);
+    pass.draw(6);
+    pass.end();
+    encoder.copyTextureToTexture({ texture: this.tex }, { texture: sceneTexture }, [this.width, this.height]);
+    this.ranFrames++;
+    this._prevVP.set(viewProj);
+  }
+};
+function motionBlurWGSL() {
+  return (
+    /* wgsl */
+    `
+  struct MB {
+    reproj: mat4x4<f32>,
+    strength: f32,
+    samples: f32,
+    maxBlur: f32,
+    depthTol: f32,
+    debug: f32,
+    _p0: f32,
+    _p1: f32,
+    _p2: f32,
+  };
+
+  @group(0) @binding(0) var sceneTex : texture_2d<f32>;
+  @group(0) @binding(1) var depthTex : texture_depth_2d;
+  @group(0) @binding(2) var samp     : sampler;
+  @group(0) @binding(3) var<uniform> mb : MB;
+
+  fn depthAt(uv: vec2<f32>, dims: vec2<f32>) -> f32 {
+    let px = vec2<i32>(clamp(uv * dims, vec2<f32>(0.0), dims - vec2<f32>(1.0)));
+    return textureLoad(depthTex, px, 0);
+  }
+
+  @fragment
+  fn main(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+    let dims = vec2<f32>(textureDimensions(sceneTex));
+    let uv = p.xy / dims;
+    let center = textureSampleLevel(sceneTex, samp, uv, 0.0);
+    let d0 = depthAt(uv, dims);
+
+    let ndc = vec4<f32>(uv.x * 2.0 - 1.0, (1.0 - uv.y) * 2.0 - 1.0, d0, 1.0);
+    let pc = mb.reproj * ndc;
+    let prevNdc = pc.xy / pc.w;
+
+    // NDC delta -> UV delta (y flipped)
+    let raw = (ndc.xy - prevNdc) * vec2<f32>(0.5, -0.5);
+    if (mb.debug > 0.5 && mb.debug < 1.5) {
+      // velocity view: red = horizontal, green = vertical (60 = ~1% of screen per frame -> full color)
+      return vec4<f32>(center.rgb * 0.3 + vec3<f32>(abs(raw) * 60.0, 0.0), 1.0);
+    }
+    if (mb.debug > 1.5 && uv.x > 0.5) { return center; }   // right half untouched for comparison
+    var v = raw * mb.strength;
+    let len = length(v);
+    if (len * max(dims.x, dims.y) < 0.75) { return center; }   // sub-pixel: skip
+    if (len > mb.maxBlur) { v = v * (mb.maxBlur / len); }
+
+    let n = i32(mb.samples);
+    var acc = center.rgb;
+    var wsum = 1.0;
+    for (var i = 0; i < n; i++) {
+      let t = (f32(i) + 0.5) / f32(n) - 0.5;
+      let suv = uv + v * t;
+      let sd = depthAt(suv, dims);
+      // Reject taps that are nearer than the center pixel (foreground bleeding onto background)
+      let w = select(0.0, 1.0, sd >= d0 - mb.depthTol);
+      acc += textureSampleLevel(sceneTex, samp, suv, 0.0).rgb * w;
+      wsum += w;
+    }
+    return vec4<f32>(acc / wsum, center.a);
+  }
+  `
+  );
+}
+
 // src/world.js
 var APP_READY = false;
 if (MEConfig.CACHE !== true && location.hostname != "localhost") {
@@ -55663,7 +56092,7 @@ if ("serviceWorker" in navigator) {
         }
       }).catch((cacheErr2) => {
         APP_READY = true;
-        console.warn("cacheErr[APP_READY forced]:", cacheErr2);
+        console.info("cacheErr[APP_READY forced]:", cacheErr2);
       });
     });
   }
@@ -55747,9 +56176,9 @@ var MatrixEngineWGPU = class {
           for (const effectName in mesh.effects) {
             const effect = mesh.effects[effectName];
             if (effect === null) continue;
-            const effectType3 = effect.constructor;
-            if (!this.effectsByType.has(effectType3)) this.effectsByType.set(effectType3, []);
-            this.effectsByType.get(effectType3).push({ effect, mesh });
+            const effectType2 = effect.constructor;
+            if (!this.effectsByType.has(effectType2)) this.effectsByType.set(effectType2, []);
+            this.effectsByType.get(effectType2).push({ effect, mesh });
           }
         }
       }
@@ -56165,10 +56594,10 @@ var MatrixEngineWGPU = class {
     console.log("%c ----------------------------------------------------------------------------------------------------------------- ", LOG_FUNNY);
     console.log("%c \u{1F9EC} Matrix-Engine-Wgpu \u{1F9EC} ", LOG_FUNNY_BIG_NEON);
     console.log("%c ----------------------------------------------------------------------------------------------------------------- ", LOG_FUNNY);
-    console.log("%c Version 2.1.0 [The Beast] ", LOG_FUNNY);
+    console.log("%c Version 2.2.0 [The Beast] ", LOG_FUNNY);
     console.log("%c\u{1F47D}", LOG_FUNNY_EXTRABIG);
     console.log(
-      "%cMatrix Engine WGPU - Gate is open \n - Npm ready, codepen fully supported with physics worker.\n - Optimised MediaPipe buildin library implemented (use buildin render or use the beast render).\n - Code Creator - standalone (use engine from npm) ai top level code generator.\n - Creative power with intuitive visual scripting work flow and ai graph generetor.\n - New Features: NUI-Commander Game runner, Mediapipe Face/Pose/Hand, Culling render mode CPU/GPU, FXAA, Horizontal-Z-Buffer ray/reflection, sprite2DPack (effect pass) .\n   2DSprite batch manager, new game template for Jumping Cube game and PlaneCamera (3d projection but follow in 2d plane x/y).\n\u{1F525} Mobile support: chrome-android tested. \u{1F525}",
+      "%cMatrix Engine WGPU - Gate is open \n - Npm ready, codepen fully supported with physics worker.\n - Optimised MediaPipe buildin library implemented (use buildin render or use the beast render).\n - Code Creator - standalone (use engine from npm) ai top level code generator.\n - Creative power with intuitive visual scripting work flow and ai graph generetor.\n - New Features: FXAA, gradle, motion blur, NUI-Commander Game runner, Mediapipe Face/Pose/Hand, Culling render mode CPU/GPU, FXAA, Horizontal-Z-Buffer ray/reflection, sprite2DPack (effect pass) .\n   2DSprite batch manager, new game template for Jumping Cube game and PlaneCamera (3d projection but follow in 2d plane x/y).\n\u{1F525} Mobile support: chrome-android tested. \u{1F525}",
       LOG_FUNNY
     );
     console.log(
@@ -56637,7 +57066,7 @@ var MatrixEngineWGPU = class {
     }
     if (typeof o3.physics.enabled === "undefined") o3.physics.enabled = true;
     if (typeof o3.physics.geometry === "undefined") o3.physics.geometry = "Cube";
-    if (typeof o3.physics.radius === "undefined") o3.physics.radius = o3.scale;
+    if (typeof o3.physics.radius === "undefined") o3.physics.radius = typeof o3.scale == Number ? o3.scale : o3.scale[0];
     if (typeof o3.physics.mass === "undefined") o3.physics.mass = 1;
     if (typeof o3.physics.name === "undefined") o3.physics.name = o3.name;
     if (typeof o3.physics.scale === "undefined") o3.physics.scale = o3.scale;
@@ -56660,7 +57089,7 @@ var MatrixEngineWGPU = class {
     o3.sceneBGL = this.sceneBGL;
     o3.materialBGL = this.materialBGL;
     o3.uniformBufferBindGroupLayout = this.uniformBufferBindGroupLayout;
-    if (o3.physics.enabled !== true || o3.physics.geometry !== "Cloth") {
+    if (o3.physics.enabled !== true || o3.physics.geometry !== "Cloth" && o3.physics.geometry !== "SoftBody") {
       o3.dummyClothBuffer = this.dummyClothBuffer;
     }
     let myMesh1 = new MEMeshObj(
@@ -56730,7 +57159,13 @@ var MatrixEngineWGPU = class {
     }
     if (typeof o3.physics.enabled === "undefined") o3.physics.enabled = true;
     if (typeof o3.physics.geometry === "undefined") o3.physics.geometry = "Cube";
-    if (typeof o3.physics.radius === "undefined") o3.physics.radius = o3.scale;
+    if (typeof o3.physics.radius === "undefined") {
+      if (o3.physics.geometry === "SoftBody") {
+        o3.physics.radius = 0.05;
+      } else {
+        o3.physics.radius = typeof o3.scale === "number" ? o3.scale : o3.scale[0];
+      }
+    }
     if (typeof o3.physics.mass === "undefined") o3.physics.mass = 1;
     if (typeof o3.physics.name === "undefined") o3.physics.name = o3.name;
     if (typeof o3.physics.scale === "undefined") o3.physics.scale = o3.scale;
@@ -56747,7 +57182,7 @@ var MatrixEngineWGPU = class {
     o3.sceneBGL = this.sceneBGL;
     o3.materialBGL = this.materialBGL;
     o3.uniformBufferBindGroupLayout = this.uniformBufferBindGroupLayout;
-    if (o3.physics.enabled !== true || o3.physics.geometry !== "Cloth") {
+    if (o3.physics.enabled !== true || o3.physics.geometry !== "Cloth" && o3.physics.geometry !== "SoftBody") {
       o3.dummyClothBuffer = this.dummyClothBuffer;
     }
     let myMesh = new ProceduralMeshObj(this.canvas, this.device, this.context, o3, this.inputHandler, AM, this.cameraBuffer);
@@ -56934,8 +57369,8 @@ var MatrixEngineWGPU = class {
             l2 = mesh.materialBindGroup;
           }
           pass.setBindGroup(2, mesh.modelBindGroup);
-          if (mesh.material.type === "mirror") pass.setBindGroup(3, mesh.mirrorBindGroup);
-          if (mesh.material.type === "water") pass.setBindGroup(3, mesh.waterBindGroup);
+          if (mesh.mirrorBindGroup) pass.setBindGroup(3, mesh.mirrorBindGroup);
+          if (mesh.waterBindGroup) pass.setBindGroup(3, mesh.waterBindGroup);
           mesh.drawElements(pass, this.lightContainer);
         }
       }
@@ -56945,8 +57380,8 @@ var MatrixEngineWGPU = class {
           if (mesh.isVideo && !mesh.videoFrameReady) continue;
           pass.setBindGroup(1, mesh.materialBindGroup);
           pass.setBindGroup(2, mesh.modelBindGroup);
-          if (mesh.material.type === "mirror") pass.setBindGroup(3, mesh.mirrorBindGroup);
-          if (mesh.material.type === "water") pass.setBindGroup(3, mesh.waterBindGroup);
+          if (mesh.mirrorBindGroup) pass.setBindGroup(3, mesh.mirrorBindGroup);
+          if (mesh.waterBindGroup) pass.setBindGroup(3, mesh.waterBindGroup);
           mesh.drawElements(pass, this.lightContainer);
         }
       }
@@ -57034,7 +57469,6 @@ var MatrixEngineWGPU = class {
       }
       this.submitQueue[0] = commandEncoder.finish();
       this.device.queue.submit(this.submitQueue);
-      this.submitQueue[0] = null;
       if (this.collisionSystem) this.collisionSystem.update();
       this.graphUpdate(this.now);
       this.blendQueue.length = 0;
@@ -57120,7 +57554,7 @@ var MatrixEngineWGPU = class {
     o3.sceneBGL = this.sceneBGL;
     let r3 = [];
     o3.textureCache = this.textureCache;
-    if (o3.physics.enabled !== true || o3.physics.geometry !== "Cloth") {
+    if (o3.physics.enabled !== true || o3.physics.geometry !== "Cloth" && o3.physics.geometry !== "SoftBody") {
       o3.dummyClothBuffer = this.dummyClothBuffer;
     }
     let skinnedNodeIndex = 0;
@@ -57249,7 +57683,7 @@ var MatrixEngineWGPU = class {
     o3.sceneBGL = this.sceneBGL;
     let results = [];
     let skinnedNodeIndex = 0;
-    if (o3.physics.enabled !== true || o3.physics.geometry !== "Cloth") {
+    if (o3.physics.enabled !== true || o3.physics.geometry !== "Cloth" && o3.physics.geometry !== "SoftBody") {
       o3.dummyClothBuffer = this.dummyClothBuffer;
     }
     for (const skinnedNode of glbFile.skinnedMeshNodes) {
@@ -57607,7 +58041,7 @@ function loadGLBLoader() {
       name: "woman1",
       texturesPaths: ["./res/meshes/glb/textures/mutant_origin.webp"]
     }, null, glbFile11);
-    function onGround(m2) {
+    async function onGround(m2) {
       TEST_ANIM.addLight();
       TEST_ANIM.addMeshObj({
         material: { type: "standard" },
@@ -57644,6 +58078,17 @@ function loadGLBLoader() {
       app.lightContainer[0].setPosY(35);
       app.lightContainer[0].setIntensity(6);
       app.activateBloomEffect();
+      app.activateVolumetricTexProj({
+        density: 1.3,
+        steps: 32,
+        scatterStrength: 1.2,
+        heightFalloff: 10.8,
+        lightColor: [3, 1, 1]
+      });
+      app.volumetricPass.setDensity(36);
+      const view = await loadTextureView(app.device, "res/textures/shooter/hang3d.png");
+      app.volumetricPass.setProjectionTexture(view, app.lightContainer[0].viewProjMatrix);
+      app.volumetricPass.setTextureProjectionIntensity(121);
     }
   });
   window.app = TEST_ANIM;
@@ -57741,7 +58186,7 @@ var myLights = function() {
       const light = myLights2.lightContainer[i2];
       const angleOffset = i2 / NUM_LIGHTS * Math.PI * 2;
       const color = LIGHT_COLORS[i2];
-      light.setIntensity(8.5);
+      light.setIntensity(318.5);
       light.color = color;
       const heightOffset = Math.sin(angleOffset) * 2;
       light.setPosition(
@@ -57763,6 +58208,19 @@ var myLights = function() {
     if (isMobile() == false) {
       myLights2.activateBloomEffect();
       myLights2.activateHZB();
+      myLights2.activateVolumetricTexProj(
+        {
+          density: 0.01,
+          steps: 32,
+          scatterStrength: 1.1,
+          heightFalloff: 1.1,
+          lightColor: [1, 1, 0]
+        }
+      );
+      myLights2.volumetricPass.setDensity(62);
+      const view = await loadTextureView(myLights2.device, "./res/textures/shooter/hang3d.png");
+      myLights2.volumetricPass.setProjectionTexture(view, myLights2.lightContainer[0].viewProjMatrix);
+      myLights2.volumetricPass.setTextureProjectionIntensity(1);
     }
     setTimeout(() => {
       let monster = app.getSceneObjectByName("monster_MutantMesh");
@@ -59100,7 +59558,7 @@ var loadObjFile = function() {
           flameEffect: true
         }
       });
-      loadObjFile2.lightContainer[0].setIntensity(15);
+      loadObjFile2.lightContainer[0].setIntensity(45);
       loadObjFile2.activateBloomEffect();
       loadObjFile2.lightContainer[0].behavior.setOsc0(-2, 2, 0.01);
       loadObjFile2.lightContainer[0].behavior.value_ = -1;
@@ -59108,7 +59566,7 @@ var loadObjFile = function() {
         light.setTargetX(light.behavior.setPath0());
         light.setPosX(light.behavior.setPath0());
       });
-      loadObjFile2.lightContainer[0].setPosition(0, 15, -10);
+      loadObjFile2.lightContainer[0].setPosition(0, 45, -10);
       loadObjFile2.lightContainer[0].setTarget(0, 0, -10);
       setTimeout(() => {
         app.MYCUBE = MYCUBE;
@@ -59211,14 +59669,24 @@ var loadObjsSequence = function() {
       type: "WASD",
       responseCoef: 1e3
     }
-  }, () => {
+  }, async () => {
     loadObjFile2.addLight();
     loadObjFile2.lightContainer[0].setPosZ(-20);
-    loadObjFile2.lightContainer[0].setPosY(35);
-    loadObjFile2.lightContainer[0].setIntensity(5);
+    loadObjFile2.lightContainer[0].setPosY(45);
+    loadObjFile2.lightContainer[0].setIntensity(15);
     downloadMeshes({ cube: "./res/meshes/blender/cube.obj" }, onGround, { scale: [20, 1, 20] });
     loadObjFile2.activateBloomEffect();
-    loadObjFile2.activateVolumetricEffect({ density: 1.5, steps: 30, scatterStrength: 1, heightFalloff: 1.6, lightColor: [10, 1.8, 0] });
+    loadObjFile2.activateVolumetricTexProj({
+      density: 0.03,
+      steps: 32,
+      scatterStrength: 0.2,
+      heightFalloff: 10.8,
+      lightColor: [3, 1, 1]
+    });
+    app.volumetricPass.setDensity(16);
+    const view = await loadTextureView(loadObjFile2.device, "res/textures/shooter/hang3d.png");
+    loadObjFile2.volumetricPass.setProjectionTexture(view, loadObjFile2.lightContainer[0].viewProjMatrix);
+    loadObjFile2.volumetricPass.setTextureProjectionIntensity(121);
     downloadMeshes(
       makeObjSeqArg({
         id: "swat-walk-pistol",
@@ -59265,7 +59733,7 @@ var loadObjsSequence = function() {
         },
         objAnim
       });
-      setTimeout(() => {
+      setTimeout(async () => {
         app.getSceneObjectByName("swat").objAnim.animations.walk.speed = 1;
         let cam2 = app.getCamera();
         cam2.setPitch(-0.26);
@@ -59274,7 +59742,7 @@ var loadObjsSequence = function() {
         cam2.setZ(11);
         cam2._dirtyAngle = true;
         app.getSceneObjectByName("swat").objAnim.play("walk");
-      }, 200);
+      }, 300);
     }
     function onGround(m2) {
       loadObjFile2.addMeshObj({
@@ -59319,7 +59787,6 @@ var physicsPlayground = function() {
       }, onGround, { scale: [1, 1, 1] });
       physicsPlayground2.matrixPhysics.speedUpSimulation(4);
       app.activateBloomEffect();
-      app.activateVolumetricEffect({ density: 0.5, steps: 30, scatterStrength: 2, heightFalloff: 0.2, lightColor: [0, 1.8, 10] });
       physicsPlayground2.physicsBodiesGeneratorDeepPyramid(
         "standard",
         { x: 0, y: 1, z: -20 },
@@ -59463,8 +59930,21 @@ var physicsPlayground = function() {
         },
         raycast: { enabled: true, radius: 1 }
       });
-      physicsPlayground2.lightContainer[0].setPosY(14);
-      physicsPlayground2.lightContainer[0].setIntensity(24);
+      physicsPlayground2.lightContainer[0].setPosY(75);
+      physicsPlayground2.lightContainer[0].setIntensity(50);
+      app.activateVolumetricTexProj(
+        {
+          density: 0.03,
+          steps: 32,
+          scatterStrength: 0.2,
+          heightFalloff: 10.8,
+          lightColor: [1, 1, 1]
+        }
+      );
+      app.volumetricPass.setDensity(34);
+      const view = await loadTextureView(app.device, "res/textures/shooter/hang3d.png");
+      app.volumetricPass.setProjectionTexture(view, app.lightContainer[0].viewProjMatrix);
+      app.volumetricPass.setTextureProjectionIntensity(11);
     }
     function onLoadObj(m2) {
       physicsPlayground2.myLoadedMeshes = m2;
@@ -62023,6 +62503,11 @@ var testJolt = function() {
       physicsPlayground2.canvas.addEventListener("ray.hit.event", (e2) => {
         console.log("ray.hit.event detected", e2.detail.hitObject.name);
         let b2 = app.matrixPhysics.getBodyByName(e2.detail.hitObject.name);
+        console.log({
+          name: e2.detail.hitObject.name,
+          bodyIndex: b2,
+          softBody: app.matrixPhysics._clothMap.get(b2)
+        });
         app.matrixPhysics.applyImpulse(b2, new PVector(
           e2.detail.rayDirection[0] * strength,
           e2.detail.rayDirection[1] * strength,
@@ -62047,6 +62532,30 @@ var testJolt = function() {
         },
         raycast: { enabled: true, radius: 1 }
       });
+      const jelly = physicsPlayground2.addMeshObj({
+        material: { type: "standard" },
+        position: { x: 0, y: 8, z: -10 },
+        scale: [1.5, 1.5, 1.5],
+        texturesPaths: ["./res/textures/floor1.webp"],
+        name: "jelly",
+        mesh: m2.ball,
+        physics: {
+          enabled: true,
+          geometry: "SoftBody",
+          mass: 2,
+          nodeSpacing: 0,
+          group: 2,
+          mask: -1,
+          vertices: m2.ball.vertices,
+          indices: m2.ball.indices,
+          radius: 0.01
+        }
+      });
+      setTimeout(() => {
+        const startIndex = physicsPlayground2.matrixPhysics.getSoftBodyIndex(jelly.name);
+        if (startIndex >= 0) jelly.vertexAnim.enableCloth(startIndex);
+        else console.warn("[Jolt SoftBody] body registration is not available yet");
+      }, 500);
       app.cameras.WASD.setYaw(-0.03);
       app.cameras.WASD.setPitch(-0.49);
       app.cameras.WASD.setZ(0);
@@ -62168,7 +62677,8 @@ var testCannonES = function() {
       downloadMeshes({
         cube: "./res/meshes/blender/cube.obj",
         plane: "./res/meshes/blender/plane-sub10.obj",
-        ball: "./res/meshes/shapes/sphere-uv-cilinder-proj.obj",
+        // ball: "./res/meshes/shapes/sphere-uv-cilinder-proj.obj",
+        ball: "./res/meshes/shapes/sphere.obj",
         reel: "./res/meshes/obj/reel.obj"
       }, onGround, { scale: [1, 1, 1] });
       physicsPlayground2.matrixPhysics.speedUpSimulation(2);
@@ -62298,7 +62808,7 @@ var testCannonES = function() {
         raycast: { enabled: true, radius: 1 }
       });
       physicsPlayground2.addMeshObj({
-        position: { x: 0, y: -0.5, z: -10 },
+        position: { x: 0, y: 0, z: -10 },
         rotation: { x: 0, y: 0, z: 0 },
         rotationSpeed: { x: 0, y: 0, z: 0 },
         scale: [25, 0.1, 25],
@@ -62329,7 +62839,6 @@ var testCannonES = function() {
         raycast: { enabled: true, radius: 1 }
       });
       app.activateBloomEffect();
-      app.activateVolumetricEffect();
       physicsPlayground2.lightContainer[0].setPosY(65);
       physicsPlayground2.lightContainer[0].setIntensity(100);
     }
@@ -75979,6 +76488,10 @@ var ChartsEffect = class _ChartsEffect {
     this.titleContainer = this._createLabelContainer();
     this.iconContainer = this._createIconContainer();
     this.labelMaxDistance = 30;
+    this.coins = [];
+    setTimeout(() => {
+      dispatchEvent(new CustomEvent("update-effects", {}));
+    }, 30);
   }
   _createIconContainer() {
     const el2 = document.createElement("div");
@@ -77449,7 +77962,7 @@ var loadCryptoGrid = function() {
           if (name2 === "coingecko") charts.effects.cryptoGrid.updateData(grid);
         });
         dataHandler.start("coingecko", 6e4);
-        charts.setBlend(1e-3);
+        charts.setBlend(0.1);
         app.charts = charts;
         app.charts.effects.flameEffect.setScale(100);
         let cam2 = app.getCamera();
@@ -83025,11 +83538,11 @@ var loadPoseToGLB = function() {
 };
 
 // examples/games/slot-machine/networking.js
-async function fetchSlotConfig(baseUrl3, machineId3) {
+async function fetchSlotConfig(baseUrl2, machineId2) {
   const token2 = SLOT_SIMULATOR_CONFIG_TOKEN;
   const headers = token2 ? { "X-Local-Config-Token": token2 } : {};
   const res = await fetch(
-    `${baseUrl3}/slot-api/machines/${machineId3}/slot-config`,
+    `${baseUrl2}/slot-api/machines/${machineId2}/slot-config`,
     { credentials: "include", headers }
   );
   if (!res.ok) throw new Error(`slot-config HTTP ${res.status}`);
@@ -83479,7 +83992,6 @@ var SlotGame = class {
 // examples/games/slot-machine/slot.js
 var baseUrl = "https://slot-simulator.onrender.com";
 var machineId1 = new URLSearchParams(window.location.search).get("machineId");
-console.log("machineId1", machineId1);
 var machineId = machineId1 || "6ac80510c453c7d32ec5364a";
 var SLOT_SIMULATOR_CONFIG_TOKEN = "SHITHAPPENS";
 var game;
@@ -84307,11 +84819,11 @@ var loadFluidEffectExample = function() {
 };
 
 // examples/games/slot-fluid-mashine/networking.js
-async function fetchSlotConfig2(baseUrl3, machineId3) {
+async function fetchSlotConfig2(baseUrl2, machineId2) {
   const token2 = SLOT_SIMULATOR_CONFIG_TOKEN2;
   const headers = token2 ? { "X-Local-Config-Token": token2 } : {};
   const res = await fetch(
-    `${baseUrl3}/slot-api/machines/${machineId3}/slot-config`,
+    `${baseUrl2}/slot-api/machines/${machineId2}/slot-config`,
     { credentials: "include", headers }
   );
   if (!res.ok) throw new Error(`slot-config HTTP ${res.status}`);
@@ -84724,128 +85236,27 @@ var SlotGame2 = class {
 };
 
 // examples/games/slot-fluid-mashine/slot.js
-var baseUrl2 = "https://slot-simulator.onrender.com";
-var machineId12 = new URLSearchParams(window.location.search).get("machineId");
-console.log("machineId1", machineId12);
-var machineId2 = machineId12 || "6ac80510c453c7d32ec5364a";
 var SLOT_SIMULATOR_CONFIG_TOKEN2 = "SHITHAPPENS";
-var game2;
-var setConeMood;
-var ENABLE_REMOTE_SPIN_EVENTS2 = false;
-var SPACING2 = 6;
-var SCALE2 = 3.5;
-var SYMBOL_REEL_RADIUS = 4.3;
-var SYMBOL_EFFECT_SCALE = 0.78;
-var reelX2 = (i2, n3) => ((n3 - 1) / 2 - i2) * SPACING2;
-var effectType2 = "default";
-var FLUID_SYMBOL_PALETTE = [
-  [1.8, 0.28, 0.12],
-  [0.18, 1.55, 0.62],
-  [0.18, 0.62, 1.8],
-  [1.45, 0.2, 1.55],
-  [1.5, 1.1, 0.16],
-  [0.15, 1.35, 1.55]
-];
-function createSymbolEmitter(fluid, index) {
-  const palette = FLUID_SYMBOL_PALETTE[Math.floor(Math.random() * FLUID_SYMBOL_PALETTE.length)];
-  const variant = Math.floor(Math.random() * 4);
-  const common = {
-    color: palette,
-    colorScale: 1,
-    interval: 0.055 + index % 3 * 0.012,
-    jitter: 0.18
-  };
-  if (variant === 0) {
-    fluid.addEmitter({
-      ...common,
-      spiral: {
-        cx: 0.5,
-        cy: 0.5,
-        rStart: 0.03,
-        rEnd: 0.31,
-        speed: 2.2 + index % 4 * 0.25,
-        duration: 2.2,
-        pause: 0.15,
-        strength: 230,
-        radial: 0.22,
-        arms: 2,
-        reverse: index % 2 === 0
-      }
-    });
-  } else if (variant === 1) {
-    fluid.addFire({
-      x: 0.32 + index % 4 * 0.12,
-      y: 0.08,
-      height: 0.55,
-      duration: 0.75,
-      pause: 0.25,
-      strength: 90,
-      spread: 0.08,
-      color: palette,
-      interval: common.interval,
-      jitter: 0.3
-    });
-  } else if (variant === 2) {
-    fluid.addEmitter({
-      ...common,
-      orbit: {
-        cx: 0.5,
-        cy: 0.5,
-        r: 0.22,
-        speed: 1.2 + index % 5 * 0.2,
-        strength: 260
-      }
-    });
-  } else {
-    fluid.addEmitter({
-      ...common,
-      sweep: {
-        from: [0.12, 0.18 + index % 3 * 0.08],
-        to: [0.88, 0.72 - index % 3 * 0.06],
-        duration: 0.85,
-        pause: 0.3,
-        strength: 110,
-        spread: 0.07
-      }
-    });
-  }
-}
-async function initializeSymbolReel2(mesh, engine, reelCfg) {
-  if (!mesh.effects) mesh.effects = {};
-  const effects = [];
-  const count = reelCfg.strip.length;
-  const radius = SYMBOL_REEL_RADIUS;
-  for (let index = 0; index < count; index++) {
-    const angle2 = index / count * Math.PI * 2;
-    const fluid = new FluidEffect(engine.device, {
-      simRes: 32,
-      dyeRes: 96,
-      pressureIterations: 4,
-      curl: 14,
-      densityDissipation: 0.985,
-      velocityDissipation: 0.18,
-      splatRadius: 0.12,
-      splatForce: 1700,
-      localOffset: [
-        0,
-        Math.cos(angle2) * radius,
-        Math.sin(angle2) * radius
-      ],
-      // [Math.cos(angle) * radius, Math.sin(angle) * radius, 0],
-      // FluidEffect uses radians and its quad normal is +Z. Turn it outward
-      // from the reel cylinder, then let the reel mesh supply parent rotation.
-      localRotation: [angle2 - Math.PI / 2, 0, 0],
-      // [0, Math.PI / 2, angle],
-      scale: [SYMBOL_EFFECT_SCALE, SYMBOL_EFFECT_SCALE, 1]
-    });
-    createSymbolEmitter(fluid, index);
-    fluid.burst(0.5, 0.5, 3, 170, FLUID_SYMBOL_PALETTE[index % FLUID_SYMBOL_PALETTE.length]);
-    mesh.effects[`fluidSymbol${index}`] = fluid;
-    effects.push(fluid);
-  }
-  return effects;
-}
 var loadFluidsSlot = function() {
+  const baseUrl2 = "https://slot-simulator.onrender.com";
+  const machineId12 = new URLSearchParams(window.location.search).get("machineId");
+  console.log("machineId1", machineId12);
+  const machineId2 = machineId12 || "6ac80510c453c7d32ec5364a";
+  let game2, setConeMood;
+  const ENABLE_REMOTE_SPIN_EVENTS2 = false;
+  const SPACING2 = 6, SCALE2 = 3.5;
+  const SYMBOL_REEL_RADIUS2 = 4.3;
+  const SYMBOL_EFFECT_SCALE2 = 0.78;
+  const reelX2 = (i2, n3) => ((n3 - 1) / 2 - i2) * SPACING2;
+  let effectType2 = "default";
+  const FLUID_SYMBOL_PALETTE2 = [
+    [1.8, 0.28, 0.12],
+    [0.18, 1.55, 0.62],
+    [0.18, 0.62, 1.8],
+    [1.45, 0.2, 1.55],
+    [1.5, 1.1, 0.16],
+    [0.15, 1.35, 1.55]
+  ];
   mb.show("Please wait 10 sec to activate render.com hosted page.");
   let slotMachine = new MatrixEngineWGPU({
     canvasSize: "fullscreen",
@@ -85060,15 +85471,15 @@ var loadFluidsSlot = function() {
         framePoint(b2[0], b2[1], b2[2]),
         0
       );
-      const halfW = SYMBOL_EFFECT_SCALE * SCALE2;
-      const halfH = SYMBOL_EFFECT_SCALE * SCALE2;
+      const halfW = SYMBOL_EFFECT_SCALE2 * SCALE2;
+      const halfH = SYMBOL_EFFECT_SCALE2 * SCALE2;
       for (let i2 = 0; i2 < n3; i2++) {
         const cx = reelX2(i2, n3);
         const stripLength = slot.reels[i2].strip.length;
         const rowStep = Math.PI * 2 / stripLength;
         for (let row2 = 0; row2 < slot.visibleRows; row2++) {
           const rowOffset = row2 - Math.floor(slot.visibleRows / 2);
-          const cy = 15 + Math.sin(rowOffset * rowStep) * SYMBOL_REEL_RADIUS * SCALE2;
+          const cy = 15 + Math.sin(rowOffset * rowStep) * SYMBOL_REEL_RADIUS2 * SCALE2;
           const tiltX = -rowOffset * rowStep;
           const cosX = Math.cos(tiltX);
           const sinX = Math.sin(tiltX);
@@ -85236,6 +85647,575 @@ var loadFluidsSlot = function() {
   });
   window.app = slotMachine;
 };
+function createSymbolEmitter(fluid, index) {
+  const palette = FLUID_SYMBOL_PALETTE[Math.floor(Math.random() * FLUID_SYMBOL_PALETTE.length)];
+  const variant = Math.floor(Math.random() * 4);
+  const common = {
+    color: palette,
+    colorScale: 1,
+    interval: 0.055 + index % 3 * 0.012,
+    jitter: 0.18
+  };
+  if (variant === 0) {
+    fluid.addEmitter({
+      ...common,
+      spiral: {
+        cx: 0.5,
+        cy: 0.5,
+        rStart: 0.03,
+        rEnd: 0.31,
+        speed: 2.2 + index % 4 * 0.25,
+        duration: 2.2,
+        pause: 0.15,
+        strength: 230,
+        radial: 0.22,
+        arms: 2,
+        reverse: index % 2 === 0
+      }
+    });
+  } else if (variant === 1) {
+    fluid.addFire({
+      x: 0.32 + index % 4 * 0.12,
+      y: 0.08,
+      height: 0.55,
+      duration: 0.75,
+      pause: 0.25,
+      strength: 90,
+      spread: 0.08,
+      color: palette,
+      interval: common.interval,
+      jitter: 0.3
+    });
+  } else if (variant === 2) {
+    fluid.addEmitter({
+      ...common,
+      orbit: {
+        cx: 0.5,
+        cy: 0.5,
+        r: 0.22,
+        speed: 1.2 + index % 5 * 0.2,
+        strength: 260
+      }
+    });
+  } else {
+    fluid.addEmitter({
+      ...common,
+      sweep: {
+        from: [0.12, 0.18 + index % 3 * 0.08],
+        to: [0.88, 0.72 - index % 3 * 0.06],
+        duration: 0.85,
+        pause: 0.3,
+        strength: 110,
+        spread: 0.07
+      }
+    });
+  }
+}
+async function initializeSymbolReel2(mesh, engine, reelCfg) {
+  if (!mesh.effects) mesh.effects = {};
+  const effects = [];
+  const count = reelCfg.strip.length;
+  const radius = SYMBOL_REEL_RADIUS;
+  for (let index = 0; index < count; index++) {
+    const angle2 = index / count * Math.PI * 2;
+    const fluid = new FluidEffect(engine.device, {
+      simRes: 32,
+      dyeRes: 96,
+      pressureIterations: 4,
+      curl: 14,
+      densityDissipation: 0.985,
+      velocityDissipation: 0.18,
+      splatRadius: 0.12,
+      splatForce: 1700,
+      localOffset: [
+        0,
+        Math.cos(angle2) * radius,
+        Math.sin(angle2) * radius
+      ],
+      // [Math.cos(angle) * radius, Math.sin(angle) * radius, 0],
+      // FluidEffect uses radians and its quad normal is +Z. Turn it outward
+      // from the reel cylinder, then let the reel mesh supply parent rotation.
+      localRotation: [angle2 - Math.PI / 2, 0, 0],
+      // [0, Math.PI / 2, angle],
+      scale: [SYMBOL_EFFECT_SCALE, SYMBOL_EFFECT_SCALE, 1]
+    });
+    createSymbolEmitter(fluid, index);
+    fluid.burst(0.5, 0.5, 3, 170, FLUID_SYMBOL_PALETTE[index % FLUID_SYMBOL_PALETTE.length]);
+    mesh.effects[`fluidSymbol${index}`] = fluid;
+    effects.push(fluid);
+  }
+  return effects;
+}
+
+// examples/physics-car-ammo.js
+var carAmmo = function() {
+  let carDemo = new MatrixEngineWGPU({
+    canvasSize: "fullscreen",
+    useAmmo: true,
+    fastRender: 0.8,
+    MAX_SPOTLIGHTS: 1,
+    MAX_BONES: 0,
+    mainCameraParams: { type: "WASD", responseCoef: 1e3 },
+    clearColor: { r: 0, b: 0.122, g: 0.122, a: 1 }
+  }, () => {
+    carDemo.addLight();
+    addEventListener("PhysicsReady", () => {
+      downloadMeshes({
+        cube: "./res/meshes/blender/cube.obj"
+      }, onLoad, { scale: [1, 1, 1] });
+    });
+    async function onLoad(m2) {
+      const terrainColumns = 65, terrainRows = 65, terrainElementSize = 2;
+      const terrainHeights = new Float32Array(terrainColumns * terrainRows);
+      for (let z2 = 0; z2 < terrainRows; z2++) {
+        for (let x3 = 0; x3 < terrainColumns; x3++) {
+          const nx = (x3 - (terrainColumns - 1) * 0.5) / ((terrainColumns - 1) * 0.5);
+          const nz = (z2 - (terrainRows - 1) * 0.5) / ((terrainRows - 1) * 0.5);
+          const hills = Math.sin(nx * 5.2) * Math.cos(nz * 4.4) * 1.15;
+          const ridge = Math.sin((nx + nz) * 3.1) * 0.55;
+          const bowl = Math.max(0, 1 - (nx * nx + nz * nz)) * 0.8;
+          terrainHeights[z2 * terrainColumns + x3] = 2.5 + hills + ridge + bowl;
+        }
+      }
+      carDemo.addProceduralMeshObj({
+        name: "car-terrain",
+        position: { x: 0, y: 0, z: -10 },
+        scale: [1, 1, 1],
+        geometryA: {
+          type: "heightfield",
+          size: 1,
+          segments: terrainColumns - 1,
+          options: {
+            heightData: terrainHeights,
+            columns: terrainColumns,
+            rows: terrainRows,
+            elementSize: terrainElementSize
+          }
+        },
+        texturesPaths: ["res/icons/editor/chatgpt-gen-bg-inv.webp"],
+        material: { type: "standard" },
+        physics: { enabled: false }
+      });
+      await carDemo.matrixPhysics.addHeightfield({
+        heightData: terrainHeights,
+        columns: terrainColumns,
+        rows: terrainRows,
+        elementSize: terrainElementSize,
+        position: { x: 0, y: 0, z: -10 },
+        friction: 1,
+        name: "car-terrain"
+      });
+      const chassis = carDemo.addMeshObj({
+        position: { x: 0, y: 7, z: -10 },
+        scale: [1, 0.5, 2],
+        texturesPaths: ["./res/textures/rust.jpg"],
+        name: "car",
+        mesh: m2.cube,
+        physics: { enabled: false }
+      });
+      const wheels = [0, 1, 2, 3].map((i2) => carDemo.addMeshObj({
+        position: { x: 0, y: 6, z: -10 },
+        scale: [0.25, 0.5, 0.5],
+        texturesPaths: ["./res/textures/gold-1.webp"],
+        name: "wheel" + i2,
+        mesh: m2.cube,
+        physics: { enabled: false }
+      }));
+      const vid = await carDemo.matrixPhysics.addVehicle(chassis, wheels, {
+        name: "car",
+        position: { x: 0, y: 6, z: -10 },
+        rotation: { x: 0, y: 180, z: 0 },
+        scale: [1, 0.5, 2],
+        mass: 800,
+        vehicle: { wheelRadius: 0.5 }
+      });
+      const cam2 = carDemo.cameras.WASD;
+      cam2.setYaw(0);
+      cam2.setPitch(-0.35);
+      cam2.setFollow(chassis.position, [0, 6, 14], 0.08);
+      let lastE = 0, lastS = 0, lastB = 0;
+      carDemo.autoUpdate.push({
+        update: () => {
+          cam2.updateFollow();
+          const d2 = cam2._digital;
+          const e2 = d2 & 1 ? 1500 : d2 & 2 ? -800 : 0;
+          const s2 = d2 & 4 ? 0.4 : d2 & 8 ? -0.4 : 0;
+          const b2 = d2 & 16 ? 60 : 0;
+          if (e2 === lastE && s2 === lastS && b2 === lastB) return;
+          lastE = e2;
+          lastS = s2;
+          lastB = b2;
+          carDemo.matrixPhysics.vehicleControl(vid, e2, s2, b2);
+        }
+      });
+      carDemo.lightContainer[0].setPosY(40);
+      carDemo.lightContainer[0].setIntensity(60);
+    }
+  });
+  window.app = carDemo;
+};
+
+// examples/physics-heightfield-cannon.js
+var heightfieldCannon = function() {
+  const world = new MatrixEngineWGPU({
+    canvasSize: "fullscreen",
+    useCannon: true,
+    fastRender: 0.9,
+    MAX_SPOTLIGHTS: 1,
+    MAX_BONES: 0,
+    mainCameraParams: { type: "WASD", responseCoef: 1e3 },
+    clearColor: { r: 0, g: 0.122, b: 0.122, a: 1 }
+  }, () => {
+    world.addLight();
+    addEventListener("PhysicsReady", () => {
+      downloadMeshes({
+        cube: "./res/meshes/blender/cube.obj",
+        ball: "./res/meshes/shapes/sphere.obj"
+      }, onMeshesLoaded, { scale: [1, 1, 1] });
+    });
+    async function onMeshesLoaded(meshes) {
+      const columns = 65, rows = 65, elementSize = 2;
+      const heights = new Float32Array(columns * rows);
+      for (let z2 = 0; z2 < rows; z2++) {
+        for (let x3 = 0; x3 < columns; x3++) {
+          const nx = (x3 - (columns - 1) * 0.5) / ((columns - 1) * 0.5);
+          const nz = (z2 - (rows - 1) * 0.5) / ((rows - 1) * 0.5);
+          const hills = Math.sin(nx * 5.2) * Math.cos(nz * 4.4) * 1.15;
+          const ridge = Math.sin((nx + nz) * 3.1) * 0.55;
+          const bowl = Math.max(0, 1 - (nx * nx + nz * nz)) * 0.8;
+          heights[z2 * columns + x3] = 2.5 + hills + ridge + bowl;
+        }
+      }
+      world.addProceduralMeshObj({
+        name: "cannon-heightfield-visual",
+        position: { x: 0, y: 0, z: -10 },
+        scale: [1, 1, 1],
+        geometryA: {
+          type: "heightfield",
+          size: 1,
+          segments: columns - 1,
+          options: { heightData: heights, columns, rows, elementSize }
+        },
+        texturesPaths: ["res/icons/editor/chatgpt-gen-bg-inv.webp"],
+        material: { type: "standard" },
+        physics: { enabled: false }
+      });
+      await world.matrixPhysics.addHeightfield({
+        heightData: heights,
+        columns,
+        rows,
+        elementSize,
+        position: { x: 0, y: 0, z: -10 },
+        friction: 0.9,
+        name: "cannon-heightfield"
+      });
+      const chassis = world.addMeshObj({
+        position: { x: 0, y: 5.2, z: -10 },
+        scale: [1, 0.5, 2],
+        texturesPaths: ["./res/textures/rust.jpg"],
+        name: "cannon-car-chassis",
+        mesh: meshes.cube,
+        physics: { enabled: false }
+      });
+      const wheelMeshes = [0, 1, 2, 3].map((i2) => world.addMeshObj({
+        position: { x: 0, y: 4.5, z: -10 },
+        scale: [0.25, 0.5, 0.5],
+        texturesPaths: ["./res/textures/gold-1.webp"],
+        name: "cannon-car-wheel-" + i2,
+        mesh: meshes.cube,
+        physics: { enabled: false }
+      }));
+      const vehicleId = await world.matrixPhysics.addVehicle(chassis, wheelMeshes, {
+        name: "cannon-heightfield-car",
+        position: { x: 0, y: 5.2, z: -10 },
+        rotation: { x: 0, y: 180, z: 0 },
+        scale: [1, 0.5, 2],
+        mass: 800,
+        friction: 0.5,
+        vehicle: {
+          wheelRadius: 0.5,
+          suspensionRestLength: 0.6,
+          wheelConnectionY: -0.45,
+          suspensionStiffness: 30,
+          frictionSlip: 5,
+          rollInfluence: 0.01
+        }
+      });
+      const camera = world.cameras.WASD;
+      camera.setYaw(0);
+      camera.setPitch(-0.35);
+      camera.setFollow(chassis.position, [0, 6, 14], 0.08);
+      let lastEngine = 0, lastSteering = 0, lastBrake = 0;
+      world.autoUpdate.push({
+        update: () => {
+          camera.updateFollow();
+          const digital = camera._digital;
+          const engine = digital & 2 ? 1500 : digital & 1 ? -800 : 0;
+          const steering = digital & 4 ? 0.4 : digital & 8 ? -0.4 : 0;
+          const brake = digital & 16 ? 60 : 0;
+          if (engine === lastEngine && steering === lastSteering && brake === lastBrake) return;
+          lastEngine = engine;
+          lastSteering = steering;
+          lastBrake = brake;
+          world.matrixPhysics.vehicleControl(vehicleId, engine, steering, brake);
+        }
+      });
+      world.lightContainer[0].setPosY(40);
+      world.lightContainer[0].setIntensity(70);
+    }
+  });
+  window.app = world;
+};
+
+// examples/physics-heightfield-jolt.js
+var heightfieldJolt = function() {
+  const world = new MatrixEngineWGPU({
+    canvasSize: "fullscreen",
+    useJolt: true,
+    fastRender: 0.9,
+    MAX_SPOTLIGHTS: 1,
+    MAX_BONES: 0,
+    mainCameraParams: { type: "WASD", responseCoef: 1e3 },
+    clearColor: { r: 0, g: 0.122, b: 0.122, a: 1 }
+  }, () => {
+    world.addLight();
+    addEventListener("PhysicsReady", () => {
+      downloadMeshes({
+        cube: "./res/meshes/blender/cube.obj",
+        ball: "./res/meshes/shapes/sphere.obj"
+      }, onMeshesLoaded, { scale: [1, 1, 1] });
+    });
+    async function onMeshesLoaded(meshes) {
+      const columns = 65, rows = 65, elementSize = 2;
+      const heights = new Float32Array(columns * rows);
+      for (let z2 = 0; z2 < rows; z2++) {
+        for (let x3 = 0; x3 < columns; x3++) {
+          const nx = (x3 - (columns - 1) * 0.5) / ((columns - 1) * 0.5);
+          const nz = (z2 - (rows - 1) * 0.5) / ((rows - 1) * 0.5);
+          const hills = Math.sin(nx * 5.2) * Math.cos(nz * 4.4) * 1.15;
+          const ridge = Math.sin((nx + nz) * 3.1) * 0.55;
+          const bowl = Math.max(0, 1 - (nx * nx + nz * nz)) * 0.8;
+          heights[z2 * columns + x3] = 2.5 + hills + ridge + bowl;
+        }
+      }
+      world.addProceduralMeshObj({
+        name: "jolt-heightfield-visual",
+        position: { x: 0, y: 0, z: -10 },
+        scale: [1, 1, 1],
+        geometryA: {
+          type: "heightfield",
+          size: 1,
+          segments: columns - 1,
+          options: { heightData: heights, columns, rows, elementSize }
+        },
+        texturesPaths: ["res/icons/editor/chatgpt-gen-bg-inv.webp"],
+        material: { type: "standard" },
+        physics: { enabled: false }
+      });
+      await world.matrixPhysics.addHeightfield({
+        heightData: heights,
+        columns,
+        rows,
+        elementSize,
+        position: { x: 0, y: 0, z: -10 },
+        friction: 0.9,
+        name: "jolt-heightfield"
+      });
+      const chassis = world.addMeshObj({
+        position: { x: 0, y: 5.2, z: -10 },
+        scale: [1, 0.5, 2],
+        texturesPaths: ["./res/textures/rust.jpg"],
+        name: "jolt-car-chassis",
+        mesh: meshes.cube,
+        physics: { enabled: false }
+      });
+      const wheelMeshes = [0, 1, 2, 3].map((i2) => world.addMeshObj({
+        position: { x: 0, y: 4.5, z: -10 },
+        scale: [0.25, 0.5, 0.5],
+        texturesPaths: ["./res/textures/gold-1.webp"],
+        name: "jolt-car-wheel-" + i2,
+        mesh: meshes.cube,
+        physics: { enabled: false }
+      }));
+      const vehicleId = await world.matrixPhysics.addVehicle(chassis, wheelMeshes, {
+        name: "jolt-heightfield-car",
+        position: { x: 0, y: 5.2, z: -10 },
+        rotation: { x: 0, y: 180, z: 0 },
+        scale: [1, 0.5, 2],
+        mass: 800,
+        friction: 0.5,
+        vehicle: {
+          wheelRadius: 0.5,
+          suspensionRestLength: 0.6,
+          wheelConnectionY: -0.45,
+          suspensionStiffness: 30,
+          frictionSlip: 5,
+          rollInfluence: 0.01
+        }
+      });
+      const camera = world.cameras.WASD;
+      camera.setYaw(0);
+      camera.setPitch(-0.35);
+      camera.setFollow(chassis.position, [0, 6, 14], 0.08);
+      let lastEngine = 0, lastSteering = 0, lastBrake = 0;
+      world.autoUpdate.push({
+        update: () => {
+          camera.updateFollow();
+          const digital = camera._digital;
+          const engine = digital & 1 ? 1500 : digital & 2 ? -800 : 0;
+          const steering = digital & 4 ? 0.4 : digital & 8 ? -0.4 : 0;
+          const brake = digital & 16 ? 60 : 0;
+          if (engine === lastEngine && steering === lastSteering && brake === lastBrake) return;
+          lastEngine = engine;
+          lastSteering = steering;
+          lastBrake = brake;
+          world.matrixPhysics.vehicleControl(vehicleId, engine, steering, brake);
+        }
+      });
+      world.lightContainer[0].setPosY(40);
+      world.lightContainer[0].setIntensity(70);
+    }
+  });
+  window.app = world;
+};
+
+// examples/race-map.js
+var ground1;
+var racegame = function() {
+  const raceGame = new MatrixEngineWGPU({
+    canvasSize: "fullscreen",
+    useCannon: true,
+    fastRender: 0.9,
+    MAX_SPOTLIGHTS: 1,
+    MAX_BONES: 0,
+    mainCameraParams: { type: "WASD", responseCoef: 1e3 },
+    clearColor: { r: 0, g: 0.122, b: 0.122, a: 1 }
+  }, () => {
+    addRaycastsListener();
+    raceGame.addLight();
+    addEventListener("PhysicsReady", () => {
+      downloadMeshes({
+        cube: "./res/meshes/blender/cube.obj",
+        ball: "./res/meshes/shapes/sphere.obj"
+      }, onMeshesLoaded, { scale: [1, 1, 1] });
+    });
+    async function onMeshesLoaded(meshes) {
+      const columns = 65, rows = 65, elementSize = 2;
+      const terrain = GeometryFactory.create("halfPipe", 1, 16, {
+        columns,
+        rows,
+        elementSize
+      });
+      ground1 = raceGame.addProceduralMeshObj({
+        name: "cannon-heightfield-visual",
+        position: { x: 0, y: 0, z: -10 },
+        scale: [1, 1, 1],
+        geometryA: {
+          type: "heightfield",
+          size: 1,
+          segments: columns - 1,
+          options: { heightData: terrain.heightData, columns, rows, elementSize }
+        },
+        texturesPaths: ["res/icons/editor/chatgpt-gen-bg-inv.webp"],
+        material: { type: "standard" },
+        physics: { enabled: false },
+        raycast: { enabled: true, radius: 1 }
+      });
+      console.log("ground1.createCheckerboardTexture", ground1.createCheckerboardTexture);
+      const checker2 = ground1.createCheckerboardTexture(256, 128, [0, 50, 50, 255], [20, 200, 200, 255]);
+      let samplerTest = raceGame.device.createSampler({
+        magFilter: "nearest",
+        minFilter: "nearest",
+        addressModeU: "repeat",
+        addressModeV: "repeat"
+      });
+      ground1.changeTexture(checker2, samplerTest);
+      ground1.setUVScale(12, 12);
+      await raceGame.matrixPhysics.addHeightfield({
+        heightData: terrain.heightData,
+        columns,
+        rows,
+        elementSize,
+        position: { x: 0, y: 0, z: -10 },
+        friction: 0.9,
+        name: "cannon-heightfield"
+      });
+      const chassis = raceGame.addMeshObj({
+        position: { x: 0, y: 5.2, z: -10 },
+        scale: [1, 0.5, 2],
+        texturesPaths: ["./res/textures/rust.jpg"],
+        name: "cannon-car-chassis",
+        mesh: meshes.cube,
+        physics: { enabled: false }
+      });
+      const wheelMeshes = [0, 1, 2, 3].map((i2) => raceGame.addMeshObj({
+        position: { x: 0, y: 4.5, z: -10 },
+        scale: [0.25, 0.5, 0.5],
+        texturesPaths: ["./res/textures/gold-1.webp"],
+        name: "cannon-car-wheel-" + i2,
+        mesh: meshes.cube,
+        physics: { enabled: false }
+      }));
+      const vehicleId = await raceGame.matrixPhysics.addVehicle(chassis, wheelMeshes, {
+        name: "cannon-heightfield-car",
+        position: { x: 0, y: 5.2, z: -10 },
+        rotation: { x: 0, y: 180, z: 0 },
+        scale: [1, 0.5, 2],
+        mass: 100,
+        friction: 0.5,
+        vehicle: {
+          wheelRadius: 0.5,
+          suspensionRestLength: 0.6,
+          wheelConnectionY: -0.45,
+          suspensionStiffness: 30,
+          frictionSlip: 5,
+          rollInfluence: 0.01
+        }
+      });
+      const camera = raceGame.cameras.WASD;
+      camera.setYaw(0);
+      camera.setPitch(-0.35);
+      camera.setFollow(chassis.position, [0, 6, 14], 0.08);
+      let lastEngine = 0, lastSteering = 0, lastBrake = 0;
+      raceGame.autoUpdate.push({
+        update: () => {
+          camera.updateFollow();
+          const digital = camera._digital;
+          const engine = digital & 2 ? 1500 : digital & 1 ? -800 : 0;
+          const steering = digital & 4 ? 0.4 : digital & 8 ? -0.4 : 0;
+          const brake = digital & 16 ? 60 : 0;
+          if (engine === lastEngine && steering === lastSteering && brake === lastBrake) return;
+          lastEngine = engine;
+          lastSteering = steering;
+          lastBrake = brake;
+          raceGame.matrixPhysics.vehicleControl(vehicleId, engine, steering, brake);
+        }
+      });
+      raceGame.lightContainer[0].setPosY(40);
+      raceGame.lightContainer[0].setIntensity(70);
+      raceGame.canvas.addEventListener("ray.hit.event", (e2) => {
+        console.log("ray.hit.event detected", e2.detail.hitObject.name);
+        let b2 = app.matrixPhysics.getBodyByName(e2.detail.hitObject.name);
+        console.log({
+          name: e2.detail.hitObject.name,
+          bodyIndex: b2,
+          softBody: app.matrixPhysics._clothMap.get(b2)
+        });
+        console.log("ground1.createCheckerboardTexture", ground1.createCheckerboardTexture);
+        const checker22 = ground1.createCheckerboardTexture(256, 128, [0, 50, 50, 255], [20, 200, 200, 255]);
+        let samplerTest2 = raceGame.device.createSampler({
+          magFilter: "nearest",
+          minFilter: "nearest",
+          addressModeU: "repeat",
+          addressModeV: "repeat"
+        });
+        ground1.changeTexture(checker22, samplerTest2);
+        ground1.setUVScale(12, 12);
+      });
+    }
+  });
+  window.app = raceGame;
+};
 
 // examples.js
 var switchDemo = (id2) => {
@@ -85308,6 +86288,8 @@ byId2("loadPoseToGLB").addEventListener("click", () => switchDemo("49"));
 byId2("loadSlot").addEventListener("click", () => switchDemo("50"));
 byId2("volumetrixTexProj").addEventListener("click", () => switchDemo("51"));
 byId2("loadFluidsSlot").addEventListener("click", () => switchDemo("52"));
+byId2("heightfield-cannon").addEventListener("click", () => switchDemo("54"));
+byId2("heightfield-jolt").addEventListener("click", () => switchDemo("55"));
 byId2("jamb").addEventListener("click", () => window.open("https://goldenspiral.itch.io/jamb-3d-deluxe", "_blank"));
 byId2("moba").addEventListener("click", () => window.open("https://maximumroulette.com/apps/fohb", "_blank"));
 if (urlQuery["demo"] === "1") {
@@ -85414,6 +86396,14 @@ if (urlQuery["demo"] === "1") {
   volumetrixTexProj();
 } else if (urlQuery["demo"] === "52") {
   loadFluidsSlot();
+} else if (urlQuery["demo"] === "53") {
+  carAmmo();
+} else if (urlQuery["demo"] === "54") {
+  heightfieldCannon();
+} else if (urlQuery["demo"] === "55") {
+  heightfieldJolt();
+} else if (urlQuery["demo"] === "56") {
+  racegame();
 } else {
   loadObjFile();
 }

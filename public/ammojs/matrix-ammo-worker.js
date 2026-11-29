@@ -26,6 +26,11 @@ class MatrixAmmoWorker {
     this.lastCollisionState = new Set();
     this._currentCollisions = new Set();
     this._keyColl = '';
+    this.cloths = [];
+    this.clothDataPackets = [];
+    this.softBodies = [];
+    this.softBodyDataPackets = [];
+    this._heightfieldAllocations = []; // btHeightfieldTerrainShape keeps a pointer into Ammo.HEAPF32.
   }
 
   async init(options = {}) {
@@ -49,12 +54,23 @@ class MatrixAmmoWorker {
 
   _initPhysics(GROUND_Y) {
     const Ammo = this.Ammo;
-    const cc = new Ammo.btDefaultCollisionConfiguration();
+    // const cc = new Ammo.btDefaultCollisionConfiguration();
+    // const dispatcher = new Ammo.btCollisionDispatcher(cc);
+    // const broadphase = new Ammo.btDbvtBroadphase();
+    // const solver = new Ammo.btSequentialImpulseConstraintSolver();
+    // this.dynamicsWorld = new Ammo.btDiscreteDynamicsWorld(dispatcher, broadphase, solver, cc);
+    const cc = new Ammo.btSoftBodyRigidBodyCollisionConfiguration();
     const dispatcher = new Ammo.btCollisionDispatcher(cc);
     const broadphase = new Ammo.btDbvtBroadphase();
     const solver = new Ammo.btSequentialImpulseConstraintSolver();
-    this.dynamicsWorld = new Ammo.btDiscreteDynamicsWorld(dispatcher, broadphase, solver, cc);
-    this.dynamicsWorld.setGravity(new Ammo.btVector3(0, this.options.gravity, 0));
+    this.softSolver = new Ammo.btDefaultSoftBodySolver();
+    this.dynamicsWorld = new Ammo.btSoftRigidDynamicsWorld(dispatcher, broadphase, solver, cc, this.softSolver);
+    const g = new Ammo.btVector3(0, this.options.gravity, 0);
+    this.dynamicsWorld.setGravity(g);
+    this.dynamicsWorld.getWorldInfo().set_m_gravity(g);
+    this.softHelpers = new Ammo.btSoftBodyHelpers();
+    // Keep the soft-body world gravity aligned with the rigid-body world gravity.
+
     // Ground
     const groundShape = new Ammo.btBoxShape(
       new Ammo.btVector3(this.options.roundDimensionX, 1, this.options.roundDimensionY)
@@ -96,6 +112,8 @@ class MatrixAmmoWorker {
     const Ammo = this.Ammo;
     let body = null;
     switch(pOptions.geometry) {
+      case 'Cloth': return this._addCloth(pOptions);
+      case 'SoftBody': return this._addSoftBody(pOptions);
       case 'Sphere': body = this._addSphere(pOptions); break;
       case 'Cube': body = this._addBox(pOptions); break;
       case 'Capsule':
@@ -110,6 +128,7 @@ class MatrixAmmoWorker {
       case 'ConvexHull': body = this._addConvexHull(pOptions); break;
       case 'BvhMesh': body = this._addBvhMesh(pOptions); break;
       case 'StaticPlane': body = this._addStaticPlane(pOptions); break;
+      case 'Heightfield': body = this._addHeightfield(pOptions); break;
       default:
         console.warn('[ammo-worker] unknown geometry:', pOptions.geometry);
         return -1;
@@ -181,6 +200,78 @@ class MatrixAmmoWorker {
     return this._registerBody(body, pOptions);
   }
 
+  _addHeightfield(pOptions) {
+    const Ammo = this.Ammo;
+    const columns = pOptions.columns, rows = pOptions.rows;
+    const source = pOptions.heightData;
+    if(!Number.isInteger(columns) || !Number.isInteger(rows) || columns < 2 || rows < 2 ||
+      !source || source.length !== columns * rows) {
+      console.error('[ammo-worker] invalid Heightfield dimensions/data');
+      return null;
+    }
+    const heights = source instanceof Float32Array ? source : new Float32Array(source);
+    let minHeight = pOptions.minHeight ?? Infinity;
+    let maxHeight = pOptions.maxHeight ?? -Infinity;
+    for(let i = 0;i < heights.length;i++) {
+      const h = heights[i];
+      if(!Number.isFinite(h)) {
+        console.error('[ammo-worker] Heightfield contains a non-finite height');
+        return null;
+      }
+      if(pOptions.minHeight === undefined) minHeight = Math.min(minHeight, h);
+      if(pOptions.maxHeight === undefined) maxHeight = Math.max(maxHeight, h);
+    }
+    if(!Number.isFinite(minHeight) || !Number.isFinite(maxHeight) || minHeight > maxHeight) {
+      console.error('[ammo-worker] invalid Heightfield minHeight/maxHeight');
+      return null;
+    }
+
+    // Bullet reads the height samples directly from WASM memory. Keep both the allocation
+    // and shape alive for as long as the body exists; never pass a temporary JS array here.
+    const ptr = Ammo._malloc(heights.length * Float32Array.BYTES_PER_ELEMENT);
+    if(!ptr) {
+      console.error('[ammo-worker] unable to allocate Heightfield sample buffer');
+      return null;
+    }
+    Ammo.HEAPF32.set(heights, ptr >> 2);
+
+    let shape;
+    try {
+      shape = new Ammo.btHeightfieldTerrainShape(
+        columns, rows, ptr, 1, minHeight, maxHeight, 1, Ammo.PHY_FLOAT ?? 0, false
+      );
+    } catch(error) {
+      Ammo._free(ptr);
+      console.error('[ammo-worker] btHeightfieldTerrainShape creation failed:', error);
+      return null;
+    }
+
+    const elementSize = pOptions.elementSize ?? 1;
+    const localScale = new Ammo.btVector3(elementSize, 1, elementSize);
+    shape.setLocalScaling(localScale);
+    Ammo.destroy(localScale);
+
+    const pos = pOptions.position || {x: 0, y: 0, z: 0};
+    // Bullet centers heightfield samples around its local origin on all three axes.
+    this._origin.setValue(pos.x ?? 0, (pos.y ?? 0) + (minHeight + maxHeight) * 0.5, pos.z ?? 0);
+    this._transform2.setIdentity();
+    this._transform2.setOrigin(this._origin);
+    this._quat.setEulerZYX(0, 0, 0);
+    this._transform2.setRotation(this._quat);
+
+    const inertia = new Ammo.btVector3(0, 0, 0);
+    const motionState = new Ammo.btDefaultMotionState(this._transform2);
+    const rbInfo = new Ammo.btRigidBodyConstructionInfo(0, motionState, shape, inertia);
+    const body = new Ammo.btRigidBody(rbInfo);
+    Ammo.destroy(rbInfo);
+    Ammo.destroy(inertia);
+    if(pOptions.friction !== undefined) body.setFriction(pOptions.friction);
+    if(pOptions.restitution !== undefined) body.setRestitution(pOptions.restitution);
+    this._applyBodyFlags(body, {...pOptions, mass: 0});
+    this._heightfieldAllocations.push({ptr, shape});
+    return this._registerBody(body, {...pOptions, mass: 0});
+  }
+
   _addBox(pOptions) {
     const Ammo = this.Ammo;
     this._origin.setValue(pOptions.scale[0], pOptions.scale[1], pOptions.scale[2]);
@@ -203,6 +294,89 @@ class MatrixAmmoWorker {
     Ammo.destroy(rbInfo);
     this._applyBodyFlags(body, pOptions);
     return this._registerBody(body, pOptions);
+  }
+
+  addVehicle(pOptions) {
+    const Ammo = this.Ammo;
+    const cfg = pOptions.vehicle || {};
+    const s = pOptions.scale || [1, 0.5, 2]; // chassis half extents
+
+    // Chassis is a regular box body, it syncs through the normal snapshot.
+    const chassis = this._addBox({...pOptions, geometry: 'Cube', mass: pOptions.mass ?? 800});
+    const chassisIdx = this.rigidBodies.length - 1;
+    chassis.setActivationState(4); // never sleep
+    chassis.setFriction(0.5);
+
+    const tuning = new Ammo.btVehicleTuning();
+    const raycaster = new Ammo.btDefaultVehicleRaycaster(this.dynamicsWorld);
+    const vehicle = new Ammo.btRaycastVehicle(tuning, chassis, raycaster);
+    vehicle.setCoordinateSystem(0, 1, 2); // right=X, up=Y, forward=Z
+    this.dynamicsWorld.addAction(vehicle);
+
+    const radius = cfg.wheelRadius ?? 0.5;
+    const rest = cfg.suspensionRestLength ?? 0.6;
+    const wx = s[0] * 0.9, wy = -s[1] * 0.2, wz = s[2] * 0.7;
+    const wheels = cfg.wheels ?? [
+      {pos: [wx, wy, wz], front: true},
+      {pos: [-wx, wy, wz], front: true},
+      {pos: [wx, wy, -wz], front: false},
+      {pos: [-wx, wy, -wz], front: false},
+    ];
+
+    const dir = new Ammo.btVector3(0, -1, 0);
+    const axle = new Ammo.btVector3(-1, 0, 0);
+    const frontIdx = [], rearIdx = [];
+    wheels.forEach((w, i) => {
+      const cp = new Ammo.btVector3(w.pos[0], w.pos[1], w.pos[2]);
+      const wi = vehicle.addWheel(cp, dir, axle, rest, radius, tuning, !!w.front);
+      wi.set_m_suspensionStiffness(cfg.suspensionStiffness ?? 20);
+      wi.set_m_wheelsDampingCompression(cfg.dampingCompression ?? 4.4);
+      wi.set_m_wheelsDampingRelaxation(cfg.dampingRelaxation ?? 2.3);
+      wi.set_m_frictionSlip(cfg.frictionSlip ?? 1000);
+      wi.set_m_rollInfluence(cfg.rollInfluence ?? 0.1);
+      wi.set_m_maxSuspensionTravelCm(cfg.maxSuspensionTravelCm ?? 500);
+      (w.front ? frontIdx : rearIdx).push(i);
+      Ammo.destroy(cp);
+    });
+    Ammo.destroy(dir);
+    Ammo.destroy(axle);
+
+    // Reserve snapshot slots for the wheels. null entries are skipped by step().
+    const wheelStart = this.rigidBodies.length;
+    for(let i = 0;i < wheels.length;i++) this.rigidBodies.push(null);
+    this._allocBuffer(this.rigidBodies.length);
+
+    if(!this.vehicles) this.vehicles = [];
+    this.vehicles.push({vehicle, chassisIdx, wheelStart, count: wheels.length, frontIdx, rearIdx});
+    return {idx: chassisIdx, vid: this.vehicles.length - 1, wheelStart, count: wheels.length};
+  }
+
+  vehicleControl(vid, engine = 0, steering = 0, brake = 0) {
+    const v = this.vehicles?.[vid];
+    if(!v) return;
+    for(const i of v.frontIdx) v.vehicle.setSteeringValue(steering, i);
+    for(const i of v.rearIdx) v.vehicle.applyEngineForce(engine, i);
+    for(let i = 0;i < v.count;i++) v.vehicle.setBrake(brake, i);
+  }
+
+  getVehicleSpeed(vid, msgID) {
+    const v = this.vehicles?.[vid];
+    self.postMessage({cmd: 'getVehicleSpeed', id: msgID, speed: v ? v.vehicle.getCurrentSpeedKmHour() : 0});
+  }
+
+  _writeVehicleWheels(snap) {
+    if(!this.vehicles) return;
+    for(const v of this.vehicles) {
+      for(let i = 0;i < v.count;i++) {
+        v.vehicle.updateWheelTransform(i, true);
+        const t = v.vehicle.getWheelTransformWS(i);
+        const o = t.getOrigin(), r = t.getRotation();
+        const base = (v.wheelStart + i) * FLOATS_PER_BODY;
+        snap[base + 0] = o.x(); snap[base + 1] = o.y(); snap[base + 2] = o.z();
+        snap[base + 3] = r.x(); snap[base + 4] = r.y(); snap[base + 5] = r.z(); snap[base + 6] = r.w();
+        snap[base + 7] = 1;
+      }
+    }
   }
 
   addHingeConstraint(idxA, idxB, pOptions, msgID) {
@@ -470,6 +644,7 @@ class MatrixAmmoWorker {
   applyImpulse(idx, x, y, z) {
     const body = this.rigidBodies[idx];
     if(!body) return;
+    if(body.isSoft) {this._softNodeImpulse(body, x, y, z); return;}
     const v = new this.Ammo.btVector3(x, y, z);
     body.activate(true);
     body.applyCentralImpulse(v);
@@ -509,6 +684,8 @@ class MatrixAmmoWorker {
       this._transform.setIdentity();
       this._transform.setOrigin(pos);
       ms.setWorldTransform(this._transform);
+      body.setWorldTransform(this._transform);
+      this.dynamicsWorld.updateSingleAabb(body);
     }
   }
 
@@ -545,6 +722,229 @@ class MatrixAmmoWorker {
     this.rigidBodies[idx]?.activate(true);
   }
 
+  _addCloth(pOptions) {
+    const Ammo = this.Ammo;
+    const nx = pOptions.nx || 10, ny = pOptions.ny || 10;
+    const w = pOptions.width || 5, h = pOptions.height || 5;
+    const p = pOptions.position || {x: 0, y: 0, z: 0};
+    const c00 = new Ammo.btVector3(p.x - w / 2, p.y + h / 2, p.z);
+    const c10 = new Ammo.btVector3(p.x + w / 2, p.y + h / 2, p.z);
+    const c01 = new Ammo.btVector3(p.x - w / 2, p.y - h / 2, p.z);
+    const c11 = new Ammo.btVector3(p.x + w / 2, p.y - h / 2, p.z);
+    const sb = this.softHelpers.CreatePatch(this.dynamicsWorld.getWorldInfo(), c00, c10, c01, c11, nx + 1, ny + 1, 0, true);
+    [c00, c10, c01, c11].forEach(v => Ammo.destroy(v));
+
+    const cfg = sb.get_m_cfg();
+    cfg.set_viterations(pOptions.iterations ?? 10);
+    cfg.set_piterations(pOptions.iterations ?? 10);
+    cfg.set_kDP(pOptions.damping ?? 0.01);
+    cfg.set_kDF(pOptions.friction ?? 0.5);
+    cfg.set_collisions(0x11);
+    const mat = sb.get_m_materials().at(0);
+    mat.set_m_kLST(pOptions.stiffness ?? 0.9);
+    mat.set_m_kAST(pOptions.stiffness ?? 0.9);
+    sb.setTotalMass(pOptions.mass || 1, false);
+    sb.getCollisionShape().setMargin(pOptions.margin ?? 0.05);
+
+    const count = (nx + 1) * (ny + 1);
+    const pinned = new Set(pOptions.pinnedIndices || []);
+    if(pOptions.pinTop !== false) for(let x = 0;x <= nx;x++) pinned.add(x);
+    pinned.forEach(i => sb.setMass(i, 0));
+
+    this.dynamicsWorld.addSoftBody(sb, pOptions.group ?? 1, pOptions.mask ?? -1);
+    sb.setActivationState(4);
+
+    const startIndex = this.rigidBodies.length;
+    for(let i = 0;i < count;i++) {
+      this.rigidBodies.push({isSoft: true, soft: sb, node: i, name: `${pOptions.name}_${i}`});
+    }
+    this._allocBuffer(this.rigidBodies.length);
+    const positions = new Float32Array(count * 3);
+    this.cloths.push({startIndex, nx, ny, count, sb, positions, packet: {startIndex, positions}});
+    return startIndex;
+  }
+
+
+  _weldSoftMesh(pOptions) {
+    const verts = pOptions.vertices;
+    const indices = pOptions.indices;
+    if(!verts || verts.length < 9 || verts.length % 3 !== 0) {
+      throw new Error('SoftBody needs a flat vertices array with at least one triangle');
+    }
+    const scale = pOptions.scale || [1, 1, 1];
+    const spacing = pOptions.nodeSpacing > 0 ? pOptions.nodeSpacing : 1e-4;
+    const vertexCount = verts.length / 3;
+    const vertexToNode = new Uint32Array(vertexCount);
+    const map = new Map();
+    const sums = [], counts = [];
+    const localPositions = new Float32Array(vertexCount * 3);
+    for(let i = 0;i < vertexCount;i++) {
+      const x = verts[i * 3] * scale[0];
+      const y = verts[i * 3 + 1] * scale[1];
+      const z = verts[i * 3 + 2] * scale[2];
+      if(!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
+        throw new Error(`SoftBody vertex ${i} contains a non-finite coordinate`);
+      }
+      localPositions[i * 3] = x;
+      localPositions[i * 3 + 1] = y;
+      localPositions[i * 3 + 2] = z;
+      const key = `${Math.floor(x / spacing)},${Math.floor(y / spacing)},${Math.floor(z / spacing)}`;
+      let node = map.get(key);
+      if(node === undefined) {
+        node = counts.length;
+        map.set(key, node);
+        sums.push(0, 0, 0);
+        counts.push(0);
+      }
+      sums[node * 3] += x;
+      sums[node * 3 + 1] += y;
+      sums[node * 3 + 2] += z;
+      counts[node]++;
+      vertexToNode[i] = node;
+    }
+    const nodeCount = counts.length;
+    const nodePositions = new Float32Array(nodeCount * 3);
+    for(let i = 0;i < nodeCount;i++) {
+      nodePositions[i * 3] = sums[i * 3] / counts[i];
+      nodePositions[i * 3 + 1] = sums[i * 3 + 1] / counts[i];
+      nodePositions[i * 3 + 2] = sums[i * 3 + 2] / counts[i];
+    }
+    const vertexOffsets = new Float32Array(vertexCount * 3);
+    for(let i = 0;i < vertexCount;i++) {
+      const node = vertexToNode[i];
+      vertexOffsets[i * 3] = localPositions[i * 3] - nodePositions[node * 3];
+      vertexOffsets[i * 3 + 1] = localPositions[i * 3 + 1] - nodePositions[node * 3 + 1];
+      vertexOffsets[i * 3 + 2] = localPositions[i * 3 + 2] - nodePositions[node * 3 + 2];
+    }
+    const sourceIndices = indices || Array.from({length: vertexCount}, (_, i) => i);
+    if(sourceIndices.length < 3 || sourceIndices.length % 3 !== 0) {
+      throw new Error('SoftBody indices must contain complete triangles');
+    }
+    const triangles = [];
+    for(let i = 0;i < sourceIndices.length;i += 3) {
+      const a = sourceIndices[i], b = sourceIndices[i + 1], d = sourceIndices[i + 2];
+      if(!Number.isInteger(a) || !Number.isInteger(b) || !Number.isInteger(d) ||
+        a < 0 || b < 0 || d < 0 || a >= vertexCount || b >= vertexCount || d >= vertexCount) {
+        throw new Error(`SoftBody triangle ${i / 3} contains an invalid vertex index`);
+      }
+      const na = vertexToNode[a], nb = vertexToNode[b], nd = vertexToNode[d];
+      if(na !== nb && nb !== nd && nd !== na) triangles.push(na, nb, nd);
+    }
+    if(triangles.length === 0) throw new Error('SoftBody mesh has no valid triangles after vertex welding');
+    return {nodePositions, nodeCount, vertexToNode, vertexOffsets, triangles};
+  }
+
+  _addSoftBody(pOptions) {
+    const Ammo = this.Ammo;
+    let mesh;
+    try {
+      mesh = this._weldSoftMesh(pOptions);
+    } catch(error) {
+      console.error('[ammo] SoftBody creation failed:', error.message);
+      return -1;
+    }
+
+    // Ammo's CreateFromTriMesh expects flat world-space node positions and triangle indices.
+    // Apply the same object rotation/translation used by the rigid-body constructors.
+    const pos = pOptions.position || {x: 0, y: 0, z: 0};
+    const rot = pOptions.rotation || {x: 0, y: 0, z: 0};
+    const rx = degToRad(rot.x || 0), ry = degToRad(rot.y || 0), rz = degToRad(rot.z || 0);
+    const cx = Math.cos(rx), sx = Math.sin(rx);
+    const cy = Math.cos(ry), sy = Math.sin(ry);
+    const cz = Math.cos(rz), sz = Math.sin(rz);
+    const worldVertices = new Array(mesh.nodeCount * 3);
+    for(let i = 0;i < mesh.nodeCount;i++) {
+      const x = mesh.nodePositions[i * 3], y = mesh.nodePositions[i * 3 + 1], z = mesh.nodePositions[i * 3 + 2];
+      // XYZ Euler rotation, matching the engine's object rotation convention.
+      const y1 = y * cx - z * sx, z1 = y * sx + z * cx;
+      const x2 = x * cy + z1 * sy, z2 = -x * sy + z1 * cy;
+      const x3 = x2 * cz - y1 * sz, y3 = x2 * sz + y1 * cz;
+      worldVertices[i * 3] = x3 + pos.x;
+      worldVertices[i * 3 + 1] = y3 + pos.y;
+      worldVertices[i * 3 + 2] = z2 + pos.z;
+    }
+    let sb;
+    try {
+      sb = this.softHelpers.CreateFromTriMesh(
+        this.dynamicsWorld.getWorldInfo(),
+        worldVertices,
+        mesh.triangles,
+        mesh.triangles.length / 3,
+        true
+      );
+    } catch(error) {
+      console.error('[ammo] SoftBody mesh creation failed:', error);
+      return -1;
+    }
+    if(!sb) {
+      console.error('[ammo] SoftBody mesh creation returned null');
+      return -1;
+    }
+
+    const cfg = sb.get_m_cfg();
+    cfg.set_viterations(pOptions.iterations ?? 16);
+    cfg.set_piterations(pOptions.iterations ?? 16);
+    cfg.set_kDP(pOptions.damping ?? pOptions.linearDamping ?? 0.01);
+    cfg.set_kDF(pOptions.friction ?? 0.4);
+    cfg.set_collisions(pOptions.collisions ?? 0x11);
+    const material = sb.get_m_materials().at(0);
+    if(material) {
+      material.set_m_kLST(pOptions.stiffness ?? 0.9);
+      material.set_m_kAST(pOptions.stiffness ?? 0.9);
+    }
+    sb.setTotalMass(pOptions.mass ?? 1, false);
+    sb.getCollisionShape().setMargin(pOptions.margin ?? pOptions.radius ?? 0.05);
+
+    const pinned = new Set(pOptions.pinnedIndices || []);
+    if(pOptions.pinTop === true) {
+      // Pinning is explicit for arbitrary meshes; pinTop is supported for regular grids.
+      let topY = -Infinity;
+      for(let i = 0;i < mesh.nodeCount;i++) {
+        if(worldVertices[i * 3 + 1] > topY) topY = worldVertices[i * 3 + 1];
+      }
+      for(let i = 0;i < mesh.nodeCount;i++) {
+        if(worldVertices[i * 3 + 1] >= topY - 1e-5) pinned.add(i);
+      }
+    }
+    for(const nodeIndex of pinned) {
+      if(Number.isInteger(nodeIndex) && nodeIndex >= 0 && nodeIndex < mesh.nodeCount) sb.setMass(nodeIndex, 0);
+    }
+    this.dynamicsWorld.addSoftBody(sb, pOptions.group ?? 1, pOptions.mask ?? -1);
+    sb.setActivationState(4);
+
+    const startIndex = this.rigidBodies.length;
+    for(let i = 0;i < mesh.nodeCount;i++) {
+      this.rigidBodies.push({
+        isSoft: true, soft: sb, node: i,
+        name: `${pOptions.name || 'softBody'}_${i}`
+      });
+    }
+    this._allocBuffer(this.rigidBodies.length);
+    const positions = new Float32Array(mesh.nodeCount * 3);
+    const packet = {startIndex, positions};
+    this.softBodies.push({
+      startIndex, count: mesh.nodeCount, sb,
+      vertexToNode: mesh.vertexToNode,
+      vertexOffsets: mesh.vertexOffsets,
+      positions, packet
+    });
+    return startIndex;
+  }
+
+  _softNodeImpulse(b, x, y, z) {
+    const node = b.soft.get_m_nodes().at(b.node);
+    const im = node.get_m_im();
+    if(im <= 0) return;
+    const v = node.get_m_v();
+    v.setValue(v.x() + x * im, v.y() + y * im, v.z() + z * im);
+  }
+
+  applyClothForce(startIndex, x, y, z) {
+    const c = this.cloths.find(c => c.startIndex === startIndex);
+    if(!c) return;
+    for(let i = 0;i < c.count;i++) this._softNodeImpulse(this.rigidBodies[startIndex + i], x, y, z);
+  }
+
   step() {
     if(!this.dynamicsWorld) return;
     const deltaTime = 1 / 30;
@@ -558,6 +958,13 @@ class MatrixAmmoWorker {
     for(let i = 0;i < numBodies;i++) {
       const body = bodies[i];
       const base = i * FLOATS_PER_BODY;
+      if(!body || body.isSoft) {snap[base + 7] = 0; continue;} // wheel and soft-body slots
+      // Dynamic Ammo bodies become inactive when they sleep. Kinematic bodies
+      // are intentionally kept in the active snapshot path.
+      if(!body.isKinematic && !body.isActive()) {
+        snap[base + 7] = 0;
+        continue;
+      }
       if(body.isKinematic) {
         body.getWorldTransform(this._trans);
       } else {
@@ -576,6 +983,33 @@ class MatrixAmmoWorker {
       snap[base + 6] = rot.w();
       snap[base + 7] = 1;
     }
+
+    this._writeVehicleWheels(snap);
+
+    this.clothDataPackets.length = 0;
+    for(const c of this.cloths) {
+      const nodes = c.sb.get_m_nodes();
+      const positions = c.positions;
+      for(let i = 0;i < c.count;i++) {
+        const p = nodes.at(i).get_m_x();
+        const offset = i * 3;
+        positions[offset] = p.x(); positions[offset + 1] = p.y(); positions[offset + 2] = p.z();
+      }
+      this.clothDataPackets.push(c.packet);
+    }
+
+    this.softBodyDataPackets.length = 0;
+    for(const c of this.softBodies) {
+      const nodes = c.sb.get_m_nodes();
+      const positions = c.positions;
+      for(let i = 0;i < c.count;i++) {
+        const p = nodes.at(i).get_m_x();
+        const offset = i * 3;
+        positions[offset] = p.x(); positions[offset + 1] = p.y(); positions[offset + 2] = p.z();
+      }
+      this.softBodyDataPackets.push(c.packet);
+    }
+
     this._detectCollision();
   }
 
@@ -586,14 +1020,37 @@ class MatrixAmmoWorker {
     body.setGravity(this._origin2);
   }
 
-  isSleeping() {
+  getBodyState(idx, msgID) {
+    const body = this.rigidBodies[idx];
+    if(!body) { self.postMessage({cmd: 'getBodyState', id: msgID, state: null}); return; }
+    const transform = body.getWorldTransform();
+    const origin = transform.getOrigin(), rotation = transform.getRotation();
+    const linear = body.getLinearVelocity(), angular = body.getAngularVelocity();
+    self.postMessage({cmd: 'getBodyState', id: msgID, state: {
+      position: {x: origin.x(), y: origin.y(), z: origin.z()},
+      quaternion: {x: rotation.x(), y: rotation.y(), z: rotation.z(), w: rotation.w()},
+      linearVelocity: {x: linear.x(), y: linear.y(), z: linear.z()},
+      angularVelocity: {x: angular.x(), y: angular.y(), z: angular.z()},
+      sleeping: !body.isActive()
+    }});
+  }
+
+  setKinematicRotation(idx, x, y, z, w = 1) {
     const body = this.rigidBodies[idx];
     if(!body) return;
-    if(body.isActive()) {
-      self.postMessage({cmd: 'isSleeping', id: msgID, isSleeping: false});
-    } else {
-      self.postMessage({cmd: 'isSleeping', id: msgID, isSleeping: true});
-    }
+    const q = new this.Ammo.btQuaternion(x, y, z, w);
+    const transform = body.getWorldTransform();
+    transform.setRotation(q);
+    body.setWorldTransform(transform);
+    body.getMotionState()?.setWorldTransform(transform);
+    this.Ammo.destroy(q);
+    body.activate();
+  }
+
+  isSleeping(idx, msgID) {
+    const body = this.rigidBodies[idx];
+    if(!body) return;
+    self.postMessage({cmd: 'isSleeping', id: msgID, isSleeping: !body.isActive()});
   }
 
   setCollisionFlags(idx, flags) {
@@ -603,6 +1060,11 @@ class MatrixAmmoWorker {
   switchToKinematic(idx) {
     const b = this.rigidBodies[idx];
     if(b) {
+      if(!b.isKinematic) {
+        const invMass = b.getInvMass();
+        b._beastDynamicMass = invMass > 0 ? 1 / invMass : 1;
+      }
+      b.isKinematic = true;
       b.setCollisionFlags(2);
       const localInertia = this._zero;
       b.setMassProps(0, localInertia);
@@ -613,10 +1075,13 @@ class MatrixAmmoWorker {
 
   switchToDinamic(idx) {
     const b = this.rigidBodies[idx];
+    if(!b) return;
+    const mass = b._beastDynamicMass || 1;
+    b.isKinematic = false;
     b.setCollisionFlags(0);
     const localInertia = this._zero;
-    b.getCollisionShape().calculateLocalInertia(1, localInertia);
-    b.setMassProps(1, localInertia);
+    b.getCollisionShape().calculateLocalInertia(mass, localInertia);
+    b.setMassProps(mass, localInertia);
     b.updateInertiaTensor();
     b.setActivationState(1);
     b.activate();
@@ -690,17 +1155,45 @@ self.onmessage = async ({data}) => {
     }
     case 'addBody': {
       const idx = ammo.addBody(data.pOptions);
-      self.postMessage({cmd: 'bodyAdded', id, idx, sab: ammo._sab});
+      const cloth = ammo.cloths.find(c => c.startIndex === idx);
+      const softBody = ammo.softBodies.find(c => c.startIndex === idx);
+      self.postMessage({
+        cmd: 'bodyAdded', id, idx, sab: ammo._sab,
+        count: softBody ? softBody.count : (cloth ? cloth.count : 1),
+        nx: cloth?.nx, ny: cloth?.ny,
+        vertexToNode: softBody?.vertexToNode,
+        vertexOffsets: softBody?.vertexOffsets
+      });
       break;
     }
     case 'step': {
       ammo.step();
-      if(!ammo._useSAB && ammo._snapshot) {
-        const copy = ammo._snapshot.slice();
-        self.postMessage({cmd: 'snapshot', snap: copy}, [copy.buffer]);
+      if(ammo._snapshot) {
+        if(ammo._useSAB) {
+          self.postMessage({
+            cmd: 'snapshot', snap: ammo._snapshot,
+            clothPackets: ammo.clothDataPackets,
+            softBodyPackets: ammo.softBodyDataPackets
+          });
+        } else {
+          const copy = ammo._snapshot.slice();
+          self.postMessage({
+            cmd: 'snapshot', snap: copy,
+            clothPackets: ammo.clothDataPackets,
+            softBodyPackets: ammo.softBodyDataPackets
+          }, [copy.buffer]);
+        }
       }
       break;
     }
+    case 'addVehicle': {
+      const r = ammo.addVehicle(data.pOptions);
+      self.postMessage({cmd: 'vehicleAdded', id, sab: ammo._sab, ...r});
+      break;
+    }
+    case 'vehicleControl': ammo.vehicleControl(data.vid, data.engine, data.steering, data.brake); break;
+    case 'getVehicleSpeed': ammo.getVehicleSpeed(data.vid, data.id); break;
+    case 'applyClothForce': ammo.applyClothForce(data.startIndex, data.x, data.y, data.z); break;
     case 'applyImpulse': ammo.applyImpulse(data.idx, data.x, data.y, data.z); break;
     case 'shootBody': ammo.shootBody(data.idx, data.lx, data.ly, data.lz, data.ax, data.ay, data.az); break;
     case 'setActivationState': ammo.setActivationState(data.idx, data.s); break;
@@ -714,6 +1207,7 @@ self.onmessage = async ({data}) => {
     case 'applyTorque': ammo.applyTorque(data.idx, data.x, data.y, data.z); break;
     case 'setLinearVelocity': ammo.setLinearVelocity(data.idx, data.x, data.y, data.z); break;
     case 'setBodyAngularVelocity': ammo.setBodyAngularVelocity(data.idx, data.x, data.y, data.z); break;
+    case 'setKinematicRotation': ammo.setKinematicRotation(data.idx, data.x, data.y, data.z, data.w); break;
     case 'setKinematicTransform': ammo.setKinematicTransform(data.idx, data.x, data.y, data.z); break;
     case 'setGravity': ammo.setGravity(data.x, data.y, data.z); break;
     case 'setSleepingThresholds': ammo.setSleepingThresholds(data.idx, data.linear, data.angular); break;
@@ -730,6 +1224,7 @@ self.onmessage = async ({data}) => {
     case 'speedUpSimulation': ammo.speedUpSimulation(data.value); break;
     case 'createChain': ammo.createChain(data.ids, data.size, data.mass, data.marginSpace); break;
     case 'getQuaternion': ammo.getQuaternion(data.idx, data.id); break;
+    case 'getBodyState': ammo.getBodyState(data.idx, data.id); break;
     case 'isSleeping': ammo.isSleeping(data.idx, data.id); break;
     case 'switchToKinematic': ammo.switchToKinematic(data.idx); break;
     case 'switchToDinamic': ammo.switchToDinamic(data.idx); break;

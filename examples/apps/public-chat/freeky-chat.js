@@ -4,6 +4,8 @@ import {addRaycastsListener} from "../../../src/engine/raycast.js";
 import {MeshMorpher} from "../../../src/engine/procedural-mesh.js";
 import {PVector} from "../../../src/engine/matrix-class.js";
 import {activateNet2} from "../../../src/engine/networking/net.js";
+import {uploadGLBModel} from "../../../src/engine/loaders/webgpu-gltf.js";
+import {activatePhysicsReplication} from "../../../src/engine/networking/physics-replication.js";
 
 export var loadFreekyChat = function() {
 
@@ -13,12 +15,30 @@ export var loadFreekyChat = function() {
   const remoteVideoCubes = new Map();
   const pendingRemoteStreams = new Map();
   const creatingRemoteVideoCubes = new Set();
+  let localVideoCube = null;
+  let pendingLocalStream = null;
+  let creatingLocalVideoCube = false;
+
+  // Stable per-peer spawn slot: the same peer's local cube and remote twin
+  // must land at the same coordinates on every participant, without all peers
+  // being spawned at the origin.
+  const videoCubePosition = peerId => {
+    const id = String(peerId || 'local');
+    let hash = 2166136261;
+    for(let i = 0;i < id.length;i++) {
+      hash ^= id.charCodeAt(i);
+      hash = Math.imul(hash, 16777619);
+    }
+    const x = ((hash >>> 0) & 0xffff) / 65535 * 36 - 18;
+    const z = (((hash >>> 16) & 0xffff) / 65535 * 24) - 22;
+    return {x, y: 8, z};
+  };
 
   // Native WebRTC owns exactly one DOM video element per remote stream.
   // The example only consumes that element for the engine's video texture.
-  const addRemoteVideoCube = async (peerId, stream, video) => {
+  const addRemoteVideoCube = async (peerId, stream, video, trackId) => {
     if(!loadedMeshes?.cube || !freekyChat) {
-      pendingRemoteStreams.set(peerId, {stream, video});
+      pendingRemoteStreams.set(peerId, {stream, video, trackId});
       return;
     }
     if(!video) {
@@ -38,15 +58,17 @@ export var loadFreekyChat = function() {
     if(creatingRemoteVideoCubes.has(peerId)) return;
     creatingRemoteVideoCubes.add(peerId);
 
+    const videoTrackId = trackId || stream.getVideoTracks?.()[0]?.id || peerId;
+    const safePeerId = String(peerId).replace(/[^a-zA-Z0-9_-]/g, '_');
     const index = remoteVideoCubes.size;
     const object = freekyChat.addMeshObj({
       material: {type: 'standard'},
-      position: {x: (index - 0.5) * 9, y: 8, z: -10},
+      position: videoCubePosition(peerId),
       rotation: {x: 0, y: 0, z: 90},
       rotationSpeed: {x: 0, y: 0, z: 0},
       scale: [2, 2, 2],
       texturesPaths: ['./res/textures/cube-g1-extra_low.png'],
-      name: 'remote-video-' + String(peerId).replace(/[^a-zA-Z0-9_-]/g, '_'),
+      name: 'remote-video-' + safePeerId,
       mesh: loadedMeshes.cube,
       physics: {enabled: true, geometry: "Cube"},
       raycast: {enabled: true, radius: 1}
@@ -64,18 +86,76 @@ export var loadFreekyChat = function() {
     }
 
     object.position.netObject = object.name;
-    object.position.remoteName =  'remote-video-' + String(peerId).replace(/[^a-zA-Z0-9_-]/g, '_')
 
+    object.position.remoteName = 'local-video-' + safePeerId;
+
+  };
+
+  const addLocalVideoCube = async (stream, video, trackId, connectionId) => {
+    if(!loadedMeshes?.cube || !freekyChat) {
+      pendingLocalStream = {stream, video, trackId, connectionId};
+      return;
+    }
+    if(!video) {
+      console.warn('[public-chat] local stream did not provide its engine video element');
+      return;
+    }
+    if(localVideoCube) {
+      if(localVideoCube.video !== video) {
+        localVideoCube.video = video;
+        localVideoCube.stream = stream;
+        await localVideoCube.object.loadVideoTexture({type: 'videoElement', videoElement: video});
+      }
+      return;
+    }
+    if(creatingLocalVideoCube) return;
+    creatingLocalVideoCube = true;
+    const videoTrackId = trackId || stream.getVideoTracks?.()[0]?.id || 'local';
+    const localConnectionId = connectionId || freekyChat.net?.connection?.connectionId || 'local';
+    const safeConnectionId = String(localConnectionId).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const object = freekyChat.addMeshObj({
+      material: {type: 'standard'},
+      position: videoCubePosition(localConnectionId),
+      rotation: {x: 0, y: 0, z: 90},
+      rotationSpeed: {x: 0, y: 0, z: 0},
+      scale: [2, 2, 2],
+      texturesPaths: ['./res/textures/cube-g1-extra_low.png'],
+      name: 'local-video-' + safeConnectionId,
+      mesh: loadedMeshes.cube,
+      physics: {enabled: true, geometry: 'Cube'},
+      raycast: {enabled: true, radius: 1}
+    });
+    try {
+      await object.loadVideoTexture({type: 'videoElement', videoElement: video});
+      localVideoCube = {object, video, stream};
+      object.position.netObject = object.name;
+      // Other peers create this same track as a remote-video cube.
+      object.position.remoteName = 'remote-video-' + safeConnectionId;
+      console.log('[public-chat] local video cube created:', {connectionId: localConnectionId, trackId: videoTrackId, name: object.name, remoteName: object.position.remoteName});
+    } catch(error) {
+      console.error('[public-chat] local video texture initialization failed:', error);
+      throw error;
+    } finally {
+      creatingLocalVideoCube = false;
+    }
   };
 
   addEventListener('streamPlaying', event => {
     const detail = event.detail || {};
     const target = detail.target;
-    const video = target?.videos?.[0]?.video;
-    const peerId = detail.peerId || target?.id?.replace(/^remote-video-/, '');
+    const video = target?.videos?.[0]?.video || detail.videoElement;
     const stream = detail.stream || video?.srcObject;
-    if(!peerId || !stream || !video || target?.id?.indexOf('remote-video-') !== 0) return;
-    addRemoteVideoCube(peerId, stream, video).catch(error => {
+    const trackId = detail.trackId || stream?.getVideoTracks?.()[0]?.id;
+    if(!stream || !video) return;
+    if(detail.isLocal || target?.id === 'local-video') {
+      addLocalVideoCube(stream, video, trackId, detail.connectionId || detail.peerId).catch(error => {
+        console.error('[public-chat] could not create local video cube:', error);
+      });
+      return;
+    }
+    const peerId = detail.peerId;
+    if(!peerId || target?.id?.indexOf('remote-video-') !== 0) return;
+    addRemoteVideoCube(peerId, stream, video, trackId).catch(error => {
       console.error('[public-chat] could not create remote video cube:', peerId, error);
     });
   });
@@ -124,6 +204,9 @@ export var loadFreekyChat = function() {
         media: {audio: true, video: true}
       });
 
+      // Replicate physics-owned local video bodies to their remote kinematic twins.
+      freekyChat.physicsReplication = activatePhysicsReplication(freekyChat, freekyChat.net);
+
       //  subMesh.position.netObject = subMesh.name;
       addEventListener('net-ready', () => {
         console.log('net-ready- net-ready')
@@ -160,10 +243,30 @@ export var loadFreekyChat = function() {
       freekyChat.canvas.addEventListener("ray.hit.event", (e) => {
         console.log('ray.hit.event detected');
         let b = app.matrixPhysics.getBodyByName(e.detail.hitObject.name);
-        app.matrixPhysics.applyImpulse(b, new PVector(
-          e.detail.rayDirection[0] * strength,
-          e.detail.rayDirection[1] * strength,
-          e.detail.rayDirection[2] * strength))
+
+        // Push away from the side that was hit. Ray direction points into the
+        // object, so using it directly makes the impulse feel reversed when
+        // clicking from the opposite side. hitNormal is outward-facing.
+        const hitNormal = e.detail.hitNormal;
+        const rayDirection = e.detail.rayDirection;
+        let impulseDirection;
+        if(hitNormal && hitNormal.length >= 3) {
+          const length = Math.hypot(hitNormal[0], hitNormal[1], hitNormal[2]);
+          impulseDirection = length > 0.0001
+            ? [hitNormal[0] / length, hitNormal[1] / length, hitNormal[2] / length]
+            : null;
+        }
+        if(!impulseDirection && rayDirection?.length >= 3) {
+          // Fallback for AABB hits without a normal: push back toward the camera.
+          impulseDirection = [-rayDirection[0], -rayDirection[1], -rayDirection[2]];
+        }
+        if(impulseDirection) {
+          app.matrixPhysics.applyImpulse(b, new PVector(
+            impulseDirection[0] * strength,
+            impulseDirection[1] * strength,
+            impulseDirection[2] * strength
+          ));
+        }
         // if(e.detail.hitObject.name === 'test') {
         applyWindToCloth()
         // }
@@ -185,11 +288,39 @@ export var loadFreekyChat = function() {
 
     async function onGround(m) {
       loadedMeshes = m;
+      // var glbFile11 = await fetch("./res/meshes/glb/beast_face_test.glb").then(res => res.arrayBuffer().then(buf => uploadGLBModel(buf, freekyChat.device)));
+      // freekyChat.addGlbObjInctance({
+      //   material: {type: 'mirror', useTextureFromGlb: true},
+      //   envMapParams: {
+      //     baseColorMix: 0.75,
+      //     mirrorTint: [0.9, 0.5, 1.0],      // Slight cool tint
+      //     reflectivity: 0.5,                // 25% reflection blend
+      //     illuminateColor: [0.3, 0.7, 1.0], // Soft cyan
+      //     illuminateStrength: 0.1,          // Gentle rim
+      //     illuminatePulse: 0.001,           // No pulse (static)
+      //     fresnelPower: 5.0,                // Medium-sharp edge
+      //     envLodBias: 2.5,
+      //     usePlanarReflection: false,       // ✅ Env map mode
+      //   },
+      //   useScale: true,
+      //   scale: [20, 20, 20],
+      //   position: {x: 0, y: -4, z: -20},
+      //   name: 'robot',
+      //   texturesPaths: ['./res/meshes/glb/textures/mutant_origin.webp', './res/textures/env-maps/sky1.webp'],
+      // }, null, glbFile11);
+
       // A peer can publish before the scene meshes finish loading.
       for(const [peerId, media] of pendingRemoteStreams) {
         pendingRemoteStreams.delete(peerId);
-        addRemoteVideoCube(peerId, media.stream, media.video).catch(error => {
+        addRemoteVideoCube(peerId, media.stream, media.video, media.trackId).catch(error => {
           console.error('[public-chat] queued remote video cube failed:', peerId, error);
+        });
+      }
+      if(pendingLocalStream) {
+        const media = pendingLocalStream;
+        pendingLocalStream = null;
+        addLocalVideoCube(media.stream, media.video, media.trackId, media.connectionId).catch(error => {
+          console.error('[public-chat] queued local video cube failed:', error);
         });
       }
 
@@ -226,7 +357,7 @@ export var loadFreekyChat = function() {
         MYCUBE.rotation.emitY = MYCUBE.name;
         PLANE.vertexAnim.enableCloth(1);
         app.activateHZB();
-      }, 500)
+      }, 600)
 
       let cam = app.getCamera();
       cam.setYaw(-0.03);
@@ -235,23 +366,23 @@ export var loadFreekyChat = function() {
       cam.setY(3.76);
       cam._dirtyAngle = true;
 
-      freekyChat.addMeshObj({
-        material: {type: 'standard'},
-        position: {x: 0, y: 15, z: -20},
-        rotation: {x: 0, y: 0, z: 0},
-        rotationSpeed: {x: 0, y: 111, z: 0},
-        scale: [5, 5, 5],
-        texturesPaths: ['./res/meshes/obj/modelpack19/hand-logo.webp'],
-        name: 'ball1',
-        mesh: m.ball,
-        physics: {
-          enabled: true,
-          geometry: "Sphere",
-          group: 2,
-          mask: -1,
-        },
-        raycast: {enabled: true, radius: 1}
-      })
+      // freekyChat.addMeshObj({
+      //   material: {type: 'standard'},
+      //   position: {x: 0, y: 15, z: -20},
+      //   rotation: {x: 0, y: 0, z: 0},
+      //   rotationSpeed: {x: 0, y: 111, z: 0},
+      //   scale: [5, 5, 5],
+      //   texturesPaths: ['./res/meshes/obj/modelpack19/hand-logo.webp'],
+      //   name: 'ball1',
+      //   mesh: m.ball,
+      //   physics: {
+      //     enabled: true,
+      //     geometry: "Sphere",
+      //     group: 2,
+      //     mask: -1,
+      //   },
+      //   raycast: {enabled: true, radius: 1}
+      // })
 
       freekyChat.addMeshObj({
         position: {x: 0, y: -0.5, z: -10},
