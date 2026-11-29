@@ -46045,30 +46045,7 @@ var racegame = function() {
         heightData[i] = terrain.heightData[i] * yAmplitude;
       }
       ground1 = raceGame.addProceduralMeshObj({
-        name: "cannon-heightfield-visual",
-        position: { x: 0, y: 0, z: -10 },
-        scale: [1, 1, 1],
-        geometryA: {
-          type: "heightfield",
-          size: 1,
-          segments: columns - 1,
-          options: {
-            heightData,
-            columns,
-            rows,
-            elementSize
-          }
-        },
-        texturesPaths: ["res/icons/editor/chatgpt-gen-bg-inv.webp"],
-        material: { type: "standard" },
-        physics: { enabled: false },
-        raycast: { enabled: true, radius: 1 }
-      });
-      for (let i = 0; i < terrain.heightData.length; i++) {
-        heightData[i] = terrain.heightData[i] * yAmplitude;
-      }
-      ground1 = raceGame.addProceduralMeshObj({
-        name: "cannon-heightfield-visual",
+        name: "cannon-heightfield",
         position: { x: 0, y: 0, z: -10 },
         scale: [1, 1, 1],
         geometryA: {
@@ -46084,7 +46061,11 @@ var racegame = function() {
         },
         texturesPaths: ["res/icons/editor/chatgpt-gen-bg-inv.webp"],
         material: { type: "standard" },
-        physics: { enabled: true, geometry: "Heightfield", friction: 0.9 },
+        physics: {
+          enabled: true,
+          geometry: "Heightfield",
+          friction: 0.9
+        },
         raycast: { enabled: true, radius: 1 }
       });
       console.log("ground1.createCheckerboardTexture", ground1.createCheckerboardTexture);

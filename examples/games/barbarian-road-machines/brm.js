@@ -27,6 +27,7 @@ export var racegame = function() {
 
     async function onMeshesLoaded(meshes) {
       const columns = 34, rows = 31, elementSize = 1;
+
       const terrain = GeometryFactory.create("halfPipe", 2, 16, {
         columns,
         rows,
@@ -40,36 +41,9 @@ export var racegame = function() {
         heightData[i] = terrain.heightData[i] * yAmplitude;
       }
 
-      // VISUAL
+      // ONE OBJECT: visual + physics
       ground1 = raceGame.addProceduralMeshObj({
-        name: 'cannon-heightfield-visual',
-        position: {x: 0, y: 0, z: -10},
-        scale: [1, 1, 1],
-        geometryA: {
-          type: 'heightfield',
-          size: 1,
-          segments: columns - 1,
-          options: {
-            heightData,
-            columns,
-            rows,
-            elementSize
-          }
-        },
-        texturesPaths: ['res/icons/editor/chatgpt-gen-bg-inv.webp'],
-        material: {type: 'standard'},
-        physics: {enabled: false},
-        raycast: {enabled: true, radius: 1}
-      });
-
-      // const heightData = new Float32Array(terrain.heightData.length);
-
-      for(let i = 0;i < terrain.heightData.length;i++) {
-        heightData[i] = terrain.heightData[i] * yAmplitude;
-      }
-
-      ground1 = raceGame.addProceduralMeshObj({
-        name: 'cannon-heightfield-visual',
+        name: 'cannon-heightfield',
         position: {x: 0, y: 0, z: -10},
         scale: [1, 1, 1],
 
@@ -87,13 +61,15 @@ export var racegame = function() {
 
         texturesPaths: ['res/icons/editor/chatgpt-gen-bg-inv.webp'],
         material: {type: 'standard'},
-        physics: {enabled: true, geometry: 'Heightfield', friction: 0.9},
+
+        physics: {
+          enabled: true,
+          geometry: 'Heightfield',
+          friction: 0.9
+        },
+
         raycast: {enabled: true, radius: 1}
       });
-      // while(!ground1.done) {
-      //   await new Promise(resolve => requestAnimationFrame(resolve));
-      // }
-
 
       console.log('ground1.createCheckerboardTexture', ground1.createCheckerboardTexture)
       const checker2 = ground1.createCheckerboardTexture(256, 128, [0, 50, 50, 255], [20, 200, 200, 255]);
