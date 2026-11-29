@@ -238,17 +238,6 @@ import {shaderGraphsProdc} from "./shader-graphs.js";
 import {addRaycastsListener} from "../../src/engine/raycast.js";
 
 const __editorSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-async function __waitForEditorSceneObject(app, name, timeout = 10000) {
-  const startedAt = Date.now();
-  while(Date.now() - startedAt < timeout) {
-    const obj = app.getSceneObjectByName(name);
-    if(obj) return obj;
-    await __editorSleep(16);
-  }
-  console.warn("Editor scene object " + name + " did not become ready within " + timeout + "ms.");
-  return null;
-}
 `;
 }
 
@@ -349,6 +338,7 @@ async function cnp(ws, msg) {
       // ME END FLOOR addCube\n
   `);
 
+  content.addLine(`await __editorSleep(1000);`);
   content.addLine(`// [MAIN_REPLACE2]`);
   if(p) content.addLine(` })`);
   content.addLine(`})`);
@@ -806,8 +796,7 @@ async function updatePos(msg, ws) {
   console.log('msg pos update :', msg.data);
   const content = new CodeBuilder();
   content.addLine(` // ME START ${msg.data.inputFor} ${msg.action + msg.data.property}`);
-  content.addLine(` const obj = await __waitForEditorSceneObject(app, ${JSON.stringify(msg.data.inputFor)});`);
-  content.addLine(` if(obj) obj.position.Set${msg.data.property.toUpperCase()}(${msg.data.value});`);
+  content.addLine(` app.getSceneObjectByName(${JSON.stringify(msg.data.inputFor)}).position.Set${msg.data.property.toUpperCase()}(${msg.data.value});`);
   content.addLine(` // ME END ${msg.data.inputFor} ${msg.action + msg.data.property}`);
 
   const objScript = path.join(PROJECTS_DIR, msg.projectName + "\\app-gen.js");
@@ -824,8 +813,7 @@ async function updateRot(msg, ws) {
   console.log('msg rot update :', msg.data);
   const content = new CodeBuilder();
   content.addLine(` // ME START ${msg.data.inputFor} ${msg.action + msg.data.property}`);
-  content.addLine(` const obj = await __waitForEditorSceneObject(app, ${JSON.stringify(msg.data.inputFor)});`);
-  content.addLine(` if(obj) obj.rotation.${msg.data.property} = ${msg.data.value};`);
+  content.addLine(` app.getSceneObjectByName(${JSON.stringify(msg.data.inputFor)}).rotation.${msg.data.property} = ${msg.data.value};`);
   content.addLine(` // ME END ${msg.data.inputFor} ${msg.action + msg.data.property}`);
 
   const objScript = path.join(PROJECTS_DIR, msg.projectName + "\\app-gen.js");
@@ -842,8 +830,7 @@ async function updateScale(msg, ws) {
   console.log('msg scale update :', msg.data);
   const content = new CodeBuilder();
   content.addLine(` // ME START ${msg.data.inputFor} ${msg.action + msg.data.property}`);
-  content.addLine(` const obj = await __waitForEditorSceneObject(app, ${JSON.stringify(msg.data.inputFor)});`);
-  content.addLine(` if(obj) obj.scale[${msg.data.property}] = ${msg.data.value};`);
+  content.addLine(` app.getSceneObjectByName(${JSON.stringify(msg.data.inputFor)}).scale[${msg.data.property}] = ${msg.data.value};`);
   content.addLine(` // ME END ${msg.data.inputFor} ${msg.action + msg.data.property}`);
 
   const objScript = path.join(PROJECTS_DIR, msg.projectName + "\\app-gen.js");
@@ -860,8 +847,7 @@ async function useScale(msg, ws) {
   console.log('msg usescale update :', msg);
   const content = new CodeBuilder();
   content.addLine(` // ME START ${msg.data.inputFor} ${msg.action + msg.data.property}`);
-  content.addLine(` const obj = await __waitForEditorSceneObject(app, ${JSON.stringify(msg.data.inputFor)});`);
-  content.addLine(` if(obj) obj.useScale = ${msg.data.value};`);
+  content.addLine(` app.getSceneObjectByName(${JSON.stringify(msg.data.inputFor)}).useScale = ${msg.data.value};`);
   content.addLine(` // ME END ${msg.data.inputFor} ${msg.action + msg.data.property}`);
 
   const objScript = path.join(PROJECTS_DIR, msg.projectName + "\\app-gen.js");
