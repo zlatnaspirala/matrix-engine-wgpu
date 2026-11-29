@@ -747,19 +747,21 @@ export default class MEMeshObj extends Materials {
       this.done = true;
       this.updateModelUniformBuffer();
       if(this.texturesPaths.length > 1 && this.material.type == "mirror") {
-        this.loadEnvMap(this.texturesPaths, true).then((envTexture) => {
+        this._envMapReady = this.loadEnvMap(this.texturesPaths, true).then((envTexture) => {
           try {this.envMapParams.envTexture = envTexture;} catch(err) {
             console.warn(`%cYou forgot to put envMapParams in args...`, LOG_FUNNY_ARCADE); return;
           }
           this.mirrorBindGroup = this.createMirrorIlluminateBindGroup(this.mirrorBindGroupLayout, this.envMapParams).bindGroup;
           console.warn(`%cMIRROR ${this.mirrorBindGroup} `, LOG_FUNNY_ARCADE); //return;
-          this.setupPipeline()
+          this.setupPipeline();
         });
         this.setupPipeline()
       } else {
         try {this.setupPipeline()} catch(err) {console.log('Err[create pipeline]:', err)}
       }
-    }).then(() => {
+    }).then(async () => {
+      // Mirror materials have an additional asynchronous environment texture.
+      if(this._envMapReady) await this._envMapReady;
       if(typeof this.objAnim !== 'undefined' && this.objAnim !== null) {
         // console.log('After all updateMeshListBuffers...');
         this.updateMeshListBuffers();
