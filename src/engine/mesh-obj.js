@@ -366,7 +366,7 @@ export default class MEMeshObj extends Materials {
       })
     }
 
-    this.runProgram(o).then((o_) => {
+    this.ready = this.runProgram(o).then((o_) => {
       this.context.configure({
         device: this.device,
         format: this.presentationFormat,
@@ -764,7 +764,11 @@ export default class MEMeshObj extends Materials {
         // console.log('After all updateMeshListBuffers...');
         this.updateMeshListBuffers();
       }
-    })
+      return this;
+    });
+    // Existing demos may not await readiness. Mark the promise handled while
+    // preserving rejection for callers that explicitly await mesh.ready.
+    this.ready.catch(() => {});
   }
 
   setUVScale(x, y = x) {
