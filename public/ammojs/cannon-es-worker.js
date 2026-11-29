@@ -495,7 +495,7 @@ class MatrixCannon {
     // to the heightfield's lower-left corner.
     body.addShape(
       shape,
-      new CANNON.Vec3(-width * 0.5, -depth * 0.5, 0),
+      new CANNON.Vec3(-width * 0.5, 0, depth * 0.5),
       orientation
     );
     body.position.set(pos.x, pos.y, pos.z);
