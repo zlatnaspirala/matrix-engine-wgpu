@@ -487,13 +487,11 @@ export default class Materials {
   }
 
   async loadTex0(texturesPaths) {
-    return new Promise(async (resolve) => {
-      const path = texturesPaths[0];
-      const {texture, sampler} = await this.textureCache.get(path, this.getFormat(), false, MEConfig.gpuCapabilities.isEnabled('texture-compression-bc'));
-      this.texture0 = texture;
-      this.sampler = sampler;
-      resolve(this);
-    });
+    const path = texturesPaths[0];
+    const {texture, sampler} = await this.textureCache.get(path, this.getFormat(), false, MEConfig.gpuCapabilities.isEnabled('texture-compression-bc'));
+    this.texture0 = texture;
+    this.sampler = sampler;
+    return this;
   }
 
   async loadEnvMap(texturesPaths, isEnvMap = false) {
