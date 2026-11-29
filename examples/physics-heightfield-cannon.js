@@ -44,14 +44,9 @@ export var heightfieldCannon = function() {
         },
         texturesPaths: ['res/icons/editor/chatgpt-gen-bg-inv.webp'],
         material: {type: 'standard'},
-        physics: {enabled: false}
+        physics: {enabled: true, geometry: 'Heightfield', friction: 0.9}
       });
 
-      await world.matrixPhysics.addHeightfield({
-        heightData: heights, columns, rows, elementSize,
-        position: {x: 0, y: 0, z: -10},
-        friction: 0.9, name: 'cannon-heightfield'
-      });
 
       // Chassis and wheel meshes are registered by the native Cannon RaycastVehicle.
       const chassis = world.addMeshObj({

@@ -88,16 +88,34 @@ ground1 = raceGame.addProceduralMeshObj({
   raycast: {enabled: true, radius: 1}
 });
 
-// PHYSICS — SAME HEIGHT DATA!
-await raceGame.matrixPhysics.addHeightfield({
-  heightData,
-  columns,
-  rows,
-  elementSize,
-  position: {x: 0, y: 0, z: -10},
-  friction: 0.9,
-  name: 'cannon-heightfield'
-});
+      // const heightData = new Float32Array(terrain.heightData.length);
+
+      for(let i = 0;i < terrain.heightData.length;i++) {
+        heightData[i] = terrain.heightData[i] * yAmplitude;
+      }
+
+      ground1 = raceGame.addProceduralMeshObj({
+        name: 'cannon-heightfield-visual',
+        position: {x: 0, y: 0, z: -10},
+        scale: [1, 1, 1],
+
+        geometryA: {
+          type: 'heightfield',
+          size: 2,
+          segments: columns - 1,
+          options: {
+            heightData,
+            columns,
+            rows,
+            elementSize
+          }
+        },
+
+        texturesPaths: ['res/icons/editor/chatgpt-gen-bg-inv.webp'],
+        material: {type: 'standard'},
+        physics: {enabled: true, geometry: 'Heightfield', friction: 0.9},
+        raycast: {enabled: true, radius: 1}
+      });
       // while(!ground1.done) {
       //   await new Promise(resolve => requestAnimationFrame(resolve));
       // }
@@ -115,11 +133,6 @@ await raceGame.matrixPhysics.addHeightfield({
       ground1.setUVScale(12, 12);
 
 
-      await raceGame.matrixPhysics.addHeightfield({
-        heightData: terrain.heightData, columns, rows, elementSize,
-        position: {x: 0, y: 0, z: -10},
-        friction: 0.9, name: 'cannon-heightfield'
-      });
 
 
       // Chassis and wheel meshes are registered by the native Cannon RaycastVehicle.

@@ -1172,6 +1172,33 @@ export default class MatrixEngineWGPU {
     }
     if(typeof o.physics.enabled === 'undefined') o.physics.enabled = true;
     if(typeof o.physics.geometry === 'undefined') o.physics.geometry = "Cube";
+    // Heightfield render geometry and native collision data are one procedural mesh.
+    // Infer the physics shape from geometryA and reuse its options to keep visual and
+    // collision terrain synchronized (including edited/amplified heightData).
+    const heightfieldOptions = o.geometryA?.type === 'heightfield'
+      ? (o.geometryA.options || {})
+      : null;
+    if(o.physics.enabled !== false && (heightfieldOptions || o.physics.geometry === 'Heightfield')) {
+      const hf = heightfieldOptions || {};
+      o.physics.geometry = 'Heightfield';
+      o.physics.heightData ??= hf.heightData;
+      o.physics.columns ??= hf.columns;
+      o.physics.rows ??= hf.rows;
+      o.physics.elementSize ??= hf.elementSize ?? 1;
+      if(typeof o.physics.mass === 'undefined') o.physics.mass = 0;
+      if(typeof o.physics.friction === 'undefined') o.physics.friction = 1;
+      if(!(o.physics.heightData instanceof Float32Array)) {
+        throw new TypeError('Procedural heightfield physics requires Float32Array heightData in geometryA.options');
+      }
+      if(!Number.isInteger(o.physics.columns) || !Number.isInteger(o.physics.rows) ||
+        o.physics.columns < 2 || o.physics.rows < 2 ||
+        o.physics.heightData.length !== o.physics.columns * o.physics.rows) {
+        throw new RangeError('Procedural heightfield physics requires a valid rows * columns heightData grid');
+      }
+      if(!Number.isFinite(o.physics.elementSize) || o.physics.elementSize <= 0) {
+        throw new RangeError('Procedural heightfield elementSize must be > 0');
+      }
+    }
     if(typeof o.physics.radius === 'undefined') {
       if(o.physics.geometry === 'SoftBody') {
         o.physics.radius = 0.05;
