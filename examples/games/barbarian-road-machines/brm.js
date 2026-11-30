@@ -3,6 +3,7 @@ import {downloadMeshes} from '../../../src/engine/loader-obj.js';
 import {GeometryFactory} from "../../../src/engine/geometry-factory.js";
 import {addRaycastsListener} from "../../../src/engine/raycast.js";
 import {sleep} from "../../../src/engine/utils.js";
+import {loadMapTrace} from "./map-trace.js";
 
 let ground1;
 
@@ -22,65 +23,15 @@ export var racegame = function() {
     addEventListener('PhysicsReady', () => {
       downloadMeshes({
         cube: "./res/meshes/blender/cube.obj",
-        ball: "./res/meshes/shapes/sphere.obj"
+        ball: "./res/meshes/shapes/sphere.obj",
+        wheel: "./res/meshes/obj/4wdtire.obj"
       }, onMeshesLoaded, {scale: [1, 1, 1]});
     });
 
     async function onMeshesLoaded(meshes) {
-      const columns = 65, rows = 65, elementSize = 2;
 
-      // halfPipe 
-      const terrain = GeometryFactory.create("ridge", 2, 16, {
-        columns,
-        rows,
-        elementSize
-      });
+      loadMapTrace(raceGame);
 
-      // const yAmplitude = 1.0;
-      const heightData = new Float32Array(terrain.heightData.length);
-      // for(let i = 0;i < terrain.heightData.length;i++) {
-      //   heightData[i] = terrain.heightData[i];// * yAmplitude;
-      // }
-
-      // const columns = 65, rows = 65, elementSize = 2;
-
-      // Pick any built-in terrain preset here: rollingHills, halfPipe,
-      // bigHill, valley, ridge, or crater. Visual mesh and physics collider
-      // are generated together by addProceduralMeshObj.
-      // You can switch "ridge" to "rollingHills", "halfPipe", "bigHill", "valley", or "crater".
-      ground1 = raceGame.addProceduralMeshObj({
-        name: 'cannon-heightfield-visual',
-        position: {x: 0, y: 0, z: -10},
-        scale: [1, 1, 1],
-        geometryA: {
-          type: 'valley',
-          options: {
-            columns,
-            rows,
-            elementSize,
-            baseHeight: 0,
-            heightScale: 2.5 * 2
-          }
-        },
-        texturesPaths: ['res/icons/editor/chatgpt-gen-bg-inv.webp'],
-        material: {type: 'standard'},
-        physics: {enabled: true, geometry: 'Heightfield', friction: 0.9},
-        raycast: {enabled: true, radius: 1}
-      });
-
-      console.log('ground1.createCheckerboardTexture', ground1.createCheckerboardTexture)
-      await sleep(300);
-      const checker2 = ground1.createCheckerboardTexture(256, 128, [0, 50, 50, 255], [20, 200, 200, 255]);
-      let samplerTest = raceGame.device.createSampler({
-        magFilter: 'nearest',
-        minFilter: 'nearest',
-        addressModeU: 'repeat',
-        addressModeV: 'repeat',
-      });
-      ground1.changeTexture(checker2, samplerTest);
-      ground1.setUVScale(12, 12);
-
-      // Chassis and wheel meshes are registered by the native Cannon RaycastVehicle.
       const chassis = raceGame.addMeshObj({
         position: {x: 0, y: 5.2, z: -10},
         scale: [1, 0.5, 2],
@@ -89,12 +40,13 @@ export var racegame = function() {
         mesh: meshes.cube,
         physics: {enabled: false}
       });
+
       const wheelMeshes = [0, 1, 2, 3].map(i => raceGame.addMeshObj({
         position: {x: 0, y: 4.5, z: -10},
-        scale: [0.25, 0.5, 0.5],
+        scale: [0.25, 0.25, 0.25],
         texturesPaths: ['./res/textures/gold-1.webp'],
         name: 'cannon-car-wheel-' + i,
-        mesh: meshes.cube,
+        mesh: meshes.wheel,
         physics: {enabled: false}
       }));
 
@@ -103,7 +55,7 @@ export var racegame = function() {
         position: {x: 0, y: 5.2, z: -10},
         rotation: {x: 0, y: 180, z: 0},
         scale: [1, 0.5, 2],
-        mass: 150,
+        mass: 250,
         friction: 0.5,
         vehicle: {
           wheelRadius: 0.5,
@@ -136,7 +88,7 @@ export var racegame = function() {
         }
       });
 
-      raceGame.lightContainer[0].setPosY(40);
+      raceGame.lightContainer[0].setPosY(50);
       raceGame.lightContainer[0].setIntensity(70);
 
       raceGame.canvas.addEventListener("ray.hit.event", (e) => {
@@ -148,18 +100,6 @@ export var racegame = function() {
           softBody: app.matrixPhysics._clothMap
             .get(b)
         });
-
-        console.log('ground1.createCheckerboardTexture', ground1.createCheckerboardTexture)
-        const checker2 = ground1.createCheckerboardTexture(256, 128, [0, 50, 50, 255], [20, 200, 200, 255]);
-        let samplerTest = raceGame.device.createSampler({
-          magFilter: 'nearest',
-          minFilter: 'nearest',
-          addressModeU: 'repeat',
-          addressModeV: 'repeat',
-        });
-        ground1.changeTexture(checker2, samplerTest);
-        ground1.setUVScale(12, 12);
-
         // app.matrixPhysics.applyImpulse(b, new PVector(
         //   e.detail.rayDirection[0] * strength,
         //   e.detail.rayDirection[1] * strength,
