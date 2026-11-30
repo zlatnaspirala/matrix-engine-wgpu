@@ -20707,13 +20707,11 @@ var Materials = class {
     this.device.queue.writeBuffer(this.postFXModeBuffer, 0, arrayBuffer);
   }
   async loadTex0(texturesPaths) {
-    return new Promise(async (resolve) => {
-      const path2 = texturesPaths[0];
-      const { texture, sampler } = await this.textureCache.get(path2, this.getFormat(), false, MEConfig.gpuCapabilities.isEnabled("texture-compression-bc"));
-      this.texture0 = texture;
-      this.sampler = sampler;
-      resolve(this);
-    });
+    const path2 = texturesPaths[0];
+    const { texture, sampler } = await this.textureCache.get(path2, this.getFormat(), false, MEConfig.gpuCapabilities.isEnabled("texture-compression-bc"));
+    this.texture0 = texture;
+    this.sampler = sampler;
+    return this;
   }
   async loadEnvMap(texturesPaths, isEnvMap = false) {
     const path2 = texturesPaths[1] || texturesPaths[0];
@@ -26438,7 +26436,7 @@ var MEMeshObj = class extends Materials {
         });
       });
     };
-    this.runProgram(o3).then((o_) => {
+    this.ready = this.runProgram(o3).then((o_) => {
       this.context.configure({
         device: this.device,
         format: this.presentationFormat,
@@ -26820,7 +26818,7 @@ var MEMeshObj = class extends Materials {
       this.done = true;
       this.updateModelUniformBuffer();
       if (this.texturesPaths.length > 1 && this.material.type == "mirror") {
-        this.loadEnvMap(this.texturesPaths, true).then((envTexture) => {
+        this._envMapReady = this.loadEnvMap(this.texturesPaths, true).then((envTexture) => {
           try {
             this.envMapParams.envTexture = envTexture;
           } catch (err) {
@@ -26839,10 +26837,14 @@ var MEMeshObj = class extends Materials {
           console.log("Err[create pipeline]:", err);
         }
       }
-    }).then(() => {
+    }).then(async () => {
+      if (this._envMapReady) await this._envMapReady;
       if (typeof this.objAnim !== "undefined" && this.objAnim !== null) {
         this.updateMeshListBuffers();
       }
+      return this;
+    });
+    this.ready.catch(() => {
     });
   }
   setUVScale(x3, y3 = x3) {
@@ -40731,6 +40733,7 @@ var FluxCodexVertex = class {
     <hr>
     <span>Scene</span>
     <button onclick="app.editor.fluxCodexVertex.addNode('getSceneObject')">Get Scene Object</button>
+    <button onclick="app.editor.fluxCodexVertex.addNode('getRuntimeSceneObject')">Get Runtime Scene Object</button>
     <button onclick="app.editor.fluxCodexVertex.addNode('getSceneLight')">Get Scene Light</button>
     <button onclick="app.editor.fluxCodexVertex.addNode('getObjectAnimation')">Get Object Animation</button>
     <button onclick="app.editor.fluxCodexVertex.addNode('setPosition')">Set Position</button>
@@ -40748,6 +40751,7 @@ var FluxCodexVertex = class {
     <button onclick="app.editor.fluxCodexVertex.addNode('setRotateZ')">Set RotateZ</button>
     <button onclick="app.editor.fluxCodexVertex.addNode('setTexture')">Set Texture</button>
     <button onclick="app.editor.fluxCodexVertex.addNode('onTargetPositionReach')">onTargetPositionReach</button>
+    <button onclick="app.editor.fluxCodexVertex.addNode('bindTargetPositionReach')">Bind Target Position Reach</button>
     <button onclick="app.editor.fluxCodexVertex.addNode('dynamicFunction')">Function Dinamic</button>
     <button onclick="app.editor.fluxCodexVertex.addNode('refFunction')">Function by Ref</button>
     <button onclick="app.editor.fluxCodexVertex.addNode('getSubObject')">Get Sub Object</button>
@@ -42038,7 +42042,9 @@ var FluxCodexVertex = class {
           { name: "delay", type: "number" }
         ],
         outputs: [
-          { name: "execOut", type: "action" }
+          { name: "execOut", type: "action" },
+          { name: "complete", type: "action" },
+          { name: "objects", type: "any" }
         ],
         fields: [
           { key: "material", value: "standard" },
@@ -43045,6 +43051,22 @@ var FluxCodexVertex = class {
         accessObjectLiteral: "window.app?.mainRenderBundle",
         exposeProps: ["name", "position", "rotation", "scale"]
       }),
+      getRuntimeSceneObject: (id2, x3, y3) => ({
+        noExec: true,
+        id: id2,
+        title: "Get Runtime Scene Object",
+        x: x3,
+        y: y3,
+        category: "scene",
+        inputs: [{ name: "objectName", type: "string" }],
+        outputs: [
+          { name: "object", type: "object" },
+          { name: "position", type: "object" },
+          { name: "name", type: "string" }
+        ],
+        fields: [{ key: "objectName", value: "" }],
+        builtIn: true
+      }),
       getShaderGraph: (id2, x3, y3) => ({
         noExec: true,
         id: id2,
@@ -43525,6 +43547,22 @@ var FluxCodexVertex = class {
         outputs: [{ name: "exec", type: "action" }],
         _listenerAttached: false
       }),
+      bindTargetPositionReach: (id2, x3, y3) => ({
+        id: id2,
+        x: x3,
+        y: y3,
+        title: "Bind Target Position Reach",
+        category: "action",
+        inputs: [
+          { name: "exec", type: "action" },
+          { name: "position", type: "object" }
+        ],
+        outputs: [
+          { name: "execOut", type: "action" },
+          { name: "reached", type: "action" }
+        ],
+        _listenerAttached: false
+      }),
       fetch: (id2, x3, y3) => ({
         id: id2,
         title: "Fetch",
@@ -43948,6 +43986,7 @@ LIST OF INTEREST OBJECT:
     if (node2.title === "On Key" && pinName == "keyCode") return node2.lastKey;
     if (node2.title === "Generator Pyramid" && pinName == "objectNames") return node2._returnCache;
     if (node2.title === "Generator Wall" && pinName == "objectNames") return node2._returnCache;
+    if (node2.title === "Generator" && pinName === "objects") return node2._returnCache;
     if (node2.title === "Audio Reactive Node") {
       if (pinName === "low") {
         return node2._returnCache[0];
@@ -44025,6 +44064,20 @@ LIST OF INTEREST OBJECT:
     if (field) return field.value;
     const inputPin = node2.inputs?.find((p2) => p2.name === pinName);
     if (inputPin) return inputPin.default ?? 0;
+    if (node2.title === "Get Runtime Scene Object") {
+      const nameLink = this.links.find(
+        (l2) => l2.to.node === nodeId2 && l2.to.pin === "objectName"
+      );
+      const nameField = node2.fields?.find((f2) => f2.key === "objectName");
+      const objectName2 = nameLink ? this.getValue(nameLink.from.node, nameLink.from.pin, visited) : nameField?.value;
+      if (!objectName2 || !app?.getSceneObjectByName) return void 0;
+      const runtimeObject = app.getSceneObjectByName(objectName2);
+      if (!runtimeObject) return void 0;
+      if (pinName === "object") return runtimeObject;
+      if (pinName === "position") return runtimeObject.position;
+      if (pinName === "name") return runtimeObject.name;
+      return void 0;
+    }
     if (node2.title === "Get Scene Object" || node2.title === "Get Scene Animation" || node2.title === "Get Scene Light") {
       const objName = this._getSceneSelectedName(node2);
       if (!objName) return void 0;
@@ -44396,7 +44449,33 @@ LIST OF INTEREST OBJECT:
       n.finished = true;
       return;
     }
-    if (n.title === "On Target Position Reach") {
+    if (n.title === "Bind Target Position Reach") {
+      let pos2 = this.getValue(nodeId, "position");
+      if (pos2 && typeof pos2.onTargetPositionReach !== "function" && pos2.position) {
+        pos2 = pos2.position;
+      }
+      if (!pos2 || typeof pos2.onTargetPositionReach !== "function") {
+        console.warn("[Bind Target Position Reach] Expected a live Position reference.");
+        this.enqueueOutputs(n, "execOut");
+        return;
+      }
+      if (!n._boundPositions || typeof n._boundPositions.has !== "function") {
+        n._boundPositions = /* @__PURE__ */ new WeakSet();
+      }
+      if (!n._boundPositions.has(pos2)) {
+        const graph = this;
+        const previousHandler = pos2.onTargetPositionReach;
+        const handler = function(...args2) {
+          if (typeof previousHandler === "function") previousHandler.apply(this, args2);
+          graph.enqueueOutputs(n, "reached");
+        };
+        pos2.onTargetPositionReach = handler;
+        n._boundPositions.add(pos2);
+      }
+      n._listenerAttached = true;
+      this.enqueueOutputs(n, "execOut");
+      return;
+    } else if (n.title === "On Target Position Reach") {
       const pos2 = this.getValue(nodeId, "position");
       console.info("On Target Position Reach ", pos2);
       if (!pos2) return;
@@ -44575,7 +44654,16 @@ LIST OF INTEREST OBJECT:
         const createdField = n.fields.find((f2) => f2.key === "created");
         if (createdField.value == "false" || createdField.value == false) {
           console.log("!GEN! ONCE!");
-          app.physicsBodiesGenerator(mat, pos, rot, texturePath, name, geo, raycast, scale, sum, delay);
+          app.physicsBodiesGenerator(mat, pos, rot, texturePath, name, geo, raycast, scale, sum, delay).then(() => {
+            const generatedObjects = Array.from(
+              { length: Math.max(0, Number(sum) || 0) },
+              (_2, index) => app.getSceneObjectByName(`${name}_${index}`)
+            ).filter(Boolean);
+            n._returnCache = generatedObjects;
+            this.enqueueOutputs(n, "complete");
+          }).catch((error) => {
+            console.error("[Generator] Runtime object generation failed:", error);
+          });
         }
         this.enqueueOutputs(n, "execOut");
         return;
@@ -57159,6 +57247,26 @@ var MatrixEngineWGPU = class {
     }
     if (typeof o3.physics.enabled === "undefined") o3.physics.enabled = true;
     if (typeof o3.physics.geometry === "undefined") o3.physics.geometry = "Cube";
+    const heightfieldOptions = o3.geometryA?.type === "heightfield" ? o3.geometryA.options || {} : null;
+    if (o3.physics.enabled !== false && (heightfieldOptions || o3.physics.geometry === "Heightfield")) {
+      const hf = heightfieldOptions || {};
+      o3.physics.geometry = "Heightfield";
+      o3.physics.heightData ??= hf.heightData;
+      o3.physics.columns ??= hf.columns;
+      o3.physics.rows ??= hf.rows;
+      o3.physics.elementSize ??= hf.elementSize ?? 1;
+      if (typeof o3.physics.mass === "undefined") o3.physics.mass = 0;
+      if (typeof o3.physics.friction === "undefined") o3.physics.friction = 1;
+      if (!(o3.physics.heightData instanceof Float32Array)) {
+        throw new TypeError("Procedural heightfield physics requires Float32Array heightData in geometryA.options");
+      }
+      if (!Number.isInteger(o3.physics.columns) || !Number.isInteger(o3.physics.rows) || o3.physics.columns < 2 || o3.physics.rows < 2 || o3.physics.heightData.length !== o3.physics.columns * o3.physics.rows) {
+        throw new RangeError("Procedural heightfield physics requires a valid rows * columns heightData grid");
+      }
+      if (!Number.isFinite(o3.physics.elementSize) || o3.physics.elementSize <= 0) {
+        throw new RangeError("Procedural heightfield elementSize must be > 0");
+      }
+    }
     if (typeof o3.physics.radius === "undefined") {
       if (o3.physics.geometry === "SoftBody") {
         o3.physics.radius = 0.05;
@@ -62551,11 +62659,10 @@ var testJolt = function() {
           radius: 0.01
         }
       });
-      setTimeout(() => {
-        const startIndex = physicsPlayground2.matrixPhysics.getSoftBodyIndex(jelly.name);
-        if (startIndex >= 0) jelly.vertexAnim.enableCloth(startIndex);
-        else console.warn("[Jolt SoftBody] body registration is not available yet");
-      }, 500);
+      await jelly.ready;
+      const startIndex = physicsPlayground2.matrixPhysics.getSoftBodyIndex(jelly.name);
+      if (startIndex >= 0) jelly.vertexAnim.enableCloth(startIndex);
+      else console.warn("[Jolt SoftBody] body registration is not available yet");
       app.cameras.WASD.setYaw(-0.03);
       app.cameras.WASD.setPitch(-0.49);
       app.cameras.WASD.setZ(0);
@@ -85794,16 +85901,7 @@ var carAmmo = function() {
         },
         texturesPaths: ["res/icons/editor/chatgpt-gen-bg-inv.webp"],
         material: { type: "standard" },
-        physics: { enabled: false }
-      });
-      await carDemo.matrixPhysics.addHeightfield({
-        heightData: terrainHeights,
-        columns: terrainColumns,
-        rows: terrainRows,
-        elementSize: terrainElementSize,
-        position: { x: 0, y: 0, z: -10 },
-        friction: 1,
-        name: "car-terrain"
+        physics: { enabled: true, geometry: "Heightfield", friction: 1 }
       });
       const chassis = carDemo.addMeshObj({
         position: { x: 0, y: 7, z: -10 },
@@ -85898,16 +85996,7 @@ var heightfieldCannon = function() {
         },
         texturesPaths: ["res/icons/editor/chatgpt-gen-bg-inv.webp"],
         material: { type: "standard" },
-        physics: { enabled: false }
-      });
-      await world.matrixPhysics.addHeightfield({
-        heightData: heights,
-        columns,
-        rows,
-        elementSize,
-        position: { x: 0, y: 0, z: -10 },
-        friction: 0.9,
-        name: "cannon-heightfield"
+        physics: { enabled: true, geometry: "Heightfield", friction: 0.9 }
       });
       const chassis = world.addMeshObj({
         position: { x: 0, y: 5.2, z: -10 },
@@ -86010,16 +86099,7 @@ var heightfieldJolt = function() {
         },
         texturesPaths: ["res/icons/editor/chatgpt-gen-bg-inv.webp"],
         material: { type: "standard" },
-        physics: { enabled: false }
-      });
-      await world.matrixPhysics.addHeightfield({
-        heightData: heights,
-        columns,
-        rows,
-        elementSize,
-        position: { x: 0, y: 0, z: -10 },
-        friction: 0.9,
-        name: "jolt-heightfield"
+        physics: { enabled: true, geometry: "Heightfield", friction: 0.9 }
       });
       const chassis = world.addMeshObj({
         position: { x: 0, y: 5.2, z: -10 },

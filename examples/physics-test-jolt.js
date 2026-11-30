@@ -92,11 +92,13 @@ export var testJolt = function() {
           vertices: m.ball.vertices, indices: m.ball.indices, radius: 0.01
         }
       });
-      setTimeout(() => {
+
+      // setTimeout(() => {
+        await jelly.ready;
         const startIndex = physicsPlayground.matrixPhysics.getSoftBodyIndex(jelly.name);
         if(startIndex >= 0) jelly.vertexAnim.enableCloth(startIndex);
         else console.warn('[Jolt SoftBody] body registration is not available yet');
-      }, 500);
+      // }, 500);
 
       app.cameras.WASD.setYaw(-0.03);
       app.cameras.WASD.setPitch(-0.49);

@@ -9056,13 +9056,11 @@ var Materials = class {
     this.device.queue.writeBuffer(this.postFXModeBuffer, 0, arrayBuffer);
   }
   async loadTex0(texturesPaths) {
-    return new Promise(async (resolve) => {
-      const path2 = texturesPaths[0];
-      const { texture, sampler } = await this.textureCache.get(path2, this.getFormat(), false, MEConfig.gpuCapabilities.isEnabled("texture-compression-bc"));
-      this.texture0 = texture;
-      this.sampler = sampler;
-      resolve(this);
-    });
+    const path2 = texturesPaths[0];
+    const { texture, sampler } = await this.textureCache.get(path2, this.getFormat(), false, MEConfig.gpuCapabilities.isEnabled("texture-compression-bc"));
+    this.texture0 = texture;
+    this.sampler = sampler;
+    return this;
   }
   async loadEnvMap(texturesPaths, isEnvMap = false) {
     const path2 = texturesPaths[1] || texturesPaths[0];
@@ -14686,7 +14684,7 @@ var MEMeshObj = class extends Materials {
         });
       });
     };
-    this.runProgram(o2).then((o_) => {
+    this.ready = this.runProgram(o2).then((o_) => {
       this.context.configure({
         device: this.device,
         format: this.presentationFormat,
@@ -15068,7 +15066,7 @@ var MEMeshObj = class extends Materials {
       this.done = true;
       this.updateModelUniformBuffer();
       if (this.texturesPaths.length > 1 && this.material.type == "mirror") {
-        this.loadEnvMap(this.texturesPaths, true).then((envTexture) => {
+        this._envMapReady = this.loadEnvMap(this.texturesPaths, true).then((envTexture) => {
           try {
             this.envMapParams.envTexture = envTexture;
           } catch (err) {
@@ -15087,10 +15085,14 @@ var MEMeshObj = class extends Materials {
           console.log("Err[create pipeline]:", err);
         }
       }
-    }).then(() => {
+    }).then(async () => {
+      if (this._envMapReady) await this._envMapReady;
       if (typeof this.objAnim !== "undefined" && this.objAnim !== null) {
         this.updateMeshListBuffers();
       }
+      return this;
+    });
+    this.ready.catch(() => {
     });
   }
   setUVScale(x2, y2 = x2) {
