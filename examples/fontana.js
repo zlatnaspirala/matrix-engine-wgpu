@@ -57,7 +57,7 @@ export var fontana = function() {
       })
     }
 
-    function onLoadObj(m) {
+    async function onLoadObj(m) {
       fontana.myLoadedMeshes = m;
       fontana.addMeshObj({
         material: {type: 'dark'},
@@ -100,12 +100,13 @@ export var fontana = function() {
       fontana.lightContainer[0].setPosition(0, 17, -10);
       fontana.lightContainer[0].setTarget(0, 0, -10);
 
-      setTimeout(() => {
+      await obj.ready;
+      {
         app.cameras.WASD.setYaw(-0.03);
         app.cameras.WASD.setPitch(-0.49);
         app.cameras.WASD.setZ(0);
         app.cameras.WASD.setY(5);
-      }, 800);
+      }
     }
 
     fontana.canvas.addEventListener("ray.hit.event", (e) => {
