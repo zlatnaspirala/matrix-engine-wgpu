@@ -160,7 +160,8 @@ export var loadWaterEffects = function() {
         }
         this.my._oldLocal = newLocal;
       }
-      setTimeout(() => {
+      await Promise.all([MONSTER.ready, MAT_EFFECT_WATER.ready]);
+      {
         MAT_EFFECT_WATER.setBlend(0.001);
         MAT_EFFECT_WATER.effects.waterEffect = new WaterSimEffect(waterEffect.device, 'rgba16float', {
           size: 50
@@ -184,7 +185,7 @@ export var loadWaterEffects = function() {
         cam.setY(10);
         app.buildRenderBuckets();
         cam._dirtyAngle = true;
-      }, 700);
+      }
     }
 
     waterEffect.canvas.addEventListener("ray.hit.event", (e) => {
