@@ -90,8 +90,16 @@ export var racegame = function() {
         }
       });
 
-      raceGame.lightContainer[0].setPosY(50);
-      raceGame.lightContainer[0].setIntensity(70);
+      // Spotlight 0 follows the car; keep the six animated road lights separate.
+      const carFollowLight = raceGame.lightContainer[0];
+      carFollowLight.setIntensity(70);
+      carFollowLight.innerCutoff = 0.88;
+      carFollowLight.outerCutoff = 0.72;
+      carFollowLight.updater.push(() => {
+        const p = chassis.position;
+        carFollowLight.setPosition(p.x, p.y + 12, p.z);
+        carFollowLight.setTarget(p.x, p.y, p.z);
+      });
 
       raceGame.canvas.addEventListener("ray.hit.event", (e) => {
         console.log('ray.hit.event detected', e.detail.hitObject.name);
@@ -217,7 +225,7 @@ export var racegame = function() {
       for(let i = 0;i < NUM_LIGHTS;i++) app.addLight();
 
       for(let i = 0;i < NUM_LIGHTS;i++) {
-        const light = app.lightContainer[i];
+        const light = app.lightContainer[i + 1];
         const phaseOffset = i * SNAKE_SPACING;
         const fade = 1.0 - (i / NUM_LIGHTS) * 0.4;
         // const fade = 1.0 - (i / NUM_LIGHTS) * 0.6;
@@ -256,7 +264,7 @@ export var racegame = function() {
       }
 
       // Advance morph timer in a single updater on the first light
-      app.lightContainer[0].updater.push(() => {
+      app.lightContainer[1].updater.push(() => {
         if(nextPathKey && morphT < 1.0) {
           morphT = Math.min(1.0, morphT + (1 / 60) / MORPH_SPEED);
         }
