@@ -10,13 +10,13 @@
 
 <img width="400" height="400" src="https://raw.githubusercontent.com/zlatnaspirala/matrix-engine-wgpu/refs/heads/main/non-project-files/logo-origin.png?raw=true" />
 
->_Logo includes the official WebGPU logo. WebGPU logo by W3C Licensed under Creative Commons Attribution 4.0_
+> _Logo includes the official WebGPU logo. WebGPU logo by W3C Licensed under Creative Commons Attribution 4.0_
 
 ---
 
 ## Description
 
-A WebGPU engine focused on performance that also mimics features from major engines, inspired by the original **matrix-engine** for WebGL. 
+A WebGPU engine focused on performance that also mimics features from major engines, inspired by the original **matrix-engine** for WebGL.
 It uses the `wgpu-matrix` npm package as a replacement for `gl-matrix` to handle model-view-projection matrices.
 
 Published on npm as **`matrix-engine-wgpu`** (the npm package is not always up to date, so cloning the GitHub repository is recommended).
@@ -26,59 +26,58 @@ You can also use public providers like `unpkg.com`, etc. You can use `PREFIX` fo
 - Backend editorX (App level+Shader VisualScripting) (works in local env - desktop browsers) support list: Chrome, Edge, Opera, Firefox desktop.
 
 - Code Creator (The Beast code generator) is standalone. It can be used publicly, but users must trust the page before entering an API key.
-Without an API key, there is no AI response. Code Creator creates a project from a task and tests it directly on the same page.
-Code Creator does not need its own JavaScript bundle; use it from the watcher build, available at `localhost:3000` by default.
+  Without an API key, there is no AI response. Code Creator creates a project from a task and tests it directly on the same page.
+  Code Creator does not need its own JavaScript bundle; use it from the watcher build, available at `localhost:3000` by default.
 
 ---
 
 ## Done list []
 
 - ✔️ Draw loop per pipeline not per mesh (PipelineManager) with share material feature. Power optimisation
-     on every level like micro optimisation. Real-world testing in mobile browsers informs further development.
+  on every level like micro optimisation. Real-world testing in mobile browsers informs further development.
 - ✔️ Support for 3D objects (scene object) standard TRS transformations.
 - ✔️ Ammo.js, cannonES, Jolt and matter.js physics libs integration (app<->bridge<->worker).
-     Physics uses Web Workers by default. The cross-origin worker issue has been fixed.
+  Physics uses Web Workers by default. The cross-origin worker issue has been fixed.
 - ✔️ Networking with Kurento/OpenVidu/Own middleware Nodejs -> frontend.
 - ✔️ Bloom, HZB, FXAA and Volumetric post processing.
 - ✔️ GPU Features: `texture-compression-bc` - (Not active by default).
 - ✔️ Scene Culling feature (see maze example for CPU Culling).
 - ✔️ Effects (a sub-draw system) use cached pipelines. An effect is a standalone WebGPU entity with its own
-     groups and pipelines. With effects, I can add any external demo quickly and easily.
+  groups and pipelines. With effects, I can add any external demo quickly and easily.
 - ✔️ Web GUI(online) Editor [app exec graph] with Visual Scripting (Named: FlowCodexVertex).
 - ✔️ Web GUI(online) Editor [shader graph] with Visual Scripting (Named: FlowCodexShader).
 - ✔️ Dynamic shadow cast (done also for skinned meshes).
 - ✔️ VertexShader displacment (done also for skinned meshes), nice for water effect.
-- ✔️ Basic flow for AI Graph Generator - Simple tasks passed for now with ollama platform. 
-     [Open account/open-source/free-service-quota](https://ollama.com/).
+- ✔️ Basic flow for AI Graph Generator - Simple tasks passed for now with ollama platform.
+  [Open account/open-source/free-service-quota](https://ollama.com/).
 - ✔️ ProceduralMesh objectScene entity with options for vertex morph - Shadows following morph blend.
 - ✔️ MediaPipe is implemented with dynamic loading (if it is not used, no MediaPipe script or related resources are loaded).
-     This makes it possible to morph a splat (PLY) shape into a special MediaPipe-integrated mesh, such as `FACEMESH_TESSELLATION`, using a real-time video texture from a webcam or video. See `splatFaceEffect` for examples.
+  This makes it possible to morph a splat (PLY) shape into a special MediaPipe-integrated mesh, such as `FACEMESH_TESSELLATION`, using a real-time video texture from a webcam or video. See `splatFaceEffect` for examples.
 - ✔️ Remote render stream emit example (standard engine networking) and special endpoint for "wachers" `tv-10.html`
-     Replace the webcam stream with canvas capture. On the endpoint, use WebRTC and a video element to preview the remote render.
+  Replace the webcam stream with canvas capture. On the endpoint, use WebRTC and a video element to preview the remote render.
 - ✔️ Code Creator AI services and agent system (uses the engine from npm)
-     `npm run creator` for 'http://localhost:3000/' `npm run creator-backend` for backend.
-     Create games from simple prompts.
-
+  `npm run creator` for 'http://localhost:3000/' `npm run creator-backend` for backend.
+  Create games from simple prompts.
 
 ## Supported browsers for final build:
- - Windows Chrome ✔️
- - Windows Firefox ✔️
- - MACOS   Chrome (151 tested) ✔️ (golden gate)
- - MAXOS   Firefox ✔️             (golden gate)
- - MACOS   Opera (arm64) ✔️       (golden gate)
- - MACOS   Edge ✔️                (golden gate)
 
- 
+- Windows Chrome ✔️
+- Windows Firefox ✔️
+- MACOS Chrome (151 tested) ✔️ (golden gate)
+- MAXOS Firefox ✔️ (golden gate)
+- MACOS Opera (arm64) ✔️ (golden gate)
+- MACOS Edge ✔️ (golden gate)
+
 https://github.com/user-attachments/assets/d7d647e4-2672-488f-a1c7-cf8706e34fd8
 
-
 ## Native hybrid port
-  Ported on android (used android studio) Page examples.html:
- - https://play.google.com/store/apps/details?id=nikolalukic.beast.engine&pli=1
 
->_The Beast Native builds (Android) logo._
-<img width="128" height="128" src="https://github.com/zlatnaspirala/matrix-engine-wgpu/blob/main/public/res/icons/512.webp?raw=true" />
+Ported on android (used android studio) Page examples.html:
 
+- https://play.google.com/store/apps/details?id=nikolalukic.beast.engine&pli=1
+
+> _The Beast Native builds (Android) logo._
+> <img width="128" height="128" src="https://github.com/zlatnaspirala/matrix-engine-wgpu/blob/main/public/res/icons/512.webp?raw=true" />
 
 ## Roadmap/sync to external parts
 
@@ -146,7 +145,7 @@ The backend is built using **Node.js** 🟢
     ollama: "***********",
     qrok: "************",
     anthropic: "************",
-    google: "************"
+    google: "************",
   };
   ```
   For now i create graphs with simple tasks.
@@ -155,20 +154,19 @@ The backend is built using **Node.js** 🟢
 ---
 
 ### Running examples
-  This is most usually way to start or work with The-Beast.
-  To add new example yuo will need to edit in ./public/examples.html and ./examples.js
+
+This is most usually way to start or work with The-Beast.
+To add new example yuo will need to edit in ./public/examples.html and ./examples.js
 
 ```js
 npm run examples
 ```
 
-
 ### ⚠️ Important Notes
 
 - Visual Scripting is only available when running the engine **from source**  
-(not from `npm i matrix-engine-wgpu`).
-You must clone or download the engine source from the **GitHub repository**.
-
+  (not from `npm i matrix-engine-wgpu`).
+  You must clone or download the engine source from the **GitHub repository**.
 
 ---
 
@@ -203,11 +201,11 @@ If you cloned the full `matrix-engine-wgpu` repository, run these commands from 
 ```bash
 npm run creator-install   # First time
 # Or go manually:
-# "cd src/tools/the-beast-code-gen 
+# "cd src/tools/the-beast-code-gen
 # npm i
 
 # Running
-npm 
+npm
 npm run creator          # frontend
 npm run creator-backend  # backend (socket server)
 ```
@@ -216,27 +214,27 @@ API Keys:
 src\tools\the-beast-code-gen\src\config.js
 
 From [1.18.6] version:
-  - Added code-creator AI driven by not for graphs 
-   it is for code direct.
-   Backend:
-   `npm run creator-backend`
-   Frontend:
-   `npm run creator`
+
+- Added code-creator AI driven by not for graphs
+  it is for code direct.
+  Backend:
+  `npm run creator-backend`
+  Frontend:
+  `npm run creator`
 
 - Code Creator part (no visual nodes - just top project code) can be public.
   Users must trust you! I will force local usage.
 
-
 ## Api documentation
 
 Build api with:
+
 ```js
 typedoc index.js
 ```
 
 Live:
 https://maximumroulette.com/apps/webgpu/api-docs/
-
 
 ## Features
 
@@ -277,7 +275,6 @@ https://maximumroulette.com/apps/webgpu/api-docs/
   app.destroyProgram();
   ```
 
-
 #### Culling
 
 ```js
@@ -291,6 +288,7 @@ var mazeGame = function() {
 ---
 
 ### Camera Options
+
 Add in args for instancing main MEWGPU class.
 
 ```js
@@ -301,6 +299,7 @@ mainCameraParams: {
 ```
 
 Access camera:
+
 ```js
 let cam = app.getCamera();
 cam.setPitch(-0.26);
@@ -320,11 +319,14 @@ Use methods:
 
 ```js
 maze.cameras.firstPersonCamera.movementSpeed = 0.1;
-maze.collisionSystem.registerCamera(maze.cameras.firstPersonCamera.position, 1.0);
-maze.cameras.firstPersonCamera.setPosition(-49, 10.40, -49);
+maze.collisionSystem.registerCamera(
+  maze.cameras.firstPersonCamera.position,
+  1.0,
+);
+maze.cameras.firstPersonCamera.setPosition(-49, 10.4, -49);
 maze.cameras.firstPersonCamera.setTarget(-49, 0.0, -49);
 
-or
+or;
 
 const cam = app.getCamera();
 cam.setYaw(-0.03);
@@ -335,19 +337,23 @@ cam._dirtyAngle = true;
 ```
 
 Cinematic camera:
+
 ```js
-const introPath = new CameraPath([
-  {position: [0, 5, 20], target: [0, 0, 0]},
-  {position: [10, 12, 10], target: [0, 1, 0]},
-  {position: [0, 15, -22], target: [0, 0, 0]},
-], {parameterization: 'arc'});
+const introPath = new CameraPath(
+  [
+    {position: [0, 5, 20], target: [0, 0, 0]},
+    {position: [10, 12, 10], target: [0, 1, 0]},
+    {position: [0, 15, -22], target: [0, 0, 0]},
+  ],
+  {parameterization: "arc"},
+);
 
-if(cam.setPath) cam.setPath(introPath).play({
-  speed: 0.3,
-  onEnd: () => console.log('done'),
-});
+if (cam.setPath)
+  cam.setPath(introPath).play({
+    speed: 0.3,
+    onEnd: () => console.log("done"),
+  });
 ```
-
 
 ---
 
@@ -358,11 +364,13 @@ The best way to access a physics body is:
 It returns the body index. Use that index for any worker-function call.
 
 Control object position:
+
 ```js
 app.mainRenderBundle[0].position.translateByX(12);
 ```
 
 Teleport / set directly:
+
 ```js
 app.mainRenderBundle[0].position.SetX(-2);
 ```
@@ -437,7 +445,6 @@ app.mainRenderBundle[0].rotation.rotationSpeed.y = 0;
 > ⚠️ For physics-enabled objects, use matrixPhysics methods (e.g., `.applyImpulse`).
 
 ---
-
 
 💡 Lighting System
 
@@ -592,11 +599,11 @@ app.mainRenderBundle[0].updateWaterParams(
 app.mainRenderBundle[0].updateWaterParams(
   [0.0, 0.3, 0.5], // Deep: medium blue
   [0.3, 0.8, 1.0], // Shallow: bright cyan
-  1.2,             // Wave speed: gentle continuous (changed from 0.6)
-  2.5,             // Wave scale: smooth ripples (changed from 5.0)
-  0.3,             // Wave height: visible movement
-  2.5,             // Fresnel: moderate reflection
-  100.0,           // Specular: sharp sparkles
+  1.2, // Wave speed: gentle continuous (changed from 0.6)
+  2.5, // Wave scale: smooth ripples (changed from 5.0)
+  0.3, // Wave height: visible movement
+  2.5, // Fresnel: moderate reflection
+  100.0, // Specular: sharp sparkles
 );
 ```
 
@@ -778,7 +785,6 @@ export let application = new MatrixEngineWGPU(
 
 window.app = application;
 ```
-
 
 ### 🔁 Load OBJ Sequence Animation
 
@@ -1023,6 +1029,35 @@ canvaInlineProgram: (ctx, canvas) => {
 | Replaying real video or webcam | Direct `video` element             |
 </pre>
 
+### Terrain
+
+If you wanna scale heightfield dont touch `scale: [1, 1, 1],` ,
+just multiply in this line `heightScale: 2.5 * 2`
+
+
+````js
+// You can switch "ridge" to "rollingHills", "halfPipe", "bigHill", "valley", or "crater".
+ground1 = raceGame.addProceduralMeshObj({
+  name: 'cannon-heightfield-visual',
+  position: {x: 0, y: 0, z: -10},
+  scale: [1, 1, 1],
+  geometryA: {
+    type: 'valley',
+    options: {
+      columns,
+      rows,
+      elementSize,
+      baseHeight: 0,
+      heightScale: 2.5 * 2
+    }
+  },
+  texturesPaths: ['res/icons/editor/chatgpt-gen-bg-inv.webp'],
+  material: {type: 'standard'},
+  physics: {enabled: true, geometry: 'Heightfield', friction: 0.9},
+  raycast: {enabled: true, radius: 1}
+});
+```
+
 ### Note
 
 Warn can be disabled from MECongif.logLoopError (bool).
@@ -1030,7 +1065,7 @@ If this happen less then 15 times (Loading procces) then it is ok probably...
 
 ```json
 Draw func (err):TypeError: Failed to execute 'beginRenderPass' on 'GPUCommandEncoder': The provided value is not of type 'GPURenderPassDescriptor'.
-```
+````
 
 ### Note VideoTexture
 
@@ -1049,11 +1084,11 @@ now we can simple just run `npm run dedicated` for signlaing server. APi level i
 ```js
 // Easy activating networking
 app.net = activateNet2({
-  backend: 'webrtc',
-  sessionName: 'beast-room-01',
+  backend: "webrtc",
+  sessionName: "beast-room-01",
   domain: "https://localhost",
-  signalingUrl: 'ws://localhost:2020',
-  media: {audio: true, video: true}
+  signalingUrl: "ws://localhost:2020",
+  media: {audio: true, video: true},
 });
 
 // Direct way
@@ -1064,7 +1099,7 @@ net = new NativeWebRTC({
   sessionName: sessionOption.sessionName,
   customData: sessionOption.customData,
   media: sessionOption.media || false,
-  rtcConfig: sessionOption.rtcConfig
+  rtcConfig: sessionOption.rtcConfig,
 });
 ```
 
@@ -1072,7 +1107,6 @@ From 1.7.0 engine powered by networking. Used kurento&Openvidu server for backen
 Very good for handling streams, channels etc...
 All you need to do is start Kurento and OpenVidu and connect them to this Node.js server.
 https://github.com/zlatnaspirala/matrix-stream/blob/main/middleware/server.js
-
 
 See more net example code at `./examples/games/moba/`
 
@@ -1124,7 +1158,7 @@ mesh.position.teams[1] = [connId2, connId3];
 if (this.teams.length > 0)
   if (this.teams[0].length > 0)
     app.net.send({
-      toRemote: this.teams[0],   // default null remote conns
+      toRemote: this.teams[0], // default null remote conns
       sceneName: this.netObject, // origin scene name to receive
       netPos: {x: this.x, y: this.y, z: this.z},
     });
@@ -1140,21 +1174,25 @@ if (this.teams.length > 0)
 ```
 
 #### Accounts
- - It will be deeply integrated with rocketcraftingserver NodeJS MongoDB.
 
+- It will be deeply integrated with rocketcraftingserver NodeJS MongoDB.
 
-### Physics support 
+### Physics support
 
-AMMO    - primitives, cloths, Vehicle, softbodys(heavy cpu)
-JOLT    - primitives, cloths, softbodys
+AMMO - primitives, cloths, Vehicle, softbodys(heavy cpu)
+JOLT - primitives, cloths, softbodys
 CANNOJS - primitives, cloths, softbodys
 
 Examples for ammo:
+
 ```js
 const vid = await carDemo.matrixPhysics.addVehicle(chassis, wheels, {
-  name: 'car', position: {x: 0, y: 3, z: -10}, rotation: {x: 0, y: 180, z: 0},
-  scale: [1, 0.5, 2], mass: 800,
-  vehicle: {wheelRadius: 0.5}
+  name: "car",
+  position: {x: 0, y: 3, z: -10},
+  rotation: {x: 0, y: 180, z: 0},
+  scale: [1, 0.5, 2],
+  mass: 800,
+  vehicle: {wheelRadius: 0.5},
 });
 ```
 
@@ -1173,6 +1211,7 @@ urlQuery.lang;
 ```
 
 Also render config can be controlled:
+
 <pre>
 ?PHYSICS_GROUND_Y=1
 ?fs=true                      // Force-Fullscreen
@@ -1191,6 +1230,7 @@ Use it :
 
 For the best performance on mobile devices, use this constructor option:
 This controls the canvas width. A value of `1` provides the highest quality and is also the default if no value is specified.
+
 ```js
 fastRender = from 0.1 to 1 - Best for mobile 0.85
 ```
@@ -1200,6 +1240,7 @@ Pushed notification click anywhere to start the engine.
 
 Note for MAX_SPOTLIGHTS :
 If you wanna override values from MECOnfig or even urlParam than use in main engine arg pass:
+
 ```js
 new MatrixEngineWGPU({
     canvasSize: 'fullscreen',
@@ -1217,34 +1258,33 @@ new MatrixEngineWGPU({
   }, () => { ... })
 ```
 
-Exclude (for example floor/ground) from culling: `floor.ignoreCulling = true;`
----
-
+## Exclude (for example floor/ground) from culling: `floor.ignoreCulling = true;`
 
 ## Android TV or any other supported device render stream receiver
 
-  Tech: webRTC (used standard kurento/openvidu matrixStream)
-  Look for ./public/tv-10.html 
+Tech: webRTC (used standard kurento/openvidu matrixStream)
+Look for ./public/tv-10.html
 
-  To make or build you own see android native part at:
-  https://github.com/zlatnaspirala/web-to-native/tree/master/android-tv
-  At thie repo (cef) you can find way to port also on windows, macos or linux OS but
-  this not priory for project.
-  Dev help for android studio:
-  "adb connect 192.168.0.XX:5555"
+To make or build you own see android native part at:
+https://github.com/zlatnaspirala/web-to-native/tree/master/android-tv
+At thie repo (cef) you can find way to port also on windows, macos or linux OS but
+this not priory for project.
+Dev help for android studio:
+"adb connect 192.168.0.XX:5555"
 
-  We need somewhere to run standard render and use networking just with new flag (streamRender): 
-  ```js
-    streamRender.net = new MatrixStream({
-      active: true,
-      domain: 'maximumroulette.com',
-      port: 2020,
-      sessionName: 'tv-beast',
-      resolution: '1920x1080',
-      isDataOnly: false,
-      streamRender: true
-    });
-  ```
+We need somewhere to run standard render and use networking just with new flag (streamRender):
+
+```js
+streamRender.net = new MatrixStream({
+  active: true,
+  domain: "maximumroulette.com",
+  port: 2020,
+  sessionName: "tv-beast",
+  resolution: "1920x1080",
+  isDataOnly: false,
+  streamRender: true,
+});
+```
 
 ## NPM Scripts
 
@@ -1280,14 +1320,15 @@ You can set up multiple games/apps in a single bundle or create a separate endpo
 
 All resources and output go into the `./public` folder—everything you need in one place.
 This is static file storage, and all builds output files here.
- - To add a new app/demo endpoint, you only need to create a standard HTML file with the JavaScript script name.
+
+- To add a new app/demo endpoint, you only need to create a standard HTML file with the JavaScript script name.
 
 ---
 
 ## Proof of Concept
 
 🎲 The first full app example will be a WebGPU-powered **Jamb 3d deluxe** game,
-   MOBA 'Forest of hollow blood', zombie shooter, flipper , NUI runner etc.
+MOBA 'Forest of hollow blood', zombie shooter, flipper , NUI runner etc.
 
 <img width="860" height="640" src="https://github.com/zlatnaspirala/matrix-engine-wgpu/blob/main/non-project-files/3d-jamb.png?raw=true" />
 
@@ -1336,8 +1377,8 @@ Running backend parts like editorX or any other is not yet secured for public ho
 
 Examples: https://thebeast-ry91.onrender.com/
 
-
 ### Codepen examples:
+
 - [The Beast Cube + Fire effect + onhit changed effect configuration](https://codepen.io/editor/zlatnaspirala/pen/019f2f4b-2ace-7c39-b304-b4028f7e5456)
 - [Zombie Shooter full game on codepen](https://codepen.io/editor/zlatnaspirala/pen/019fc918-e45f-73f4-9987-9a1599ac4a1f)
 - [The Beast Maze + culling + collision non real physics involved](https://codepen.io/editor/zlatnaspirala/pen/019fc979-ef25-7fe4-8bb4-4af074fe5843)
@@ -1355,8 +1396,8 @@ Examples: https://thebeast-ry91.onrender.com/
 - [The Beast - Horizontal Z-buffer](https://codepen.io/editor/zlatnaspirala/pen/019fd635-9e66-7795-93df-3dd7ab08414b)
 - [The Beast - ProceduralMesh - morphTo func](https://codepen.io/editor/zlatnaspirala/pen/019fd663-3e4e-7e1e-802f-e17f22858512)
 
-
 ### CodeSandbox
+
 - [CodeSandbox Implementation](https://codesandbox.io/p/github/zlatnaspirala/matrix-engine-wgpu/main?file=%2Fpackage.json%3A14%2C16)
 
 ---
@@ -1433,7 +1474,7 @@ You may use, modify, and sell projects based on this code, provided that you kee
   [https://wavbvkery.com/dice-rolling-sound/](https://wavbvkery.com/dice-rolling-sound/)
 - Raycasting logic and glb loader assisted by ChatGPT.
 - GLTF Loader: https://github.com/Twinklebear/webgpu-gltf, improved with chatgpt.
-- Origin jpg (free format) source:  http://spiralgraphics.biz/
+- Origin jpg (free format) source: http://spiralgraphics.biz/
   More: Https://blenderartists.org/t/is-spiral-graphics-genetica-dead/1446058
 - https://polyhaven.com/a/checkered_pavement_tiles
 - Music by <a href="https://pixabay.com/users/mfcc-28627740/?utm_source=link-attribution&utm_medium=referral&utm_campaign=music&utm_content=274290">Mykola Sosin</a> from <a href="https://pixabay.com//?utm_source=link-attribution&utm_medium=referral&utm_campaign=music&utm_content=274290">Pixabay</a>
@@ -1492,7 +1533,6 @@ You may use, modify, and sell projects based on this code, provided that you kee
 
   Buildin FluidEffect class inspired by great job of Pavel (super fast solution):
   https://github.com/PavelDoGreat/WebGL-Fluid-Simulation
-
 
   https://www.artstation.com/marketplace/library/VRl2A/638221/free-zbrush-model-alien-high-poly-ztl
 

@@ -45241,7 +45241,8 @@ var MatrixEngineWGPU = class {
     if (typeof o2.geometryA === "undefined") {
       o2.geometryA = { type: "cube", size: 1 };
     }
-    if (typeof o2.geometryB === "undefined") {
+    const geometryBWasDefault = typeof o2.geometryB === "undefined";
+    if (geometryBWasDefault) {
       o2.geometryB = o2.geometryA;
     }
     if (typeof o2.texturesPaths === "undefined") o2.texturesPaths = ["https://unpkg.com/matrix-engine-wgpu@latest/public/res/textures/default.png"];
@@ -45267,6 +45268,32 @@ var MatrixEngineWGPU = class {
     }
     if (typeof o2.physics.enabled === "undefined") o2.physics.enabled = true;
     if (typeof o2.physics.geometry === "undefined") o2.physics.geometry = "Cube";
+    const terrainTypes = /* @__PURE__ */ new Set(["terrain", "rollingHills", "halfPipe", "bigHill", "valley", "ridge", "crater"]);
+    const normalizeTerrainGeometry = (spec2) => {
+      if (!spec2 || !terrainTypes.has(spec2.type)) return spec2;
+      const options2 = spec2.options || {};
+      const generated = GeometryFactory.create(spec2.type, spec2.size ?? 1, spec2.segments ?? 16, options2);
+      if (!(generated.heightData instanceof Float32Array)) {
+        throw new TypeError(`GeometryFactory ${spec2.type} must return Float32Array heightData for terrain physics`);
+      }
+      return {
+        type: "heightfield",
+        size: spec2.size ?? 1,
+        segments: generated.columns - 1,
+        options: {
+          heightData: generated.heightData,
+          columns: generated.columns,
+          rows: generated.rows,
+          elementSize: generated.elementSize
+        }
+      };
+    };
+    o2.geometryA = normalizeTerrainGeometry(o2.geometryA);
+    if (geometryBWasDefault) {
+      o2.geometryB = o2.geometryA;
+    } else {
+      o2.geometryB = normalizeTerrainGeometry(o2.geometryB);
+    }
     const heightfieldOptions = o2.geometryA?.type === "heightfield" ? o2.geometryA.options || {} : null;
     if (o2.physics.enabled !== false && (heightfieldOptions || o2.physics.geometry === "Heightfield")) {
       const hf = heightfieldOptions || {};
@@ -46036,7 +46063,7 @@ var racegame = function() {
       }, onMeshesLoaded, { scale: [1, 1, 1] });
     });
     async function onMeshesLoaded(meshes) {
-      const columns = 14, rows = 14, elementSize = 2;
+      const columns = 65, rows = 65, elementSize = 2;
       const terrain = GeometryFactory.create("ridge", 2, 16, {
         columns,
         rows,
@@ -46044,27 +46071,22 @@ var racegame = function() {
       });
       const heightData = new Float32Array(terrain.heightData.length);
       ground1 = raceGame.addProceduralMeshObj({
-        name: "cannon-heightfield",
+        name: "cannon-heightfield-visual",
         position: { x: 0, y: 0, z: -10 },
         scale: [1, 1, 1],
         geometryA: {
-          type: "heightfield",
-          size: 1,
-          segments: columns - 1,
+          type: "valley",
           options: {
-            heightData,
             columns,
             rows,
-            elementSize
+            elementSize,
+            baseHeight: 0,
+            heightScale: 2.5 * 2
           }
         },
         texturesPaths: ["res/icons/editor/chatgpt-gen-bg-inv.webp"],
         material: { type: "standard" },
-        physics: {
-          enabled: true,
-          geometry: "Heightfield",
-          friction: 0.9
-        },
+        physics: { enabled: true, geometry: "Heightfield", friction: 0.9 },
         raycast: { enabled: true, radius: 1 }
       });
       console.log("ground1.createCheckerboardTexture", ground1.createCheckerboardTexture);

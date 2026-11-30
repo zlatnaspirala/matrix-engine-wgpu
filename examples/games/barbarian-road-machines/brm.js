@@ -27,7 +27,7 @@ export var racegame = function() {
     });
 
     async function onMeshesLoaded(meshes) {
-      const columns = 14, rows = 14, elementSize = 2;
+      const columns = 65, rows = 65, elementSize = 2;
 
       // halfPipe 
       const terrain = GeometryFactory.create("ridge", 2, 16, {
@@ -42,33 +42,29 @@ export var racegame = function() {
       //   heightData[i] = terrain.heightData[i];// * yAmplitude;
       // }
 
-      // ONE OBJECT: visual + physics
+      // const columns = 65, rows = 65, elementSize = 2;
+
+      // Pick any built-in terrain preset here: rollingHills, halfPipe,
+      // bigHill, valley, ridge, or crater. Visual mesh and physics collider
+      // are generated together by addProceduralMeshObj.
+      // You can switch "ridge" to "rollingHills", "halfPipe", "bigHill", "valley", or "crater".
       ground1 = raceGame.addProceduralMeshObj({
-        name: 'cannon-heightfield',
+        name: 'cannon-heightfield-visual',
         position: {x: 0, y: 0, z: -10},
         scale: [1, 1, 1],
-
         geometryA: {
-          type: 'heightfield',
-          size: 1,
-          segments: columns - 1,
+          type: 'valley',
           options: {
-            heightData,
             columns,
             rows,
-            elementSize
+            elementSize,
+            baseHeight: 0,
+            heightScale: 2.5 * 2
           }
         },
-
         texturesPaths: ['res/icons/editor/chatgpt-gen-bg-inv.webp'],
         material: {type: 'standard'},
-
-        physics: {
-          enabled: true,
-          geometry: 'Heightfield',
-          friction: 0.9
-        },
-
+        physics: {enabled: true, geometry: 'Heightfield', friction: 0.9},
         raycast: {enabled: true, radius: 1}
       });
 
@@ -83,9 +79,6 @@ export var racegame = function() {
       });
       ground1.changeTexture(checker2, samplerTest);
       ground1.setUVScale(12, 12);
-
-
-
 
       // Chassis and wheel meshes are registered by the native Cannon RaycastVehicle.
       const chassis = raceGame.addMeshObj({
