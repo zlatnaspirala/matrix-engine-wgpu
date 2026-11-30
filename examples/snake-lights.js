@@ -216,7 +216,9 @@ export var snakeLights = function() {
 
     app.activateBloomEffect();
 
-    setTimeout(() => {
+    const monsterScene = app.getSceneObjectByName('monster_MutantMesh');
+    await monsterScene.ready;
+    {
       const cam = app.getCamera();
       // app.cameras.WASD.setYaw(0);
       // app.cameras.WASD.setPitch(-0.55);
@@ -235,8 +237,7 @@ export var snakeLights = function() {
         speed: 0.4,
         onEnd: () => cam.setPath(gameplayCam).play({speed: 0.2, loop: true}),
       });
-
-    }, 800);
+    }
 
   });
 
