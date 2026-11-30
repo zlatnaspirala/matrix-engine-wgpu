@@ -54,8 +54,9 @@ export var snakeLightsInstanced = function() {
     app.bloomPass.setBlurRadius(1.5);
     let monster = null;
 
-    setTimeout(() => {
-      monster = app.getSceneObjectByName('monster_MutantMesh');
+    monster = app.getSceneObjectByName('monster_MutantMesh');
+    await monster.ready;
+    {
       monster.updateMaxInstances(10);
       monster.updateInstances(10);
       // monster.trailAnimation.delay = 15;
@@ -102,7 +103,7 @@ export var snakeLightsInstanced = function() {
           if(scaleIdx > totalInstances) scaleIdx = 1;
         }, 750);
       }
-    }, 1000);
+    }
   });
 
   window.app = app;
