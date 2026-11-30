@@ -46037,16 +46037,12 @@ var racegame = function() {
     });
     async function onMeshesLoaded(meshes) {
       const columns = 14, rows = 14, elementSize = 2;
-      const terrain = GeometryFactory.create("halfPipe", 2, 16, {
+      const terrain = GeometryFactory.create("ridge", 2, 16, {
         columns,
         rows,
         elementSize
       });
-      const yAmplitude = 1;
       const heightData = new Float32Array(terrain.heightData.length);
-      for (let i = 0; i < terrain.heightData.length; i++) {
-        heightData[i] = terrain.heightData[i];
-      }
       ground1 = raceGame.addProceduralMeshObj({
         name: "cannon-heightfield",
         position: { x: 0, y: 0, z: -10 },

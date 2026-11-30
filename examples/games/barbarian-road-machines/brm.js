@@ -29,18 +29,18 @@ export var racegame = function() {
     async function onMeshesLoaded(meshes) {
       const columns = 14, rows = 14, elementSize = 2;
 
-      const terrain = GeometryFactory.create("halfPipe", 2, 16, {
+      // halfPipe 
+      const terrain = GeometryFactory.create("ridge", 2, 16, {
         columns,
         rows,
         elementSize
       });
 
-      const yAmplitude = 1.0;
+      // const yAmplitude = 1.0;
       const heightData = new Float32Array(terrain.heightData.length);
-
-      for(let i = 0;i < terrain.heightData.length;i++) {
-        heightData[i] = terrain.heightData[i];// * yAmplitude;
-      }
+      // for(let i = 0;i < terrain.heightData.length;i++) {
+      //   heightData[i] = terrain.heightData[i];// * yAmplitude;
+      // }
 
       // ONE OBJECT: visual + physics
       ground1 = raceGame.addProceduralMeshObj({
