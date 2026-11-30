@@ -32,7 +32,7 @@ export var loadVideoTexture = function() {
     }, onLoadObj,
       {scale: [1, 1, 1]})
 
-    function onLoadObj(m) {
+    async function onLoadObj(m) {
       videoTexture.myLoadedMeshes = m;
       // videoTexture.addMeshObj({
       //   material: {type: 'standard'},
@@ -50,7 +50,7 @@ export var loadVideoTexture = function() {
       //   }
       // })
 
-      videoTexture.addMeshObj({
+      const videoScene1 = videoTexture.addMeshObj({
         position: {x: 0, y: -1, z: -15},
         rotation: {x: 0, y: 0, z: 0},
         rotationSpeed: {x: 0, y: 0, z: 0},
@@ -69,7 +69,7 @@ export var loadVideoTexture = function() {
         raycast: {enabled: true, radius: 12}
       })
 
-      videoTexture.addMeshObj({
+      const videoScene2 = videoTexture.addMeshObj({
         position: {x: 0, y: 7, z: -20},
         rotation: {x: 90, y: 0, z: 0},
         rotationSpeed: {x: 0, y: 0, z: 0},
@@ -96,13 +96,14 @@ export var loadVideoTexture = function() {
       //   src: 'res/videos/tunel.mp4'
       // });
 
-      setTimeout(() => {
+      await Promise.all([videoScene1.ready, videoScene2.ready]);
+      {
         videoTexture.cameras.WASD.setYaw(-0.03);
         videoTexture.cameras.WASD.setPitch(-0.49);
         videoTexture.cameras.WASD.setZ(10);
         videoTexture.cameras.WASD.setY(5);
         videoTexture.buildRenderBuckets(videoTexture.mainRenderBundle)
-      }, 1000)
+      }
     }
   })
   window.app = videoTexture;
