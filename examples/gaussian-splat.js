@@ -105,7 +105,8 @@ export var loadGaussianSplat = function() {
       gaussianSplat.lightContainer[0].setPosition(0, 45, -10);
       gaussianSplat.lightContainer[0].setTarget(0, 0, -10);
 
-      setTimeout(async () => {
+      await MYCUBE.ready;
+      {
         window.MYCUBE = MYCUBE;
         MYCUBE.setBlend(0.001);
         MYCUBE.effects.splat = new GaussianSplatScene(gaussianSplat.device, 'rgba16float', gaussianSplat.cameraBuffer);
@@ -158,7 +159,7 @@ export var loadGaussianSplat = function() {
       // console.log("memo memoCONFIG : " + memoCONFIG);
     }, 2000)
 
-      }, 1500);
+      }
     }
 
 
