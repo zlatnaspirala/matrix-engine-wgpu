@@ -51,7 +51,7 @@ export var myLights = function() {
       [1.0, 0.1, 0.4],  // rose
     ];
     // Ground
-    downloadMeshes({plane: "./res/meshes/blender/plane.obj", ball: "./res/meshes/blender/sphere.obj"}, (m) => {
+    downloadMeshes({plane: "./res/meshes/blender/plane.obj", ball: "./res/meshes/blender/sphere.obj"}, async (m) => {
       const floor = myLights.addMeshObj({
         material: {type: 'standard'},
         shadowsCast: false,
@@ -78,8 +78,8 @@ export var myLights = function() {
         }
       });
 
-      setTimeout(() => {
-        const checker2 = floor.createCheckerboardTexture(256, 128, [0, 50, 50, 255], [20, 200, 200, 255]);
+      await floor.ready;
+      const checker2 = floor.createCheckerboardTexture(256, 128, [0, 50, 50, 255], [20, 200, 200, 255]);
         let samplerTest = myLights.device.createSampler({
           magFilter: 'nearest',
           minFilter: 'nearest',
@@ -87,8 +87,7 @@ export var myLights = function() {
           addressModeV: 'repeat',
         });
         floor.changeTexture(checker2, samplerTest);
-        floor.setUVScale(12, 12);
-      }, 200)
+      floor.setUVScale(12, 12);
 
     }, {scale: [30, 0.5, 30]});
 
