@@ -254,9 +254,6 @@ export class MEMapLoader {
       raycast: {enabled: false, radius: 1.5}
     });
 
-    setTimeout(() => {
-      app.getSceneObjectByName('tree1-leaf2.001-0').position.y = 50
-    }, 200)
   }
 
   async loadMainMap() {
@@ -278,6 +275,11 @@ export class MEMapLoader {
       }
     }, null, glbFile01);
     await treeScene.ready;
+    const treeLeaf = this.core.getSceneObjectByName('tree1-leaf2.001-0');
+    if(treeLeaf) {
+      await treeLeaf.ready;
+      treeLeaf.position.y = 50;
+    }
     this.collectionOfTree1 = this.core.mainRenderBundle.filter((o => o.name.indexOf('tree') != -1));
     await Promise.all(this.collectionOfTree1.map((treePart) => treePart.ready));
     this.addInstancing();
