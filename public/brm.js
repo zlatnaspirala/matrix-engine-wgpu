@@ -46141,7 +46141,7 @@ var racegame = function() {
         position: { x: 0, y: 5.2, z: -10 },
         rotation: { x: 0, y: 180, z: 0 },
         scale: [2, 1, 3],
-        mass: 250,
+        mass: 180,
         friction: 0.5,
         vehicle: {
           wheelRadius: 0.9,
@@ -46153,13 +46153,39 @@ var racegame = function() {
         }
       });
       const camera = raceGame.cameras.WASD;
-      camera.setYaw(0);
-      camera.setPitch(-0.35);
-      camera.setFollow(chassis.position, [0, 6, 14], 0.08);
+      const CAMERA_DISTANCE = 18;
+      const CAMERA_HEIGHT = 7;
+      const CAMERA_LOOK_HEIGHT = 2.5;
+      const CAMERA_SMOOTH = 0.14;
+      camera.setPitch(-0.22);
+      camera.setFollow(null);
       let lastEngine = 0, lastSteering = 0, lastBrake = 0;
       raceGame.autoUpdate.push({
         update: () => {
-          camera.updateFollow();
+          const frontX = (wheelMeshes[0].position.x + wheelMeshes[1].position.x) * 0.5;
+          const frontZ = (wheelMeshes[0].position.z + wheelMeshes[1].position.z) * 0.5;
+          const rearX = (wheelMeshes[2].position.x + wheelMeshes[3].position.x) * 0.5;
+          const rearZ = (wheelMeshes[2].position.z + wheelMeshes[3].position.z) * 0.5;
+          let forwardX = frontX - rearX;
+          let forwardZ = frontZ - rearZ;
+          const forwardLength = Math.hypot(forwardX, forwardZ);
+          if (forwardLength > 0.01) {
+            forwardX /= forwardLength;
+            forwardZ /= forwardLength;
+            const targetX = chassis.position.x;
+            const targetY = chassis.position.y + CAMERA_LOOK_HEIGHT;
+            const targetZ = chassis.position.z;
+            const desiredX = targetX - forwardX * CAMERA_DISTANCE;
+            const desiredY = targetY + CAMERA_HEIGHT;
+            const desiredZ = targetZ - forwardZ * CAMERA_DISTANCE;
+            const p = camera.position;
+            camera.setPosition(
+              p[0] + (desiredX - p[0]) * CAMERA_SMOOTH,
+              p[1] + (desiredY - p[1]) * CAMERA_SMOOTH,
+              p[2] + (desiredZ - p[2]) * CAMERA_SMOOTH
+            );
+            camera.setYaw(Math.atan2(-forwardX, -forwardZ));
+          }
           const digital = camera._digital;
           const engine = digital & 2 ? 1500 : digital & 1 ? -800 : 0;
           const steering = digital & 4 ? 0.4 : digital & 8 ? -0.4 : 0;

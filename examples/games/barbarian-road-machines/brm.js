@@ -57,7 +57,7 @@ export var racegame = function() {
         position: {x: 0, y: 5.2, z: -10},
         rotation: {x: 0, y: 180, z: 0},
         scale: [2, 1, 3],
-        mass: 250,
+        mass: 180,
         friction: 0.5,
         vehicle: {
           wheelRadius: 0.9,
@@ -90,10 +90,9 @@ export var racegame = function() {
           let forwardX = frontX - rearX;
           let forwardZ = frontZ - rearZ;
           const forwardLength = Math.hypot(forwardX, forwardZ);
-          if(forwardLength > 0.001) {
+          if(forwardLength > 0.01) {
             forwardX /= forwardLength;
             forwardZ /= forwardLength;
-
             // Camera sits behind the car and looks in its current travel
             // direction. This is a world-space chase transform, not a
             // position-only follow.
