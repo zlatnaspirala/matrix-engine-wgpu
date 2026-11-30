@@ -171,8 +171,9 @@ export var myLights = function() {
       // app.volumetricPass.setCloudLayer(-21, 100);
     }
 
-    setTimeout(() => {
-      let monster = app.getSceneObjectByName('monster_MutantMesh');
+    let monster = app.getSceneObjectByName('monster_MutantMesh');
+    await monster.ready;
+    {
       monster.updateMaxInstances(4);
       monster.updateInstances(4);
       monster.trailAnimation.delay = 220;
@@ -196,8 +197,7 @@ export var myLights = function() {
       cam.setPath(orbit).play({speed: 0.1, loop: true});
 
       myLights.bloomPass.setIntensity(9)
-
-    }, 800);
+    }
   });
   window.app = myLights;
 }
