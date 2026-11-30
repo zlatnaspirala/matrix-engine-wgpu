@@ -79,9 +79,9 @@ export var loadParticles = function() {
         texturesPaths: ['./res/meshes/glb/textures/mutant_origin.webp'],
       }, null, glbFile01);
 
-      loadNavMesh("./res/meshes/nav-mesh/navmesh.json").then((r) => {
-        app.nav = r;
-        app.GROUND = app.addMeshObj({
+      const navMesh = await loadNavMesh("./res/meshes/nav-mesh/navmesh.json");
+      app.nav = navMesh;
+      app.GROUND = app.addMeshObj({
           position: {x: 0, y: -4, z: -10},
           rotation: {x: 0, y: 0, z: 0},
           rotationSpeed: {x: 0, y: 0, z: 0},
@@ -95,8 +95,8 @@ export var loadParticles = function() {
             geometry: "Cube"
           },
           raycast: {enabled: true, radius: 1.5}
-        });
-      })
+      });
+      await app.GROUND.ready;
 
       let birds = particles.addMeshObj({
         material: {type: 'standard'},
@@ -166,7 +166,8 @@ export var loadParticles = function() {
         this.my._oldLocal = newLocal;
       }
 
-      setTimeout(() => {
+      await Promise.all([MONSTER.ready, birds.ready, app.MAT_EFFECT_WATER.ready]);
+      {
         app.MONSTER.playAnimationByName('idle');
 
         app.GROUND.setBlend(0.8);
@@ -194,7 +195,7 @@ export var loadParticles = function() {
         cam.setYaw(-0.03); cam.setPitch(-0.49); cam.setZ(0); cam.setY(12);
         app.buildRenderBuckets();
         cam._dirtyAngle = true;
-      }, 700);
+      }
     }
 
     particles.canvas.addEventListener("ray.hit.event", (e) => {
