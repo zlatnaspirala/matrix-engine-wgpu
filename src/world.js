@@ -24,6 +24,7 @@ import {MANABarEffect} from "./engine/effects/mana-bar.js";
 import {PointerEffect} from "./engine/effects/pointerEffect.js";
 import {FlameEffect} from "./engine/effects/flame.js";
 import ProceduralMeshObj from "./engine/procedural-mesh.js";
+import {GeometryFactory} from "./engine/geometry-factory.js";
 import {zeroPass} from "./engine/overrides/min-render.js";
 import {cullingPass, noShadowPass} from "./engine/overrides/culling.js";
 import {MaterialBindGroupCache, PipelineManager} from './engine/pipelineManager.js';
@@ -1147,7 +1148,8 @@ export default class MatrixEngineWGPU {
     if(typeof o.rotation === 'undefined') {o.rotation = {x: 0, y: 0, z: 0};}
     if(typeof o.rotationSpeed === 'undefined') {o.rotationSpeed = {x: 0, y: 0, z: 0};}
     if(typeof o.geometryA === 'undefined') {o.geometryA = {type: 'cube', size: 1}}
-    if(typeof o.geometryB === 'undefined') {o.geometryB = o.geometryA}
+    const geometryBWasDefault = typeof o.geometryB === 'undefined';
+    if(geometryBWasDefault) {o.geometryB = o.geometryA}
     if(typeof o.texturesPaths === 'undefined') o.texturesPaths = ['https://unpkg.com/matrix-engine-wgpu@latest/public/res/textures/default.png'];
     if(typeof o.material === 'undefined') o.material = {type: 'standard'};
     if(typeof o.envMapParams === 'undefined') o.envMapParams = null;
@@ -1172,6 +1174,36 @@ export default class MatrixEngineWGPU {
     }
     if(typeof o.physics.enabled === 'undefined') o.physics.enabled = true;
     if(typeof o.physics.geometry === 'undefined') o.physics.geometry = "Cube";
+    // Procedural terrain presets can be authored directly in geometryA.
+    // Convert them to the shared heightfield representation before building the
+    // visual mesh or registering physics, so render and collision use identical data.
+    const terrainTypes = new Set(['terrain', 'rollingHills', 'halfPipe', 'bigHill', 'valley', 'ridge', 'crater']);
+    const normalizeTerrainGeometry = (spec) => {
+      if(!spec || !terrainTypes.has(spec.type)) return spec;
+      const options = spec.options || {};
+      const generated = GeometryFactory.create(spec.type, spec.size ?? 1, spec.segments ?? 16, options);
+      if(!(generated.heightData instanceof Float32Array)) {
+        throw new TypeError(`GeometryFactory ${spec.type} must return Float32Array heightData for terrain physics`);
+      }
+      return {
+        type: 'heightfield',
+        size: spec.size ?? 1,
+        segments: generated.columns - 1,
+        options: {
+          heightData: generated.heightData,
+          columns: generated.columns,
+          rows: generated.rows,
+          elementSize: generated.elementSize
+        }
+      };
+    };
+    o.geometryA = normalizeTerrainGeometry(o.geometryA);
+    if(geometryBWasDefault) {
+      o.geometryB = o.geometryA;
+    } else {
+      o.geometryB = normalizeTerrainGeometry(o.geometryB);
+    }
+
     // Heightfield render geometry and native collision data are one procedural mesh.
     // Infer the physics shape from geometryA and reuse its options to keep visual and
     // collision terrain synchronized (including edited/amplified heightData).
