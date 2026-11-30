@@ -15,7 +15,7 @@ export var racegame = function() {
     MAX_SPOTLIGHTS: 7,
     MAX_BONES: 0,
     mainCameraParams: {type: 'WASD', responseCoef: 1000},
-    clearColor: {r: 0, g: 0.122, b: 0.122, a: 1}
+    clearColor: {r: 0, g: 0, b: 0, a: 1}
   }, () => {
 
     addRaycastsListener();
@@ -26,7 +26,7 @@ export var racegame = function() {
         ball: "./res/meshes/shapes/sphere.obj",
         wheel: "./res/meshes/obj/4wdtire.obj",
         vehicle: './res/meshes/obj/vehicle.obj',
-        reel: "./res/meshes/obj/reel.obj"
+        // reel: "./res/meshes/obj/reel.obj"
       }, onMeshesLoaded, {scale: [1, 1, 1]});
     });
 
@@ -92,7 +92,7 @@ export var racegame = function() {
 
       // Spotlight 0 follows the car; keep the six animated road lights separate.
       const carFollowLight = raceGame.lightContainer[0];
-      carFollowLight.setIntensity(70);
+      carFollowLight.setIntensity(40);
       carFollowLight.innerCutoff = 0.88;
       carFollowLight.outerCutoff = 0.72;
       carFollowLight.updater.push(() => {
@@ -116,6 +116,10 @@ export var racegame = function() {
         //   e.detail.rayDirection[2] * strength))
       });
 
+      raceGame.activateBloomEffect();
+      raceGame.bloomPass.setBlurRadius(1.2);
+
+      app.activateHZB()
 
 
       const NUM_LIGHTS = 6;
@@ -125,7 +129,7 @@ export var racegame = function() {
       const CENTER = {x: 0, z: -10};
 
       const LIGHT_COLORS = [
-        [111.0, 0.1, 0.05], [1.0, 110.3, 0.05], [1.0, 0.55, 0.05], [1.0, 0.8,110.05],
+        [111.0, 0.1, 0.05], [1.0, 110.3, 0.05], [1.0, 0.55, 0.05], [1.0, 0.8, 110.05],
         [0.8, 1.0, 0.05], [0.4, 1.0, 0.05], [0.05, 1.0, 0.2], [0.05, 1.0, 0.7],
         [0.05, 0.8, 1.0], [0.05, 0.5, 1.0], [0.05, 0.2, 1.0], [0.2, 0.05, 1.0],
         [0.5, 0.05, 1.0], [0.8, 0.05, 1.0], [1.0, 0.05, 0.8], [1.0, 0.05, 0.5],

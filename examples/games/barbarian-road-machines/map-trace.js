@@ -1,12 +1,16 @@
 
 import {GeometryFactory} from "../../../src/engine/geometry-factory";
+import {MeshMorpher} from "../../../src/engine/procedural-mesh";
 import {sleep} from "../../../src/engine/utils";
 
 export let ground1;
 
 
 export async function loadMapTrace(raceGame) {
-  const columns = 165, rows = 65, elementSize = 1;
+
+  // loadFlag(raceGame)
+  const columns = 45, rows = 45, elementSize = 21;
+
   const terrain = GeometryFactory.create("ridge", 2, 16, {
     columns,
     rows,
@@ -44,6 +48,43 @@ export async function loadMapTrace(raceGame) {
   });
   ground1.changeTexture(checker2, samplerTest);
   ground1.setUVScale(12, 12);
+
+
+  raceGame.physicsBodiesGeneratorWall("standard",
+    {x: -4.5, y: 1, z: -10}, {x: 0, y: 0, z: 0},
+    ["./res/textures/rust.jpg",],
+    'my_set_walls', "5x3", true, [1, 1, 1], 2.05, 1000, "ByZ");
+
+}
+
+
+export async function loadFlag(raceGame) {
+
+  const W = 8;
+  const H = 8;
+  const NX = 10;
+  const NY = 10;
+
+  raceGame.addProceduralMeshObj({
+    position: {x: 0, y: 25, z: -10},
+    scale: [1, 1, 1],
+    name: 'test',
+    resolutionU: NX,
+    resolutionV: NY,
+    texturesPaths: ['./res/meshes/obj/modelpack19/hand-logo.webp'],
+    meshA: MeshMorpher.clothPlane(W, H),
+    meshB: MeshMorpher.clothPlane(W, H),
+    physics: {
+      enabled: true,
+      geometry: "Cloth",
+      nx: NX,
+      ny: NY,
+      width: W,
+      height: H,
+      pinTop: true
+    }
+  });
+
 }
 
 export async function loadMapTraceORI(raceGame) {

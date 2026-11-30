@@ -46045,7 +46045,7 @@ var MatrixEngineWGPU = class {
 // examples/games/barbarian-road-machines/map-trace.js
 var ground1;
 async function loadMapTrace(raceGame) {
-  const columns = 165, rows = 65, elementSize = 1;
+  const columns = 45, rows = 45, elementSize = 21;
   const terrain = GeometryFactory.create("ridge", 2, 16, {
     columns,
     rows,
@@ -46081,6 +46081,19 @@ async function loadMapTrace(raceGame) {
   });
   ground1.changeTexture(checker2, samplerTest);
   ground1.setUVScale(12, 12);
+  raceGame.physicsBodiesGeneratorWall(
+    "standard",
+    { x: -4.5, y: 1, z: -10 },
+    { x: 0, y: 0, z: 0 },
+    ["./res/textures/rust.jpg"],
+    "my_set_walls",
+    "5x3",
+    true,
+    [1, 1, 1],
+    2.05,
+    1e3,
+    "ByZ"
+  );
 }
 
 // examples/games/barbarian-road-machines/brm.js
@@ -46092,7 +46105,7 @@ var racegame = function() {
     MAX_SPOTLIGHTS: 7,
     MAX_BONES: 0,
     mainCameraParams: { type: "WASD", responseCoef: 1e3 },
-    clearColor: { r: 0, g: 0.122, b: 0.122, a: 1 }
+    clearColor: { r: 0, g: 0, b: 0, a: 1 }
   }, () => {
     addRaycastsListener();
     raceGame.addLight();
@@ -46101,8 +46114,8 @@ var racegame = function() {
         cube: "./res/meshes/blender/cube.obj",
         ball: "./res/meshes/shapes/sphere.obj",
         wheel: "./res/meshes/obj/4wdtire.obj",
-        vehicle: "./res/meshes/obj/vehicle.obj",
-        reel: "./res/meshes/obj/reel.obj"
+        vehicle: "./res/meshes/obj/vehicle.obj"
+        // reel: "./res/meshes/obj/reel.obj"
       }, onMeshesLoaded, { scale: [1, 1, 1] });
     });
     async function onMeshesLoaded(meshes) {
@@ -46159,7 +46172,7 @@ var racegame = function() {
         }
       });
       const carFollowLight = raceGame.lightContainer[0];
-      carFollowLight.setIntensity(70);
+      carFollowLight.setIntensity(40);
       carFollowLight.innerCutoff = 0.88;
       carFollowLight.outerCutoff = 0.72;
       carFollowLight.updater.push(() => {
@@ -46176,6 +46189,9 @@ var racegame = function() {
           softBody: app.matrixPhysics._clothMap.get(b)
         });
       });
+      raceGame.activateBloomEffect();
+      raceGame.bloomPass.setBlurRadius(1.2);
+      app.activateHZB();
       const NUM_LIGHTS = 6;
       const SNAKE_SPEED = 0.8;
       const SNAKE_SPACING = 0.35;
