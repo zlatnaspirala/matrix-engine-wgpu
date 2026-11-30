@@ -70,13 +70,23 @@ export var racegame = function() {
       });
 
       const camera = raceGame.cameras.WASD;
-      camera.setYaw(0);
-      camera.setPitch(-0.35);
-      camera.setFollow(chassis.position, [0, 6, 14], 0.08);
+      const CAMERA_OFFSET = [0, 6, 14];
+      camera.setPitch(-0.28);
+      camera.setYaw(chassis.rotation?.y ?? 0);
+      camera.setFollow(chassis.position, CAMERA_OFFSET, 0.12);
 
       let lastEngine = 0, lastSteering = 0, lastBrake = 0;
       raceGame.autoUpdate.push({
         update: () => {
+          // Chase camera: rotate the follow offset with the car so the view
+          // stays behind its heading instead of trailing a fixed world-space point.
+          const yaw = chassis.rotation?.y ?? 0;
+          const sinYaw = Math.sin(yaw);
+          const cosYaw = Math.cos(yaw);
+          camera.followOffset[0] = sinYaw * CAMERA_OFFSET[2];
+          camera.followOffset[1] = CAMERA_OFFSET[1];
+          camera.followOffset[2] = cosYaw * CAMERA_OFFSET[2];
+          camera.setYaw(yaw);
           camera.updateFollow();
           const digital = camera._digital;
           const engine = digital & 2 ? 1500 : digital & 1 ? -800 : 0;
