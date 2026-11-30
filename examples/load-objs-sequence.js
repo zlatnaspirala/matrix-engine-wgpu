@@ -121,7 +121,7 @@ export var loadObjsSequence = function() {
 
 
         // Int 1 is max speed
-        app.getSceneObjectByName('swat').objAnim.animations.walk.speed = 1;
+      swat.objAnim.animations.walk.speed = 1;
 
         let cam = app.getCamera();
         cam.setPitch(-0.26);
@@ -130,11 +130,10 @@ export var loadObjsSequence = function() {
         cam.setZ(11);
         cam._dirtyAngle = true;
 
-        app.getSceneObjectByName('swat').objAnim.play('walk');
-      }, 300);
+      swat.objAnim.play('walk');
     }
 
-    function onGround(m) {
+    async function onGround(m) {
       loadObjFile.addMeshObj({
         position: {x: 0, y: -1, z: -10},
         rotation: {x: 0, y: 0, z: 0},
