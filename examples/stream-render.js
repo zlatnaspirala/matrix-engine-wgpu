@@ -167,15 +167,7 @@ export var loadStreamRenderHost = function() {
       byId("sessionName").disabled = true;
       streamRender.setWaitingList();
       // check game-play channel
-      setTimeout(() => {
-        // app.net.fetchInfo('tv-cast');
-        // app.sendmsg = (m) => {
-        //   if(typeof m != 'string') return;
-        //   if(m.length > 120) return;
-        //   let username = checkUsername();
-        //   if(username != 'nosession') app.net.sendOnlyData({type: "chat", msg: m, username: username});
-        // };
-      }, 1500);
+
     });
 
     addEventListener('connectionDestroyed', (e) => {
