@@ -1,6 +1,5 @@
 import MatrixEngineWGPU from "../src/world.js";
 import {downloadMeshes} from '../src/engine/loader-obj.js';
-import {GeometryFactory} from "../src/engine/geometry-factory.js";
 import {addRaycastsListener} from "../src/engine/raycast.js";
 // import {createRaceTrack} from "../src/engine/terrain/race-terrain.js";
 // import {TerrainStreamer} from "../src/engine/terrain/terrain-streamer.js";
@@ -32,34 +31,33 @@ export var racegame = function() {
 
       const columns = 65, rows = 65, elementSize = 2;
 
-      const terrain = GeometryFactory.create("halfPipe", 1, 16, {
-        columns: columns,
-        rows: rows,
-        elementSize: elementSize
-      });
-
+      // Pick any built-in terrain preset here: rollingHills, halfPipe,
+      // bigHill, valley, ridge, or crater. Visual mesh and physics collider
+      // are generated together by addProceduralMeshObj.
       ground1 = raceGame.addProceduralMeshObj({
         name: 'cannon-heightfield-visual',
         position: {x: 0, y: 0, z: -10},
         scale: [1, 1, 1],
         geometryA: {
-          type: 'heightfield', size: 1, segments: columns - 1,
-          options: {heightData: terrain.heightData, columns, rows, elementSize}
+          type: 'rollingHills',
+          options: {
+            columns,
+            rows,
+            elementSize,
+            baseHeight: 0,
+            heightScale: 2.5
+          }
         },
         texturesPaths: ['res/icons/editor/chatgpt-gen-bg-inv.webp'],
         material: {type: 'standard'},
-        physics: {enabled: false},
+        physics: {enabled: true, geometry: 'Heightfield', friction: 0.9},
         raycast: {enabled: true, radius: 1}
       });
 
-      // while(!ground1.done) {
-      //   await new Promise(resolve => requestAnimationFrame(resolve));
-      // }
+      await ground1.ready;
 
-
-      console.log('ground1.createCheckerboardTexture', ground1.createCheckerboardTexture)
       const checker2 = ground1.createCheckerboardTexture(256, 128, [0, 50, 50, 255], [20, 200, 200, 255]);
-      let samplerTest = raceGame.device.createSampler({
+      const samplerTest = raceGame.device.createSampler({
         magFilter: 'nearest',
         minFilter: 'nearest',
         addressModeU: 'repeat',
@@ -67,14 +65,6 @@ export var racegame = function() {
       });
       ground1.changeTexture(checker2, samplerTest);
       ground1.setUVScale(12, 12);
-
-
-      await raceGame.matrixPhysics.addHeightfield({
-        heightData: terrain.heightData, columns, rows, elementSize,
-        position: {x: 0, y: 0, z: -10},
-        friction: 0.9, name: 'cannon-heightfield'
-      });
-
 
       // Chassis and wheel meshes are registered by the native Cannon RaycastVehicle.
       const chassis = raceGame.addMeshObj({
