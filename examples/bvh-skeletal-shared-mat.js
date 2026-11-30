@@ -112,7 +112,7 @@ export var loadBVHRawExampleShared = function() {
       app.lightContainer[0].setRange(100)
       app.lightContainer[0].outerCutoff = 2;
 
-      setTimeout(() => {
+      await MYCUBE.ready;
 
         MYCUBE.effects.circle = new GenGeoTexture2(BVHRawExample.device, 'rgba16float', 'circle2', './res/textures/star1.png', 1, app.cameraBuffer);
 
@@ -134,7 +134,6 @@ export var loadBVHRawExampleShared = function() {
         app.activateVolumetricEffect()
         app.buildRenderBuckets();
         cam._dirtyAngle = true;
-      }, 1000);
     }
 
     BVHRawExample.canvas.addEventListener("ray.hit.event", (e) => {
