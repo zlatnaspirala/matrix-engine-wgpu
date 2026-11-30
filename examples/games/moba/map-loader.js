@@ -207,7 +207,7 @@ export class MEMapLoader {
       this.core.collisionSystem.register(app.tron.name, app.tron.position, 25.0, 'friendly');
       this.core.collisionSystem.register(app.enemytron.name, app.enemytron.position, 25.0, 'enemy');
 
-      setTimeout(() => {
+      {
         app.tron.effects.circle.instanceTargets[0].position = [0, 6, 0];
         app.tron.effects.circle.instanceTargets[1].position = [0, 6, 0];
         app.tron.effects.circle.instanceTargets[0].color = [2, 0.1, 0, 0.5];
@@ -217,7 +217,7 @@ export class MEMapLoader {
         app.enemytron.effects.circle.instanceTargets[1].position = [0, 6, 0];
         app.enemytron.effects.circle.instanceTargets[0].color = [2, 0.1, 0, 0.5];
         app.enemytron.effects.circle.instanceTargets[1].color = [1, 1, 1, 0.11];
-      }, 1500);
+      }
 
     this.core.lightContainer[0].setPosY(175);
     this.core.lightContainer[0].setIntensity(1);
