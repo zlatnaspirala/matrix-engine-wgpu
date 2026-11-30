@@ -25,7 +25,7 @@ export var canvasInline = function() {
 
     addRaycastsAABBListener('canvas1', 'click');
 
-    function onGround(m) {
+    async function onGround(m) {
       let floor = loadObjFile.addMeshObj({
         material: {type: 'standard'},
         position: {x: 0, y: -5, z: -10},
@@ -41,8 +41,8 @@ export var canvasInline = function() {
         }
       })
 
-      setTimeout(() => {
-        const checker2 = floor.createCheckerboardTexture(256, 128, [0, 50, 50, 255], [20, 200, 200, 255]);
+      await floor.ready;
+      const checker2 = floor.createCheckerboardTexture(256, 128, [0, 50, 50, 255], [20, 200, 200, 255]);
         let samplerTest = loadObjFile.device.createSampler({
           magFilter: 'nearest',
           minFilter: 'nearest',
@@ -50,8 +50,7 @@ export var canvasInline = function() {
           addressModeV: 'repeat',
         });
         floor.changeTexture(checker2, samplerTest);
-        floor.setUVScale(8, 8);
-      }, 500)
+      floor.setUVScale(8, 8);
     }
 
     async function onLoadObj(m) {
@@ -180,8 +179,8 @@ export var canvasInline = function() {
         loadObjFile.lightContainer[0].setTarget(0, 0, -10);
       // }
 
-      setTimeout(() => {
-        // Load canvas tex in runtime...
+      await Promise.all([MYCUBE.ready, MYCYLINDER.ready]);
+      // Load canvas tex in runtime...
         MYCUBE.loadVideoTexture(VIDEO_ARG);
 
         MYCUBE.setBlend(0.1);
@@ -200,8 +199,7 @@ export var canvasInline = function() {
         cam.setZ(5);
         cam.setY(20);
         app.buildRenderBuckets();
-        cam._dirtyAngle = true;
-      }, 800);
+      cam._dirtyAngle = true;
     }
 
     let STATUS = 1;
