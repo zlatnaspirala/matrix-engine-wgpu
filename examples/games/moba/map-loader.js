@@ -56,7 +56,7 @@ export class MEMapLoader {
 
     //https://sketchfab.com/search?features=downloadable&licenses=7c23a1ba438d4306920229c12afcb5f9&licenses=322a749bcfa841b29dff1e8a1bb74b0b&q=rock&type=models
     var glbFile01 = await fetch('./res/meshes/env/rocks/rock1.glb').then(res => res.arrayBuffer().then(buf => uploadGLBModel(buf, this.core.device)));
-    this.core.addGlbObjInctance({
+    const rocks1Scene = this.core.addGlbObjInctance({
       shadowsCast: false,
       material: {type: 'standard', useTextureFromGlb: true},
       scale: [14, 13, 14],
@@ -72,10 +72,11 @@ export class MEMapLoader {
         enabled: true
       }
     }, null, glbFile01);
+    await rocks1Scene.ready;
 
     // on engine level must be upgraded "add rotation for instanced objs... on meshObjInstanced class..."
     // FOr now i will use another scene obj but same loaded data - that ok
-    this.core.addGlbObjInctance({
+    const rocks2Scene = this.core.addGlbObjInctance({
       shadowsCast: false,
       material: {type: 'standard', useTextureFromGlb: true},
       scale: [14, 13, 14],
@@ -93,6 +94,7 @@ export class MEMapLoader {
         flameEffect: false
       }
     }, null, glbFile01);
+    await rocks2Scene.ready;
 
     // Tron enemy
     var glbFile02 = await fetch('./res/meshes/env/rocks/home.glb').then(res => res.arrayBuffer().then(buf => uploadGLBModel(buf, this.core.device)));
@@ -104,7 +106,7 @@ export class MEMapLoader {
       getEnemyName__ = 'south';
     }
 
-    this.core.addGlbObjInctance({
+    const enemyTronScene = this.core.addGlbObjInctance({
       material: {type: 'standard', useTextureFromGlb: true},
       scale: [15, 15, 15],
       shadowsCast: false,
@@ -122,9 +124,10 @@ export class MEMapLoader {
         energyBar: true
       }
     }, null, glbFile02);
+    await enemyTronScene.ready;
 
     // var glbFile03 = await fetch('./res/meshes/env/rocks/home.glb').then(res => res.arrayBuffer().then(buf => uploadGLBModel(buf, this.core.device)));
-    this.core.addGlbObjInctance({
+    const friendlyTronScene = this.core.addGlbObjInctance({
       material: {type: 'standard', useTextureFromGlb: true},
       scale: [15, 15, 15],
       rotation: {x: 0, y: 90, z: 0},
@@ -142,8 +145,10 @@ export class MEMapLoader {
         energyBar: true,
       }
     }, null, glbFile02);
+    await friendlyTronScene.ready;
 
-    setTimeout(() => {
+    // All four GLB scene entities are now initialized; continue setup without a startup delay.
+
       this.collectionOfRocks = this.core.mainRenderBundle.filter((item) => item.name.indexOf('rocks1') != -1);
       this.collectionOfRocks.forEach((item) => {
         item.setAmbient(10, 10, 10)
@@ -214,8 +219,6 @@ export class MEMapLoader {
         app.enemytron.effects.circle.instanceTargets[1].color = [1, 1, 1, 0.11];
       }, 1500);
 
-    }, 7500);
-
     this.core.lightContainer[0].setPosY(175);
     this.core.lightContainer[0].setIntensity(1);
   }
@@ -263,7 +266,7 @@ export class MEMapLoader {
     }, this.onGround.bind(this), {scale: [10, 10, 10]});
 
     var glbFile01 = await fetch('./res/meshes/maps-objs/tree.glb').then(res => res.arrayBuffer().then(buf => uploadGLBModel(buf, this.core.device)));
-    this.core.addGlbObjInctance({
+    const treeScene = this.core.addGlbObjInctance({
       material: {type: 'standard', useTextureFromGlb: true},
       scale: [randomIntFromTo(20, 25), randomIntFromTo(20, 25), randomIntFromTo(20, 25)],
       position: {x: -500, y: -35, z: -500},
@@ -274,15 +277,10 @@ export class MEMapLoader {
         enabled: true,
       }
     }, null, glbFile01);
-    setTimeout(() => {
-      this.collectionOfTree1 = this.core.mainRenderBundle.filter((o => o.name.indexOf('tree') != -1));
-      if(this.collectionOfTree1.length == 0) {
-        console.log('BAD NOT TREE YET, try again bad')
-        setTimeout(() => {this.addInstancing()}, 2000);
-        return;
-      }
-      this.addInstancing();
-    }, 5000);
+    await treeScene.ready;
+    this.collectionOfTree1 = this.core.mainRenderBundle.filter((o => o.name.indexOf('tree') != -1));
+    await Promise.all(this.collectionOfTree1.map((treePart) => treePart.ready));
+    this.addInstancing();
   }
 
   addInstancing() {
