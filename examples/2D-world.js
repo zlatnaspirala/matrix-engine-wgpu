@@ -164,7 +164,8 @@ export var loadSprite1 = function() {
         }
       })
 
-      setTimeout(async () => {
+      await Promise.all([MYCUBE.ready, MYCUBE2.ready, MYCUBE3.ready, MYCUBE_EFFECT.ready]);
+      {
         MYCUBE_EFFECT.effects.circle = new GenGeoTexture2(world2D.device, 'rgba16float', 'circle2', './res/textures/star1.png', 3, world2D.cameraBuffer);
         MYCUBE_EFFECT.effects.keeffect = new KaleidoscopeEmitter(world2D.device, 'rgba16float', 30, world2D.cameraBuffer)
 
@@ -216,8 +217,7 @@ export var loadSprite1 = function() {
         MYCUBE3.setBlend(0.001);
         MYCUBE.setupPipeline()
         app.buildRenderBuckets();
-
-      }, 600)
+      }
 
       setTimeout(() => {
         let timer1 = null;
