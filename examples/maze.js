@@ -35,7 +35,7 @@ export var mazeGame = function() {
     maze.addLight();
     addRaycastsAABBListener();
     // 1. Load the Cube Mesh
-    downloadMeshes({cube: "./res/meshes/blender/cube.obj"}, (m) => {
+    downloadMeshes({cube: "./res/meshes/blender/cube.obj"}, async (m) => {
       generateMazeLogic(m);
 
       let floor = maze.addMeshObj({
@@ -51,8 +51,8 @@ export var mazeGame = function() {
       });
       floor.ignoreCulling = true;
 
-      setTimeout(() => {
-        const checker2 = floor.createCheckerboardTexture(256, 128, [110, 150, 50, 255], [0, 0, 0, 1]);
+      await floor.ready;
+      const checker2 = floor.createCheckerboardTexture(256, 128, [110, 150, 50, 255], [0, 0, 0, 1]);
         let samplerTest = maze.device.createSampler({
           magFilter: 'nearest',
           minFilter: 'nearest',
@@ -62,9 +62,7 @@ export var mazeGame = function() {
         floor.changeTexture(checker2, samplerTest);
         floor.setUVScale(12, 12);
 
-        maze.collisionSystem.registerStatic('floor', floor.position, 1, 'floor', {x: 80, y: 0.1, z: 80});
-
-      }, 500)
+      maze.collisionSystem.registerStatic('floor', floor.position, 1, 'floor', {x: 80, y: 0.1, z: 80});
 
     }, {scale: [1, 1, 1]});
 
