@@ -85,7 +85,8 @@ export var loadCameraDepth = function() {
       cameraDepth.lightContainer[0].setPosition(0, 15, -10);
       cameraDepth.lightContainer[0].setTarget(0, 0, -10);
 
-      setTimeout(() => {
+      await Promise.all([MYCUBE.ready, cameraDepth.getSceneObjectByName('sky').ready]);
+      {
         MYCUBE.effects.depthCamEffect = new DepthWebcamVoxelEffect(cameraDepth.device);
         MYCUBE.effects.depthCamEffect.initWebcam();
         MYCUBE.effects.bloodBurst.gravity = 20;
@@ -104,7 +105,7 @@ export var loadCameraDepth = function() {
         cam.setY(10);
         app.buildRenderBuckets();
         cam._dirtyAngle = true;
-      }, 700);
+      }
     }
 
     cameraDepth.canvas.addEventListener("ray.hit.event", (e) => {
