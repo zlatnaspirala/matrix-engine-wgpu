@@ -406,7 +406,8 @@ export class PhysicsBridge {
     return this._send('addVehicle', {pOptions}).then(({idx, vid, wheelStart}) => {
       for(const [i, obj] of [[idx, chassisObj], ...wheelObjs.map((w, k) => [wheelStart + k, w])]) {
         obj.isKinematic = false;
-        obj.itIsPhysicsBody = true; // otherwise getModelMatrix() rebuilds the matrix and drops the physics rotation
+        obj.itIsPhysicsBody = true;
+        // otherwise getModelMatrix() rebuilds the matrix and drops the physics rotation
         this._bodyIndexMap.set(i, obj);
       }
       return vid;

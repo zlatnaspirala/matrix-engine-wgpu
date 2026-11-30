@@ -46100,22 +46100,24 @@ var racegame = function() {
       downloadMeshes({
         cube: "./res/meshes/blender/cube.obj",
         ball: "./res/meshes/shapes/sphere.obj",
-        wheel: "./res/meshes/obj/4wdtire.obj"
+        wheel: "./res/meshes/obj/4wdtire.obj",
+        vehicle: "./res/meshes/obj/vehicle.obj",
+        reel: "./res/meshes/obj/reel.obj"
       }, onMeshesLoaded, { scale: [1, 1, 1] });
     });
     async function onMeshesLoaded(meshes) {
       loadMapTrace(raceGame);
       const chassis = raceGame.addMeshObj({
         position: { x: 0, y: 5.2, z: -10 },
-        scale: [1, 0.5, 2],
+        scale: [2, 2, 2],
         texturesPaths: ["./res/textures/rust.jpg"],
         name: "cannon-car-chassis",
-        mesh: meshes.cube,
+        mesh: meshes.vehicle,
         physics: { enabled: false }
       });
       const wheelMeshes = [0, 1, 2, 3].map((i) => raceGame.addMeshObj({
         position: { x: 0, y: 4.5, z: -10 },
-        scale: [0.25, 0.25, 0.25],
+        scale: [0.22, 0.22, 0.22],
         texturesPaths: ["./res/textures/gold-1.webp"],
         name: "cannon-car-wheel-" + i,
         mesh: meshes.wheel,
@@ -46125,13 +46127,13 @@ var racegame = function() {
         name: "cannon-heightfield-car",
         position: { x: 0, y: 5.2, z: -10 },
         rotation: { x: 0, y: 180, z: 0 },
-        scale: [1, 0.5, 2],
+        scale: [2, 1, 3],
         mass: 250,
         friction: 0.5,
         vehicle: {
           wheelRadius: 0.5,
           suspensionRestLength: 0.6,
-          wheelConnectionY: -0.45,
+          wheelConnectionY: -1,
           suspensionStiffness: 30,
           frictionSlip: 5,
           rollInfluence: 0.01
