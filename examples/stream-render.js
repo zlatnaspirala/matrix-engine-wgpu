@@ -115,7 +115,8 @@ export var loadStreamRenderHost = function() {
       streamRender.lightContainer[0].setPosition(0, 15, -10);
       streamRender.lightContainer[0].setTarget(0, 0, -10);
 
-      setTimeout(() => {
+      await Promise.all([MYCUBE.ready, streamRender.getSceneObjectByName('sky').ready]);
+      {
         MYCUBE.effects.circle = new GenGeoTexture2(streamRender.device, 'rgba16float', 'circle2', './res/textures/star1.png', 1, app.cameraBuffer);
 
         app.getSceneObjectByName('sky').setAmbient(2, 0.5, 1);
@@ -137,7 +138,7 @@ export var loadStreamRenderHost = function() {
         app.buildRenderBuckets();
 
         cam._dirtyAngle = true;
-      }, 700);
+      }
     }
 
     streamRender.canvas.addEventListener("ray.hit.event", (e) => {
