@@ -114,7 +114,8 @@ export var loadMSDFText = function() {
       msdfText.lightContainer[0].setPosition(0, 15, -10);
       msdfText.lightContainer[0].setTarget(0, 0, -10);
 
-      setTimeout(() => {
+      await Promise.all([MYCUBE.ready, msdfText.getSceneObjectByName('sky').ready]);
+      {
         MYCUBE.effects.circle = new GenGeoTexture2(msdfText.device, 'rgba16float', 'circle2', './res/textures/star1.png', 1, app.cameraBuffer);
         app.getSceneObjectByName('sky').setAmbient(2, 0.5, 1);
 
