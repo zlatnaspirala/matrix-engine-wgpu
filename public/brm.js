@@ -46158,8 +46158,15 @@ var racegame = function() {
           raceGame.matrixPhysics.vehicleControl(vehicleId, engine, steering, brake);
         }
       });
-      raceGame.lightContainer[0].setPosY(50);
-      raceGame.lightContainer[0].setIntensity(70);
+      const carFollowLight = raceGame.lightContainer[0];
+      carFollowLight.setIntensity(70);
+      carFollowLight.innerCutoff = 0.88;
+      carFollowLight.outerCutoff = 0.72;
+      carFollowLight.updater.push(() => {
+        const p = chassis.position;
+        carFollowLight.setPosition(p.x, p.y + 12, p.z);
+        carFollowLight.setTarget(p.x, p.y, p.z);
+      });
       raceGame.canvas.addEventListener("ray.hit.event", (e) => {
         console.log("ray.hit.event detected", e.detail.hitObject.name);
         let b = app.matrixPhysics.getBodyByName(e.detail.hitObject.name);
@@ -46286,7 +46293,7 @@ var racegame = function() {
       }, 6e3);
       for (let i = 0; i < NUM_LIGHTS; i++) app.addLight();
       for (let i = 0; i < NUM_LIGHTS; i++) {
-        const light = app.lightContainer[i];
+        const light = app.lightContainer[i + 1];
         const phaseOffset = i * SNAKE_SPACING;
         const fade = 1 - i / NUM_LIGHTS * 0.4;
         light.color = LIGHT_COLORS[i];
@@ -46318,7 +46325,7 @@ var racegame = function() {
           light2.setTarget(x2, 0, z);
         });
       }
-      app.lightContainer[0].updater.push(() => {
+      app.lightContainer[1].updater.push(() => {
         if (nextPathKey && morphT < 1) {
           morphT = Math.min(1, morphT + 1 / 60 / MORPH_SPEED);
         }
