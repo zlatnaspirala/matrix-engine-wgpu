@@ -77,7 +77,7 @@ export var loadObjsSequence = function() {
       }),
       onLoadObj, {scale: [0.1, 0.1, 0.1]});
 
-    function onLoadObj(m) {
+    async function onLoadObj(m) {
       console.log(`%c Loaded objs , now construct scene object : ${m} `, LOG_MATRIX);
       var objAnim = {
         id: "swat-walk-pistol",
@@ -97,7 +97,7 @@ export var loadObjsSequence = function() {
           }
         }
       };
-      loadObjFile.addMeshObj({
+      const swat = loadObjFile.addMeshObj({
         material: {type: 'standard'},
         position: {x: 0, y: 0, z: -20},
         rotation: {x: 0, y: 0, z: 0},
@@ -112,23 +112,17 @@ export var loadObjsSequence = function() {
           geometry: "Cube"
         },
         objAnim: objAnim
-      })
+      });
 
-      setTimeout(async () => {
-
-
-
-
-
-        // Int 1 is max speed
+      await swat.ready;
       swat.objAnim.animations.walk.speed = 1;
 
-        let cam = app.getCamera();
-        cam.setPitch(-0.26);
-        cam.setYaw(-0.06);
-        cam.setY(15);
-        cam.setZ(11);
-        cam._dirtyAngle = true;
+      let cam = loadObjFile.getCamera();
+      cam.setPitch(-0.26);
+      cam.setYaw(-0.06);
+      cam.setY(15);
+      cam.setZ(11);
+      cam._dirtyAngle = true;
 
       swat.objAnim.play('walk');
     }
