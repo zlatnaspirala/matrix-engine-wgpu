@@ -46045,7 +46045,7 @@ var MatrixEngineWGPU = class {
 // examples/games/barbarian-road-machines/map-trace.js
 var ground1;
 async function loadMapTrace(raceGame) {
-  const columns = 65, rows = 65, elementSize = 1;
+  const columns = 165, rows = 65, elementSize = 1;
   const terrain = GeometryFactory.create("ridge", 2, 16, {
     columns,
     rows,
@@ -46057,7 +46057,7 @@ async function loadMapTrace(raceGame) {
     position: { x: 0, y: 0, z: -10 },
     scale: [1, 1, 1],
     geometryA: {
-      type: "valley",
+      type: "halfPipe",
       options: {
         columns,
         rows,
@@ -46089,7 +46089,7 @@ var racegame = function() {
     canvasSize: "fullscreen",
     useCannon: true,
     fastRender: 0.9,
-    MAX_SPOTLIGHTS: 1,
+    MAX_SPOTLIGHTS: 7,
     MAX_BONES: 0,
     mainCameraParams: { type: "WASD", responseCoef: 1e3 },
     clearColor: { r: 0, g: 0.122, b: 0.122, a: 1 }
@@ -46108,7 +46108,7 @@ var racegame = function() {
     async function onMeshesLoaded(meshes) {
       loadMapTrace(raceGame);
       const chassis = raceGame.addMeshObj({
-        position: { x: 0, y: 5.2, z: -10 },
+        position: { x: 0, y: 4.2, z: -10 },
         scale: [2, 2, 2],
         texturesPaths: ["./res/textures/rust.jpg"],
         name: "cannon-car-chassis",
@@ -46117,7 +46117,7 @@ var racegame = function() {
       });
       const wheelMeshes = [0, 1, 2, 3].map((i) => raceGame.addMeshObj({
         position: { x: 0, y: 4.5, z: -10 },
-        scale: [0.22, 0.22, 0.22],
+        scale: [0.2, 0.2, 0.2],
         texturesPaths: ["./res/textures/gold-1.webp"],
         name: "cannon-car-wheel-" + i,
         mesh: meshes.wheel,
@@ -46131,9 +46131,9 @@ var racegame = function() {
         mass: 250,
         friction: 0.5,
         vehicle: {
-          wheelRadius: 0.5,
+          wheelRadius: 0.9,
           suspensionRestLength: 0.6,
-          wheelConnectionY: -1,
+          wheelConnectionY: -0.5,
           suspensionStiffness: 30,
           frictionSlip: 5,
           rollInfluence: 0.01
@@ -46168,6 +46168,160 @@ var racegame = function() {
           bodyIndex: b,
           softBody: app.matrixPhysics._clothMap.get(b)
         });
+      });
+      const NUM_LIGHTS = 6;
+      const SNAKE_SPEED = 0.8;
+      const SNAKE_SPACING = 0.35;
+      const LIGHT_HEIGHT = 55;
+      const CENTER = { x: 0, z: -10 };
+      const LIGHT_COLORS = [
+        [111, 0.1, 0.05],
+        [1, 110.3, 0.05],
+        [1, 0.55, 0.05],
+        [1, 0.8, 110.05],
+        [0.8, 1, 0.05],
+        [0.4, 1, 0.05],
+        [0.05, 1, 0.2],
+        [0.05, 1, 0.7],
+        [0.05, 0.8, 1],
+        [0.05, 0.5, 1],
+        [0.05, 0.2, 1],
+        [0.2, 0.05, 1],
+        [0.5, 0.05, 1],
+        [0.8, 0.05, 1],
+        [1, 0.05, 0.8],
+        [1, 0.05, 0.5],
+        [1, 0.05, 0.3],
+        [0.9, 0.1, 0.1],
+        [0.7, 0.1, 0.1],
+        [0.5, 0.05, 0.05]
+      ];
+      const PATHS = {
+        snake: (t) => ({
+          x: CENTER.x + Math.sin(t) * 20,
+          // was 12
+          z: CENTER.z + Math.sin(t * 2) * 12
+          // was 7
+        }),
+        circle: (t) => ({
+          x: CENTER.x + Math.cos(t) * 18,
+          // was 10
+          z: CENTER.z + Math.sin(t) * 18
+          // was 10
+        }),
+        star: (t) => {
+          const r2 = 14 + 7 * Math.cos(t * 5);
+          return {
+            x: CENTER.x + r2 * Math.cos(t),
+            z: CENTER.z + r2 * Math.sin(t)
+          };
+        },
+        infinity: (t) => ({
+          x: CENTER.x + 18 * Math.cos(t),
+          // was 11
+          z: CENTER.z + 10 * Math.sin(t * 2)
+          // was 6
+        }),
+        heart: (t) => ({
+          x: CENTER.x + 13 * Math.pow(Math.sin(t), 3),
+          // was 8
+          z: CENTER.z - 10 * (Math.cos(t) - 0.5 * Math.cos(2 * t) - 0.25 * Math.cos(3 * t) - 0.1 * Math.cos(4 * t))
+          // was 6
+        }),
+        rose: (t) => {
+          const r2 = 16 * Math.cos(t * 3);
+          return {
+            x: CENTER.x + r2 * Math.cos(t),
+            z: CENTER.z + r2 * Math.sin(t)
+          };
+        },
+        spiral: (t) => {
+          const r2 = 3 + t % (Math.PI * 2) * 1.2;
+          return {
+            x: CENTER.x + r2 * Math.cos(t * 3),
+            z: CENTER.z + r2 * Math.sin(t * 3)
+          };
+        },
+        letterS: (t) => {
+          const phase = (t % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+          if (phase < Math.PI) {
+            return {
+              x: CENTER.x + 4 * Math.cos(phase + Math.PI) + 2,
+              z: CENTER.z + 4 * Math.sin(phase) - 3
+            };
+          } else {
+            return {
+              x: CENTER.x + 4 * Math.cos(phase) - 2,
+              z: CENTER.z + 4 * Math.sin(phase) + 3
+            };
+          }
+        },
+        letterO: (t) => ({
+          x: CENTER.x + 8 * Math.cos(t),
+          z: CENTER.z + 11 * Math.sin(t)
+        }),
+        wave: (t) => ({
+          x: CENTER.x + t * 3,
+          z: CENTER.z + 7 * Math.sin(t * 2.5)
+        })
+      };
+      const pathNames = Object.keys(PATHS);
+      let currentPathKey = "snake";
+      let nextPathKey = null;
+      let morphT = 1;
+      const MORPH_SPEED = 1.2;
+      app.switchPath = (name2) => {
+        if (!PATHS[name2]) {
+          console.warn("Unknown path:", name2);
+          return;
+        }
+        if (name2 === currentPathKey) return;
+        nextPathKey = name2;
+        morphT = 0;
+      };
+      let autoCycleIndex = 0;
+      setInterval(() => {
+        autoCycleIndex = (autoCycleIndex + 1) % pathNames.length;
+        app.switchPath(pathNames[autoCycleIndex]);
+      }, 6e3);
+      for (let i = 0; i < NUM_LIGHTS; i++) app.addLight();
+      for (let i = 0; i < NUM_LIGHTS; i++) {
+        const light = app.lightContainer[i];
+        const phaseOffset = i * SNAKE_SPACING;
+        const fade = 1 - i / NUM_LIGHTS * 0.4;
+        light.color = LIGHT_COLORS[i];
+        light.innerCutoff = 0.97 - i / NUM_LIGHTS * 0.05;
+        light.outerCutoff = 0.92 - i / NUM_LIGHTS * 0.05;
+        light.setIntensity(168 * fade);
+        light._phase = phaseOffset;
+        const initialPos = PATHS[currentPathKey](0);
+        light.setPosition(initialPos.x, LIGHT_HEIGHT, initialPos.z);
+        light.setTarget(initialPos.x, 0, initialPos.z);
+        light.updater.push((light2) => {
+          const t = app.now * SNAKE_SPEED - light2._phase;
+          const cur = PATHS[currentPathKey](t);
+          let x2, z;
+          if (nextPathKey && morphT < 1) {
+            const nxt = PATHS[nextPathKey](t);
+            const ease = morphT * morphT * (3 - 2 * morphT);
+            x2 = cur.x + (nxt.x - cur.x) * ease;
+            z = cur.z + (nxt.z - cur.z) * ease;
+          } else {
+            if (nextPathKey && morphT >= 1) {
+              currentPathKey = nextPathKey;
+              nextPathKey = null;
+            }
+            x2 = cur.x;
+            z = cur.z;
+          }
+          light2.setPosition(x2, LIGHT_HEIGHT, z);
+          light2.setTarget(x2, 0, z);
+        });
+      }
+      app.lightContainer[0].updater.push(() => {
+        if (nextPathKey && morphT < 1) {
+          morphT = Math.min(1, morphT + 1 / 60 / MORPH_SPEED);
+        }
       });
     }
   });
