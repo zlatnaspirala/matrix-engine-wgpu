@@ -90,7 +90,8 @@ export var loadGaussianSplatVertAnim = function() {
 
       MYGLB.playAnimationByIndex(0);
 
-      setTimeout(async () => {
+      await Promise.all([MYCUBE.ready, MYGLB.ready]);
+      {
         window.MYCUBE = MYCUBE;
         window.MYGLB = MYGLB;
         MYCUBE.setBlend(0.5);
