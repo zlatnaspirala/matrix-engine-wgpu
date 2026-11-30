@@ -23,10 +23,12 @@ export function loadGLBLoader() {
     clearColor: {r: 0, b: 0.122, g: 0.122, a: 1}
   }, async () => {
 
-    downloadMeshes({cube: "./res/meshes/blender/cube.obj"}, onGround, {scale: [120, 0.5, 120]})
+    let resolveGroundReady;
+    const groundReady = new Promise((resolve) => { resolveGroundReady = resolve; });
+    downloadMeshes({cube: "./res/meshes/blender/cube.obj"}, onGround, {scale: [120, 0.5, 120]});
+    await groundReady;
 
-    setTimeout(() => {
-
+    {
       const cam = app.getCamera();
       // cam.setYaw(-0.03);
       // cam.setPitch(-0.49);
@@ -42,9 +44,7 @@ export function loadGLBLoader() {
       ], {parameterization: 'arc'});
 
       cam.setPath(bankTurn).play({speed: 0.25});
-
-
-    }, 1000);
+    }
 
     // Monster1
     var glbFile01 = await fetch("res/meshes/glb/monster.glb").then(res => res.arrayBuffer().then(buf => uploadGLBModel(buf, TEST_ANIM.device)));
@@ -133,7 +133,7 @@ export function loadGLBLoader() {
 
     async function onGround(m) {
       TEST_ANIM.addLight();
-      TEST_ANIM.addMeshObj({
+      const ground = TEST_ANIM.addMeshObj({
         material: {type: 'standard'},
         envMapParams: {
           baseColorMix: 0.55,
@@ -171,6 +171,8 @@ export function loadGLBLoader() {
       });
       // app.volumetricPass.setDensity(2);
       app.volumetricPass.setDensity(36);
+      await ground.ready;
+      resolveGroundReady();
       const view = await loadTextureView(app.device, 'res/textures/shooter/hang3d.png');
       app.volumetricPass.setProjectionTexture(view, app.lightContainer[0].viewProjMatrix);
       app.volumetricPass.setTextureProjectionIntensity(121.0); // 0..2
