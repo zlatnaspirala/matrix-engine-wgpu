@@ -70,24 +70,50 @@ export var racegame = function() {
       });
 
       const camera = raceGame.cameras.WASD;
-      const CAMERA_OFFSET = [0, 6, 14];
-      camera.setPitch(-0.28);
-      camera.setYaw(chassis.rotation?.y ?? 0);
-      camera.setFollow(chassis.position, CAMERA_OFFSET, 0.12);
+      const CAMERA_DISTANCE = 18;
+      const CAMERA_HEIGHT = 7;
+      const CAMERA_LOOK_HEIGHT = 2.5;
+      const CAMERA_SMOOTH = 0.14;
+      camera.setPitch(-0.22);
+      camera.setFollow(null);
 
       let lastEngine = 0, lastSteering = 0, lastBrake = 0;
       raceGame.autoUpdate.push({
         update: () => {
-          // Chase camera: rotate the follow offset with the car so the view
-          // stays behind its heading instead of trailing a fixed world-space point.
-          const yaw = chassis.rotation?.y ?? 0;
-          const sinYaw = Math.sin(yaw);
-          const cosYaw = Math.cos(yaw);
-          camera.followOffset[0] = sinYaw * CAMERA_OFFSET[2];
-          camera.followOffset[1] = CAMERA_OFFSET[1];
-          camera.followOffset[2] = cosYaw * CAMERA_OFFSET[2];
-          camera.setYaw(yaw);
-          camera.updateFollow();
+          // Use the live physics wheel positions to find the car's actual
+          // forward direction. chassis.rotation may be stale because the
+          // vehicle is simulated in the physics worker.
+          const frontX = (wheelMeshes[0].position.x + wheelMeshes[1].position.x) * 0.5;
+          const frontZ = (wheelMeshes[0].position.z + wheelMeshes[1].position.z) * 0.5;
+          const rearX = (wheelMeshes[2].position.x + wheelMeshes[3].position.x) * 0.5;
+          const rearZ = (wheelMeshes[2].position.z + wheelMeshes[3].position.z) * 0.5;
+          let forwardX = frontX - rearX;
+          let forwardZ = frontZ - rearZ;
+          const forwardLength = Math.hypot(forwardX, forwardZ);
+          if(forwardLength > 0.001) {
+            forwardX /= forwardLength;
+            forwardZ /= forwardLength;
+
+            // Camera sits behind the car and looks in its current travel
+            // direction. This is a world-space chase transform, not a
+            // position-only follow.
+            const targetX = chassis.position.x;
+            const targetY = chassis.position.y + CAMERA_LOOK_HEIGHT;
+            const targetZ = chassis.position.z;
+            const desiredX = targetX - forwardX * CAMERA_DISTANCE;
+            const desiredY = targetY + CAMERA_HEIGHT;
+            const desiredZ = targetZ - forwardZ * CAMERA_DISTANCE;
+            const p = camera.position;
+            camera.setPosition(
+              p[0] + (desiredX - p[0]) * CAMERA_SMOOTH,
+              p[1] + (desiredY - p[1]) * CAMERA_SMOOTH,
+              p[2] + (desiredZ - p[2]) * CAMERA_SMOOTH
+            );
+            // Camera's back vector points from the look direction toward
+            // the eye, so use the opposite of the car's forward heading.
+            camera.setYaw(Math.atan2(-forwardX, -forwardZ));
+          }
+
           const digital = camera._digital;
           const engine = digital & 2 ? 1500 : digital & 1 ? -800 : 0;
           const steering = digital & 4 ? 0.4 : digital & 8 ? -0.4 : 0;
