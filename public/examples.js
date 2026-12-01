@@ -57221,7 +57221,8 @@ var MatrixEngineWGPU = class {
     if (typeof o3.geometryA === "undefined") {
       o3.geometryA = { type: "cube", size: 1 };
     }
-    if (typeof o3.geometryB === "undefined") {
+    const geometryBWasDefault = typeof o3.geometryB === "undefined";
+    if (geometryBWasDefault) {
       o3.geometryB = o3.geometryA;
     }
     if (typeof o3.texturesPaths === "undefined") o3.texturesPaths = ["https://unpkg.com/matrix-engine-wgpu@latest/public/res/textures/default.png"];
@@ -57247,6 +57248,32 @@ var MatrixEngineWGPU = class {
     }
     if (typeof o3.physics.enabled === "undefined") o3.physics.enabled = true;
     if (typeof o3.physics.geometry === "undefined") o3.physics.geometry = "Cube";
+    const terrainTypes = /* @__PURE__ */ new Set(["terrain", "rollingHills", "halfPipe", "bigHill", "valley", "ridge", "crater"]);
+    const normalizeTerrainGeometry = (spec2) => {
+      if (!spec2 || !terrainTypes.has(spec2.type)) return spec2;
+      const options2 = spec2.options || {};
+      const generated = GeometryFactory.create(spec2.type, spec2.size ?? 1, spec2.segments ?? 16, options2);
+      if (!(generated.heightData instanceof Float32Array)) {
+        throw new TypeError(`GeometryFactory ${spec2.type} must return Float32Array heightData for terrain physics`);
+      }
+      return {
+        type: "heightfield",
+        size: spec2.size ?? 1,
+        segments: generated.columns - 1,
+        options: {
+          heightData: generated.heightData,
+          columns: generated.columns,
+          rows: generated.rows,
+          elementSize: generated.elementSize
+        }
+      };
+    };
+    o3.geometryA = normalizeTerrainGeometry(o3.geometryA);
+    if (geometryBWasDefault) {
+      o3.geometryB = o3.geometryA;
+    } else {
+      o3.geometryB = normalizeTerrainGeometry(o3.geometryB);
+    }
     const heightfieldOptions = o3.geometryA?.type === "heightfield" ? o3.geometryA.options || {} : null;
     if (o3.physics.enabled !== false && (heightfieldOptions || o3.physics.geometry === "Heightfield")) {
       const hf = heightfieldOptions || {};
@@ -58068,8 +58095,13 @@ function loadGLBLoader() {
     },
     clearColor: { r: 0, b: 0.122, g: 0.122, a: 1 }
   }, async () => {
+    let resolveGroundReady;
+    const groundReady = new Promise((resolve) => {
+      resolveGroundReady = resolve;
+    });
     downloadMeshes({ cube: "./res/meshes/blender/cube.obj" }, onGround, { scale: [120, 0.5, 120] });
-    setTimeout(() => {
+    await groundReady;
+    {
       const cam2 = app.getCamera();
       cam2._dirtyAngle = true;
       const bankTurn = new CameraPath([
@@ -58080,7 +58112,7 @@ function loadGLBLoader() {
         { position: [0, 5, 10], target: [0, 10, -20], roll: 0 }
       ], { parameterization: "arc" });
       cam2.setPath(bankTurn).play({ speed: 0.25 });
-    }, 1e3);
+    }
     var glbFile01 = await fetch("res/meshes/glb/monster.glb").then((res) => res.arrayBuffer().then((buf) => uploadGLBModel(buf, TEST_ANIM.device)));
     TEST_ANIM.addGlbObj({
       material: { type: "standard", useTextureFromGlb: true },
@@ -58151,7 +58183,7 @@ function loadGLBLoader() {
     }, null, glbFile11);
     async function onGround(m2) {
       TEST_ANIM.addLight();
-      TEST_ANIM.addMeshObj({
+      const ground = TEST_ANIM.addMeshObj({
         material: { type: "standard" },
         envMapParams: {
           baseColorMix: 0.55,
@@ -58194,6 +58226,8 @@ function loadGLBLoader() {
         lightColor: [3, 1, 1]
       });
       app.volumetricPass.setDensity(36);
+      await ground.ready;
+      resolveGroundReady();
       const view = await loadTextureView(app.device, "res/textures/shooter/hang3d.png");
       app.volumetricPass.setProjectionTexture(view, app.lightContainer[0].viewProjMatrix);
       app.volumetricPass.setTextureProjectionIntensity(121);
@@ -58241,7 +58275,7 @@ var myLights = function() {
       [1, 0.1, 0.4]
       // rose
     ];
-    downloadMeshes({ plane: "./res/meshes/blender/plane.obj", ball: "./res/meshes/blender/sphere.obj" }, (m2) => {
+    downloadMeshes({ plane: "./res/meshes/blender/plane.obj", ball: "./res/meshes/blender/sphere.obj" }, async (m2) => {
       const floor2 = myLights2.addMeshObj({
         material: { type: "standard" },
         shadowsCast: false,
@@ -58266,17 +58300,16 @@ var myLights = function() {
           geometry: "Sphere"
         }
       });
-      setTimeout(() => {
-        const checker2 = floor2.createCheckerboardTexture(256, 128, [0, 50, 50, 255], [20, 200, 200, 255]);
-        let samplerTest = myLights2.device.createSampler({
-          magFilter: "nearest",
-          minFilter: "nearest",
-          addressModeU: "repeat",
-          addressModeV: "repeat"
-        });
-        floor2.changeTexture(checker2, samplerTest);
-        floor2.setUVScale(12, 12);
-      }, 200);
+      await floor2.ready;
+      const checker2 = floor2.createCheckerboardTexture(256, 128, [0, 50, 50, 255], [20, 200, 200, 255]);
+      let samplerTest = myLights2.device.createSampler({
+        magFilter: "nearest",
+        minFilter: "nearest",
+        addressModeU: "repeat",
+        addressModeV: "repeat"
+      });
+      floor2.changeTexture(checker2, samplerTest);
+      floor2.setUVScale(12, 12);
     }, { scale: [30, 0.5, 30] });
     const glbFile = await fetch("res/meshes/glb/monster.glb").then((res) => res.arrayBuffer()).then((buf) => uploadGLBModel(buf, myLights2.device));
     myLights2.addGlbObjInctance({
@@ -58330,8 +58363,9 @@ var myLights = function() {
       myLights2.volumetricPass.setProjectionTexture(view, myLights2.lightContainer[0].viewProjMatrix);
       myLights2.volumetricPass.setTextureProjectionIntensity(1);
     }
-    setTimeout(() => {
-      let monster = app.getSceneObjectByName("monster_MutantMesh");
+    let monster = app.getSceneObjectByName("monster_MutantMesh");
+    await monster.ready;
+    {
       monster.updateMaxInstances(4);
       monster.updateInstances(4);
       monster.trailAnimation.delay = 220;
@@ -58351,7 +58385,7 @@ var myLights = function() {
       const orbit = new CameraPath(frames, { loop: true, parameterization: "arc" });
       cam2.setPath(orbit).play({ speed: 0.1, loop: true });
       myLights2.bloomPass.setIntensity(9);
-    }, 800);
+    }
   });
   window.app = myLights2;
 };
@@ -59805,7 +59839,7 @@ var loadObjsSequence = function() {
       onLoadObj,
       { scale: [0.1, 0.1, 0.1] }
     );
-    function onLoadObj(m2) {
+    async function onLoadObj(m2) {
       console.log(`%c Loaded objs , now construct scene object : ${m2} `, LOG_MATRIX);
       var objAnim = {
         id: "swat-walk-pistol",
@@ -59825,7 +59859,7 @@ var loadObjsSequence = function() {
           }
         }
       };
-      loadObjFile2.addMeshObj({
+      const swat = loadObjFile2.addMeshObj({
         material: { type: "standard" },
         position: { x: 0, y: 0, z: -20 },
         rotation: { x: 0, y: 0, z: 0 },
@@ -59841,18 +59875,17 @@ var loadObjsSequence = function() {
         },
         objAnim
       });
-      setTimeout(async () => {
-        app.getSceneObjectByName("swat").objAnim.animations.walk.speed = 1;
-        let cam2 = app.getCamera();
-        cam2.setPitch(-0.26);
-        cam2.setYaw(-0.06);
-        cam2.setY(15);
-        cam2.setZ(11);
-        cam2._dirtyAngle = true;
-        app.getSceneObjectByName("swat").objAnim.play("walk");
-      }, 300);
+      await swat.ready;
+      swat.objAnim.animations.walk.speed = 1;
+      let cam2 = loadObjFile2.getCamera();
+      cam2.setPitch(-0.26);
+      cam2.setYaw(-0.06);
+      cam2.setY(15);
+      cam2.setZ(11);
+      cam2._dirtyAngle = true;
+      swat.objAnim.play("walk");
     }
-    function onGround(m2) {
+    async function onGround(m2) {
       loadObjFile2.addMeshObj({
         position: { x: 0, y: -1, z: -10 },
         rotation: { x: 0, y: 0, z: 0 },
@@ -60268,8 +60301,23 @@ var snakeLightsInstanced = function() {
     app2.activateBloomEffect();
     app2.bloomPass.setBlurRadius(1.5);
     let monster = null;
-    setTimeout(() => {
-      monster = app2.getSceneObjectByName("monster_MutantMesh");
+    monster = app2.getSceneObjectByName("monster_MutantMesh");
+    await monster.ready;
+    {
+      let startScaleWave = function() {
+        let scaleIdx = 1;
+        setInterval(() => {
+          let prevIdx = scaleIdx === 1 ? totalInstances : scaleIdx - 1;
+          monster.instanceTargets[prevIdx].scale = [1, 1, 1];
+          monster.instanceTargets[prevIdx].color[0] = 0.5;
+          monster.instanceTargets[prevIdx].color[1] = 0.5;
+          monster.instanceTargets[prevIdx].color[2] = 0.5;
+          monster.instanceTargets[scaleIdx].scale = [2, 2, 2];
+          monster.instanceTargets[scaleIdx].color[randomIntFromTo(0, 2)] = randomIntFromTo(2, 20);
+          scaleIdx++;
+          if (scaleIdx > totalInstances) scaleIdx = 1;
+        }, 750);
+      };
       monster.updateMaxInstances(10);
       monster.updateInstances(10);
       app2.cameras.WASD.setYaw(0);
@@ -60295,21 +60343,7 @@ var snakeLightsInstanced = function() {
           startScaleWave();
         }
       }, 500);
-      function startScaleWave() {
-        let scaleIdx = 1;
-        setInterval(() => {
-          let prevIdx = scaleIdx === 1 ? totalInstances : scaleIdx - 1;
-          monster.instanceTargets[prevIdx].scale = [1, 1, 1];
-          monster.instanceTargets[prevIdx].color[0] = 0.5;
-          monster.instanceTargets[prevIdx].color[1] = 0.5;
-          monster.instanceTargets[prevIdx].color[2] = 0.5;
-          monster.instanceTargets[scaleIdx].scale = [2, 2, 2];
-          monster.instanceTargets[scaleIdx].color[randomIntFromTo(0, 2)] = randomIntFromTo(2, 20);
-          scaleIdx++;
-          if (scaleIdx > totalInstances) scaleIdx = 1;
-        }, 750);
-      }
-    }, 1e3);
+    }
   });
   window.app = app2;
 };
@@ -60507,7 +60541,9 @@ var snakeLights = function() {
       texturesPaths: ["./res/meshes/glb/textures/mutant_origin.webp"]
     }, null, glbFile);
     app2.activateBloomEffect();
-    setTimeout(() => {
+    const monsterScene = app2.getSceneObjectByName("monster_MutantMesh");
+    await monsterScene.ready;
+    {
       const cam2 = app2.getCamera();
       const introCam = new CameraPath([
         { position: [0, 25, 10], target: [0, 0, -10] },
@@ -60521,7 +60557,7 @@ var snakeLights = function() {
         speed: 0.4,
         onEnd: () => cam2.setPath(gameplayCam).play({ speed: 0.2, loop: true })
       });
-    }, 800);
+    }
   });
   window.app = app2;
 };
@@ -60554,9 +60590,9 @@ var loadVideoTexture = function() {
       onLoadObj,
       { scale: [1, 1, 1] }
     );
-    function onLoadObj(m2) {
+    async function onLoadObj(m2) {
       videoTexture.myLoadedMeshes = m2;
-      videoTexture.addMeshObj({
+      const videoScene1 = videoTexture.addMeshObj({
         position: { x: 0, y: -1, z: -15 },
         rotation: { x: 0, y: 0, z: 0 },
         rotationSpeed: { x: 0, y: 0, z: 0 },
@@ -60574,7 +60610,7 @@ var loadVideoTexture = function() {
         },
         raycast: { enabled: true, radius: 12 }
       });
-      videoTexture.addMeshObj({
+      const videoScene2 = videoTexture.addMeshObj({
         position: { x: 0, y: 7, z: -20 },
         rotation: { x: 90, y: 0, z: 0 },
         rotationSpeed: { x: 0, y: 0, z: 0 },
@@ -60592,13 +60628,14 @@ var loadVideoTexture = function() {
         },
         raycast: { enabled: true, radius: 12 }
       });
-      setTimeout(() => {
+      await Promise.all([videoScene1.ready, videoScene2.ready]);
+      {
         videoTexture.cameras.WASD.setYaw(-0.03);
         videoTexture.cameras.WASD.setPitch(-0.49);
         videoTexture.cameras.WASD.setZ(10);
         videoTexture.cameras.WASD.setY(5);
         videoTexture.buildRenderBuckets(videoTexture.mainRenderBundle);
-      }, 1e3);
+      }
     }
   });
   window.app = videoTexture;
@@ -60895,7 +60932,7 @@ var mazeGame = function() {
     maze.collisionSystem = new CollisionSystem(maze);
     maze.addLight();
     addRaycastsAABBListener();
-    downloadMeshes({ cube: "./res/meshes/blender/cube.obj" }, (m2) => {
+    downloadMeshes({ cube: "./res/meshes/blender/cube.obj" }, async (m2) => {
       generateMazeLogic(m2);
       let floor2 = maze.addMeshObj({
         shadowsCast: false,
@@ -60909,18 +60946,17 @@ var mazeGame = function() {
         physics: { enabled: false, mass: 0, geometry: "Cube" }
       });
       floor2.ignoreCulling = true;
-      setTimeout(() => {
-        const checker2 = floor2.createCheckerboardTexture(256, 128, [110, 150, 50, 255], [0, 0, 0, 1]);
-        let samplerTest = maze.device.createSampler({
-          magFilter: "nearest",
-          minFilter: "nearest",
-          addressModeU: "repeat",
-          addressModeV: "repeat"
-        });
-        floor2.changeTexture(checker2, samplerTest);
-        floor2.setUVScale(12, 12);
-        maze.collisionSystem.registerStatic("floor", floor2.position, 1, "floor", { x: 80, y: 0.1, z: 80 });
-      }, 500);
+      await floor2.ready;
+      const checker2 = floor2.createCheckerboardTexture(256, 128, [110, 150, 50, 255], [0, 0, 0, 1]);
+      let samplerTest = maze.device.createSampler({
+        magFilter: "nearest",
+        minFilter: "nearest",
+        addressModeU: "repeat",
+        addressModeV: "repeat"
+      });
+      floor2.changeTexture(checker2, samplerTest);
+      floor2.setUVScale(12, 12);
+      maze.collisionSystem.registerStatic("floor", floor2.position, 1, "floor", { x: 80, y: 0.1, z: 80 });
     }, { scale: [1, 1, 1] });
     function generateMazeLogic(meshes) {
       if (mazeSize % 2 === 0) mazeSize += 1;
@@ -62975,7 +63011,7 @@ var canvasInline = function() {
     );
     downloadMeshes({ plane: "./res/meshes/blender/plane.obj" }, onGround, { scale: [30, 0.5, 30] });
     addRaycastsAABBListener("canvas1", "click");
-    function onGround(m2) {
+    async function onGround(m2) {
       let floor2 = loadObjFile2.addMeshObj({
         material: { type: "standard" },
         position: { x: 0, y: -5, z: -10 },
@@ -62991,17 +63027,16 @@ var canvasInline = function() {
           geometry: "Cube"
         }
       });
-      setTimeout(() => {
-        const checker2 = floor2.createCheckerboardTexture(256, 128, [0, 50, 50, 255], [20, 200, 200, 255]);
-        let samplerTest = loadObjFile2.device.createSampler({
-          magFilter: "nearest",
-          minFilter: "nearest",
-          addressModeU: "repeat",
-          addressModeV: "repeat"
-        });
-        floor2.changeTexture(checker2, samplerTest);
-        floor2.setUVScale(8, 8);
-      }, 500);
+      await floor2.ready;
+      const checker2 = floor2.createCheckerboardTexture(256, 128, [0, 50, 50, 255], [20, 200, 200, 255]);
+      let samplerTest = loadObjFile2.device.createSampler({
+        magFilter: "nearest",
+        minFilter: "nearest",
+        addressModeU: "repeat",
+        addressModeV: "repeat"
+      });
+      floor2.changeTexture(checker2, samplerTest);
+      floor2.setUVScale(8, 8);
     }
     async function onLoadObj(m2) {
       let VIDEO_ARG = {
@@ -63105,21 +63140,20 @@ var canvasInline = function() {
       });
       loadObjFile2.lightContainer[0].setPosition(0, 25, -10);
       loadObjFile2.lightContainer[0].setTarget(0, 0, -10);
-      setTimeout(() => {
-        MYCUBE.loadVideoTexture(VIDEO_ARG);
-        MYCUBE.setBlend(0.1);
-        MYCUBE.setupPipeline();
-        MYCYLINDER.loadVideoTexture(VIDEO_ARG);
-        MYCYLINDER.setBlend(0.1);
-        MYCYLINDER.setupPipeline();
-        let cam2 = app.getCamera();
-        cam2.setYaw(-0.03);
-        cam2.setPitch(-0.49);
-        cam2.setZ(5);
-        cam2.setY(20);
-        app.buildRenderBuckets();
-        cam2._dirtyAngle = true;
-      }, 800);
+      await Promise.all([MYCUBE.ready, MYCYLINDER.ready]);
+      MYCUBE.loadVideoTexture(VIDEO_ARG);
+      MYCUBE.setBlend(0.1);
+      MYCUBE.setupPipeline();
+      MYCYLINDER.loadVideoTexture(VIDEO_ARG);
+      MYCYLINDER.setBlend(0.1);
+      MYCYLINDER.setupPipeline();
+      let cam2 = app.getCamera();
+      cam2.setYaw(-0.03);
+      cam2.setPitch(-0.49);
+      cam2.setZ(5);
+      cam2.setY(20);
+      app.buildRenderBuckets();
+      cam2._dirtyAngle = true;
     }
     let STATUS = 1;
     loadObjFile2.canvas.addEventListener("ray.hit.event", (e2) => {
@@ -65560,7 +65594,8 @@ var loadSprite1 = function() {
           //  flameEmitter: true,
         }
       });
-      setTimeout(async () => {
+      await Promise.all([MYCUBE.ready, MYCUBE2.ready, MYCUBE3.ready, MYCUBE_EFFECT.ready]);
+      {
         MYCUBE_EFFECT.effects.circle = new GenGeoTexture2(world2D.device, "rgba16float", "circle2", "./res/textures/star1.png", 3, world2D.cameraBuffer);
         MYCUBE_EFFECT.effects.keeffect = new KaleidoscopeEmitter(world2D.device, "rgba16float", 30, world2D.cameraBuffer);
         const batch = await initializeSpritesForMesh(
@@ -65631,7 +65666,7 @@ var loadSprite1 = function() {
         MYCUBE3.setBlend(1e-3);
         MYCUBE.setupPipeline();
         app.buildRenderBuckets();
-      }, 600);
+      }
       setTimeout(() => {
         let timer1 = null;
         let myReel1 = [...MYCUBE.effects.spriteBatch.sprites.values()];
@@ -67683,7 +67718,8 @@ var loadGaussianSplat = function() {
       });
       gaussianSplat.lightContainer[0].setPosition(0, 45, -10);
       gaussianSplat.lightContainer[0].setTarget(0, 0, -10);
-      setTimeout(async () => {
+      await MYCUBE.ready;
+      {
         window.MYCUBE = MYCUBE;
         MYCUBE.setBlend(1e-3);
         MYCUBE.effects.splat = new GaussianSplatScene(gaussianSplat.device, "rgba16float", gaussianSplat.cameraBuffer);
@@ -67728,7 +67764,7 @@ var loadGaussianSplat = function() {
           });
           setRandomMode();
         }, 2e3);
-      }, 1500);
+      }
     }
   });
   window.app = gaussianSplat;
@@ -67797,7 +67833,8 @@ var loadGaussianSplatVertAnim = function() {
         texturesPaths: ["./res/meshes/glb/textures/mutant_origin.webp"]
       }, null, glbFile);
       MYGLB.playAnimationByIndex(0);
-      setTimeout(async () => {
+      await Promise.all([MYCUBE.ready, MYGLB.ready]);
+      {
         window.MYCUBE = MYCUBE;
         window.MYGLB = MYGLB;
         MYCUBE.setBlend(0.5);
@@ -67971,7 +68008,7 @@ var loadGaussianSplatVertAnim = function() {
           },
           arg9
         );
-      }, 500);
+      }
     }
   });
   window.app = gaussianSplat;
@@ -69235,7 +69272,8 @@ var loadStreamRenderHost = function() {
       });
       streamRender.lightContainer[0].setPosition(0, 15, -10);
       streamRender.lightContainer[0].setTarget(0, 0, -10);
-      setTimeout(() => {
+      await Promise.all([MYCUBE.ready, streamRender.getSceneObjectByName("sky").ready]);
+      {
         MYCUBE.effects.circle = new GenGeoTexture2(streamRender.device, "rgba16float", "circle2", "./res/textures/star1.png", 1, app.cameraBuffer);
         app.getSceneObjectByName("sky").setAmbient(2, 0.5, 1);
         MYCUBE.effects.flameEmitter.rotSpeed = 1;
@@ -69257,7 +69295,7 @@ var loadStreamRenderHost = function() {
         cam2.setY(10);
         app.buildRenderBuckets();
         cam2._dirtyAngle = true;
-      }, 700);
+      }
     }
     streamRender.canvas.addEventListener("ray.hit.event", (e2) => {
       console.log("ray.hit.event detected");
@@ -69282,8 +69320,6 @@ var loadStreamRenderHost = function() {
       document.querySelector(".form-group").style.display = "none";
       byId("sessionName").disabled = true;
       streamRender.setWaitingList();
-      setTimeout(() => {
-      }, 1500);
     });
     addEventListener("connectionDestroyed", (e2) => {
     });
@@ -73102,29 +73138,28 @@ var loadBVHRawExample = function() {
       BVHRawExample.lightContainer[0].setTarget(0, 0, -15);
       BVHRawExample.lightContainer[0].setIntensity(200);
       app.lightContainer[0].outerCutoff = 2;
-      setTimeout(() => {
-        MYCUBE.effects.circle = new GenGeoTexture2(BVHRawExample.device, "rgba16float", "circle2", "./res/textures/star1.png", 1, app.cameraBuffer);
-        MYCUBE.effects.flameEmitter.rotSpeed = 1;
-        MYCUBE.effects.flameEmitter.recreateVertexDataFromData([
-          -2.582509022040566,
-          0.21125441598805741,
-          0.4249951687253338,
-          0.4724163587305734,
-          2.381811753816671,
-          3.074841196886901,
-          -2.3797025623904164,
-          -3.4608908819087145
-        ]);
-        MYCUBE.setAmbient(2, 3, 0.5);
-        let cam2 = app.getCamera();
-        cam2.setYaw(-0.03);
-        cam2.setPitch(-0.49);
-        cam2.setZ(0);
-        cam2.setY(10);
-        cam2.setY(15);
-        app.buildRenderBuckets();
-        cam2._dirtyAngle = true;
-      }, 1e3);
+      await MYCUBE.ready;
+      MYCUBE.effects.circle = new GenGeoTexture2(BVHRawExample.device, "rgba16float", "circle2", "./res/textures/star1.png", 1, app.cameraBuffer);
+      MYCUBE.effects.flameEmitter.rotSpeed = 1;
+      MYCUBE.effects.flameEmitter.recreateVertexDataFromData([
+        -2.582509022040566,
+        0.21125441598805741,
+        0.4249951687253338,
+        0.4724163587305734,
+        2.381811753816671,
+        3.074841196886901,
+        -2.3797025623904164,
+        -3.4608908819087145
+      ]);
+      MYCUBE.setAmbient(2, 3, 0.5);
+      let cam2 = app.getCamera();
+      cam2.setYaw(-0.03);
+      cam2.setPitch(-0.49);
+      cam2.setZ(0);
+      cam2.setY(10);
+      cam2.setY(15);
+      app.buildRenderBuckets();
+      cam2._dirtyAngle = true;
     }
     BVHRawExample.canvas.addEventListener("ray.hit.event", (e2) => {
       console.log("ray.hit.event detected :", e2.detail.hitObject.name);
@@ -73252,32 +73287,31 @@ var loadBVHRawExampleShared = function() {
       BVHRawExample.lightContainer[0].setIntensity(200);
       app.lightContainer[0].setRange(100);
       app.lightContainer[0].outerCutoff = 2;
-      setTimeout(() => {
-        MYCUBE.effects.circle = new GenGeoTexture2(BVHRawExample.device, "rgba16float", "circle2", "./res/textures/star1.png", 1, app.cameraBuffer);
-        if (MYCUBE.effects.flameEmitter) {
-          MYCUBE.effects.flameEmitter.rotSpeed = 1;
-          MYCUBE.effects.flameEmitter.recreateVertexDataFromData([
-            -2.582509022040566,
-            0.21125441598805741,
-            0.4249951687253338,
-            0.4724163587305734,
-            2.381811753816671,
-            3.074841196886901,
-            -2.3797025623904164,
-            -3.4608908819087145
-          ]);
-        }
-        MYCUBE.setAmbient(2, 3, 0.5);
-        let cam2 = app.getCamera();
-        cam2.setYaw(-0.03);
-        cam2.setPitch(-0.49);
-        cam2.setZ(0);
-        cam2.setY(10);
-        cam2.setY(15);
-        app.activateVolumetricEffect();
-        app.buildRenderBuckets();
-        cam2._dirtyAngle = true;
-      }, 1e3);
+      await MYCUBE.ready;
+      MYCUBE.effects.circle = new GenGeoTexture2(BVHRawExample.device, "rgba16float", "circle2", "./res/textures/star1.png", 1, app.cameraBuffer);
+      if (MYCUBE.effects.flameEmitter) {
+        MYCUBE.effects.flameEmitter.rotSpeed = 1;
+        MYCUBE.effects.flameEmitter.recreateVertexDataFromData([
+          -2.582509022040566,
+          0.21125441598805741,
+          0.4249951687253338,
+          0.4724163587305734,
+          2.381811753816671,
+          3.074841196886901,
+          -2.3797025623904164,
+          -3.4608908819087145
+        ]);
+      }
+      MYCUBE.setAmbient(2, 3, 0.5);
+      let cam2 = app.getCamera();
+      cam2.setYaw(-0.03);
+      cam2.setPitch(-0.49);
+      cam2.setZ(0);
+      cam2.setY(10);
+      cam2.setY(15);
+      app.activateVolumetricEffect();
+      app.buildRenderBuckets();
+      cam2._dirtyAngle = true;
     }
     BVHRawExample.canvas.addEventListener("ray.hit.event", (e2) => {
       console.log("ray.hit.event detected :", e2.detail.hitObject.name);
@@ -75190,7 +75224,8 @@ var loadWaterEffects = function() {
         }
         this.my._oldLocal = newLocal;
       }
-      setTimeout(() => {
+      await Promise.all([MONSTER.ready, MAT_EFFECT_WATER.ready]);
+      {
         MAT_EFFECT_WATER.setBlend(1e-3);
         MAT_EFFECT_WATER.effects.waterEffect = new WaterSimEffect(waterEffect.device, "rgba16float", {
           size: 50
@@ -75203,7 +75238,7 @@ var loadWaterEffects = function() {
         cam2.setY(10);
         app.buildRenderBuckets();
         cam2._dirtyAngle = true;
-      }, 700);
+      }
     }
     waterEffect.canvas.addEventListener("ray.hit.event", (e2) => {
       const { hitObject, hitPoint } = e2.detail;
@@ -75951,24 +75986,24 @@ var loadParticles = function() {
         name: "firstGlb",
         texturesPaths: ["./res/meshes/glb/textures/mutant_origin.webp"]
       }, null, glbFile01);
-      loadNavMesh("./res/meshes/nav-mesh/navmesh.json").then((r3) => {
-        app.nav = r3;
-        app.GROUND = app.addMeshObj({
-          position: { x: 0, y: -4, z: -10 },
-          rotation: { x: 0, y: 0, z: 0 },
-          rotationSpeed: { x: 0, y: 0, z: 0 },
-          scale: [100, 1, 100],
-          texturesPaths: ["./res/textures/white-metal2.webp"],
-          name: "ground",
-          mesh: m2.cube,
-          physics: {
-            enabled: false,
-            mass: 0,
-            geometry: "Cube"
-          },
-          raycast: { enabled: true, radius: 1.5 }
-        });
+      const navMesh = await loadNavMesh("./res/meshes/nav-mesh/navmesh.json");
+      app.nav = navMesh;
+      app.GROUND = app.addMeshObj({
+        position: { x: 0, y: -4, z: -10 },
+        rotation: { x: 0, y: 0, z: 0 },
+        rotationSpeed: { x: 0, y: 0, z: 0 },
+        scale: [100, 1, 100],
+        texturesPaths: ["./res/textures/white-metal2.webp"],
+        name: "ground",
+        mesh: m2.cube,
+        physics: {
+          enabled: false,
+          mass: 0,
+          geometry: "Cube"
+        },
+        raycast: { enabled: true, radius: 1.5 }
       });
+      await app.GROUND.ready;
       let birds = particles.addMeshObj({
         material: { type: "standard" },
         position: { x: 0, y: 0, z: 0 },
@@ -76033,7 +76068,8 @@ var loadParticles = function() {
         }
         this.my._oldLocal = newLocal;
       }
-      setTimeout(() => {
+      await Promise.all([MONSTER.ready, birds.ready, app.MAT_EFFECT_WATER.ready]);
+      {
         app.MONSTER.playAnimationByName("idle");
         app.GROUND.setBlend(0.8);
         app.birds.setBlend(1e-3);
@@ -76060,7 +76096,7 @@ var loadParticles = function() {
         cam2.setY(12);
         app.buildRenderBuckets();
         cam2._dirtyAngle = true;
-      }, 700);
+      }
     }
     particles.canvas.addEventListener("ray.hit.event", (e2) => {
       const { hitObject, hitPoint } = e2.detail;
@@ -79178,7 +79214,8 @@ var loadCameraDepth = function() {
       });
       cameraDepth.lightContainer[0].setPosition(0, 15, -10);
       cameraDepth.lightContainer[0].setTarget(0, 0, -10);
-      setTimeout(() => {
+      await Promise.all([MYCUBE.ready, cameraDepth.getSceneObjectByName("sky").ready]);
+      {
         MYCUBE.effects.depthCamEffect = new DepthWebcamVoxelEffect(cameraDepth.device);
         MYCUBE.effects.depthCamEffect.initWebcam();
         MYCUBE.effects.bloodBurst.gravity = 20;
@@ -79204,7 +79241,7 @@ var loadCameraDepth = function() {
         cam2.setY(10);
         app.buildRenderBuckets();
         cam2._dirtyAngle = true;
-      }, 700);
+      }
     }
     cameraDepth.canvas.addEventListener("ray.hit.event", (e2) => {
       console.log("ray.hit.event detected");
@@ -81780,7 +81817,8 @@ var loadMSDFText = function() {
       });
       msdfText.lightContainer[0].setPosition(0, 15, -10);
       msdfText.lightContainer[0].setTarget(0, 0, -10);
-      setTimeout(() => {
+      await Promise.all([MYCUBE.ready, msdfText.getSceneObjectByName("sky").ready]);
+      {
         MYCUBE.effects.circle = new GenGeoTexture2(msdfText.device, "rgba16float", "circle2", "./res/textures/star1.png", 1, app.cameraBuffer);
         app.getSceneObjectByName("sky").setAmbient(2, 0.5, 1);
         app.activateVolumetricEffect({
@@ -81849,7 +81887,7 @@ var loadMSDFText = function() {
         cam2.setY(10);
         app.buildRenderBuckets();
         cam2._dirtyAngle = true;
-      }, 700);
+      }
     }
     msdfText.canvas.addEventListener("ray.hit.event", (e2) => {
       console.log("ray.hit.event detected");
@@ -86181,29 +86219,28 @@ var racegame = function() {
     });
     async function onMeshesLoaded(meshes) {
       const columns = 65, rows = 65, elementSize = 2;
-      const terrain = GeometryFactory.create("halfPipe", 1, 16, {
-        columns,
-        rows,
-        elementSize
-      });
       ground1 = raceGame.addProceduralMeshObj({
         name: "cannon-heightfield-visual",
         position: { x: 0, y: 0, z: -10 },
         scale: [1, 1, 1],
         geometryA: {
-          type: "heightfield",
-          size: 1,
-          segments: columns - 1,
-          options: { heightData: terrain.heightData, columns, rows, elementSize }
+          type: "rollingHills",
+          options: {
+            columns,
+            rows,
+            elementSize,
+            baseHeight: 0,
+            heightScale: 2.5
+          }
         },
         texturesPaths: ["res/icons/editor/chatgpt-gen-bg-inv.webp"],
         material: { type: "standard" },
-        physics: { enabled: false },
+        physics: { enabled: true, geometry: "Heightfield", friction: 0.9 },
         raycast: { enabled: true, radius: 1 }
       });
-      console.log("ground1.createCheckerboardTexture", ground1.createCheckerboardTexture);
+      await ground1.ready;
       const checker2 = ground1.createCheckerboardTexture(256, 128, [0, 50, 50, 255], [20, 200, 200, 255]);
-      let samplerTest = raceGame.device.createSampler({
+      const samplerTest = raceGame.device.createSampler({
         magFilter: "nearest",
         minFilter: "nearest",
         addressModeU: "repeat",
@@ -86211,15 +86248,6 @@ var racegame = function() {
       });
       ground1.changeTexture(checker2, samplerTest);
       ground1.setUVScale(12, 12);
-      await raceGame.matrixPhysics.addHeightfield({
-        heightData: terrain.heightData,
-        columns,
-        rows,
-        elementSize,
-        position: { x: 0, y: 0, z: -10 },
-        friction: 0.9,
-        name: "cannon-heightfield"
-      });
       const chassis = raceGame.addMeshObj({
         position: { x: 0, y: 5.2, z: -10 },
         scale: [1, 0.5, 2],

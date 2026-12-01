@@ -193,7 +193,7 @@ export var loadMSDFText = function() {
         app.buildRenderBuckets();
 
         cam._dirtyAngle = true;
-      }, 700);
+      }
     }
 
     msdfText.canvas.addEventListener("ray.hit.event", (e) => {

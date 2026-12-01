@@ -287,7 +287,7 @@ export var loadGaussianSplatVertAnim = function() {
           arg9
         );
 
-      }, 500);
+      }
     }
 
   })
