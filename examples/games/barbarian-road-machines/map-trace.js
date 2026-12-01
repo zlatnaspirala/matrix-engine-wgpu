@@ -1,4 +1,5 @@
 
+import BlockLoader from "../../../src/engine/block-loader";
 import {GeometryFactory} from "../../../src/engine/geometry-factory";
 import {MeshMorpher} from "../../../src/engine/procedural-mesh";
 import {sleep} from "../../../src/engine/utils";
@@ -6,7 +7,21 @@ import {sleep} from "../../../src/engine/utils";
 export let ground1;
 
 
-export async function loadMapTrace(raceGame) {
+export async function loadMapTrace(raceGame, meshes) {
+
+
+  const loader = new BlockLoader(
+    raceGame,
+    meshes.cube
+  );
+
+  const response = await fetch('./res/blocking-map/test-export.json');
+  const mapData = await response.json();
+
+  loader.load(mapData, {
+    mode: 'physics',
+    mass: 0
+  });
 
   // loadFlag(raceGame)
   const columns = 45, rows = 45, elementSize = 21;

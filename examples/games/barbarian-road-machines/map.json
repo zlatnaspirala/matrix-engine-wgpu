@@ -1,0 +1,927 @@
+{
+  "format": "blocking-volumes-v1",
+  "exportedAt": "2026-11-30T21:06:50.548Z",
+  "coordinateSpace": {
+    "cubeLocalMin": [
+      -1,
+      -1,
+      -1
+    ],
+    "cubeLocalMax": [
+      1,
+      1,
+      1
+    ],
+    "cubeUnitSize": [
+      2,
+      2,
+      2
+    ],
+    "handedness": "right-handed-y-up",
+    "rotationOrder": "XYZ"
+  },
+  "count": 17,
+  "volumes": [
+    {
+      "id": "qdf_1",
+      "name": "Start Platform",
+      "category": "solid",
+      "position": [
+        0,
+        0.5,
+        66
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        0
+      ],
+      "rotationRad": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        16,
+        0.5,
+        12
+      ],
+      "halfExtents": [
+        16,
+        0.5,
+        12
+      ],
+      "localMin": [
+        -1,
+        -1,
+        -1
+      ],
+      "localMax": [
+        1,
+        1,
+        1
+      ],
+      "ambientColor": {
+        "r": 0.5,
+        "g": 0.5,
+        "b": 0.5
+      },
+      "isBlend": false,
+      "blendAlpha": 0.5,
+      "physics": {
+        "enabled": false,
+        "mass": 0,
+        "group": 1,
+        "meshType": "Cube"
+      }
+    },
+    {
+      "id": "qdf_2",
+      "name": "Start Trigger",
+      "category": "trigger",
+      "position": [
+        0,
+        2.2,
+        68
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        0
+      ],
+      "rotationRad": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        8,
+        1.2,
+        4
+      ],
+      "halfExtents": [
+        8,
+        1.2,
+        4
+      ],
+      "localMin": [
+        -1,
+        -1,
+        -1
+      ],
+      "localMax": [
+        1,
+        1,
+        1
+      ],
+      "ambientColor": {
+        "r": 0.5,
+        "g": 0.5,
+        "b": 0.5
+      },
+      "isBlend": false,
+      "blendAlpha": 0.5,
+      "physics": {
+        "enabled": false,
+        "mass": 0,
+        "group": 1,
+        "meshType": "Cube"
+      }
+    },
+    {
+      "id": "qdf_3",
+      "name": "Canyon Lava Abyss",
+      "category": "hazard",
+      "position": [
+        0,
+        0.25,
+        -4
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        0
+      ],
+      "rotationRad": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        64,
+        0.25,
+        62
+      ],
+      "halfExtents": [
+        64,
+        0.25,
+        62
+      ],
+      "localMin": [
+        -1,
+        -1,
+        -1
+      ],
+      "localMax": [
+        1,
+        1,
+        1
+      ],
+      "ambientColor": {
+        "r": 0.5,
+        "g": 0.5,
+        "b": 0.5
+      },
+      "isBlend": false,
+      "blendAlpha": 0.5,
+      "physics": {
+        "enabled": false,
+        "mass": 0,
+        "group": 1,
+        "meshType": "Cube"
+      }
+    },
+    {
+      "id": "qdf_4",
+      "name": "Launch Ramp 1",
+      "category": "solid",
+      "position": [
+        0,
+        3.2,
+        46
+      ],
+      "rotationDeg": [
+        20,
+        0,
+        0
+      ],
+      "rotationRad": [
+        0.349066,
+        0,
+        0
+      ],
+      "scale": [
+        7,
+        0.5,
+        8
+      ],
+      "halfExtents": [
+        7,
+        0.5,
+        8
+      ],
+      "localMin": [
+        -1,
+        -1,
+        -1
+      ],
+      "localMax": [
+        1,
+        1,
+        1
+      ],
+      "ambientColor": {
+        "r": 0.5,
+        "g": 0.5,
+        "b": 0.5
+      },
+      "isBlend": false,
+      "blendAlpha": 0.5,
+      "physics": {
+        "enabled": false,
+        "mass": 0,
+        "group": 1,
+        "meshType": "Cube"
+      }
+    },
+    {
+      "id": "qdf_5",
+      "name": "Split Island Left",
+      "category": "solid",
+      "position": [
+        -18,
+        5.5,
+        24
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        0
+      ],
+      "rotationRad": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        8,
+        0.5,
+        8
+      ],
+      "halfExtents": [
+        8,
+        0.5,
+        8
+      ],
+      "localMin": [
+        -1,
+        -1,
+        -1
+      ],
+      "localMax": [
+        1,
+        1,
+        1
+      ],
+      "ambientColor": {
+        "r": 0.5,
+        "g": 0.5,
+        "b": 0.5
+      },
+      "isBlend": false,
+      "blendAlpha": 0.5,
+      "physics": {
+        "enabled": false,
+        "mass": 0,
+        "group": 1,
+        "meshType": "Cube"
+      }
+    },
+    {
+      "id": "qdf_6",
+      "name": "Split Island Right",
+      "category": "solid",
+      "position": [
+        18,
+        5.5,
+        24
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        0
+      ],
+      "rotationRad": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        8,
+        0.5,
+        8
+      ],
+      "halfExtents": [
+        8,
+        0.5,
+        8
+      ],
+      "localMin": [
+        -1,
+        -1,
+        -1
+      ],
+      "localMax": [
+        1,
+        1,
+        1
+      ],
+      "ambientColor": {
+        "r": 0.5,
+        "g": 0.5,
+        "b": 0.5
+      },
+      "isBlend": false,
+      "blendAlpha": 0.5,
+      "physics": {
+        "enabled": false,
+        "mass": 0,
+        "group": 1,
+        "meshType": "Cube"
+      }
+    },
+    {
+      "id": "qdf_7",
+      "name": "Wallrun Slab Left",
+      "category": "solid",
+      "position": [
+        -26,
+        10,
+        4
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        -10
+      ],
+      "rotationRad": [
+        0,
+        0,
+        -0.174533
+      ],
+      "scale": [
+        1.2,
+        5.5,
+        16
+      ],
+      "halfExtents": [
+        1.2,
+        5.5,
+        16
+      ],
+      "localMin": [
+        -1,
+        -1,
+        -1
+      ],
+      "localMax": [
+        1,
+        1,
+        1
+      ],
+      "ambientColor": {
+        "r": 0.5,
+        "g": 0.5,
+        "b": 0.5
+      },
+      "isBlend": false,
+      "blendAlpha": 0.5,
+      "physics": {
+        "enabled": false,
+        "mass": 0,
+        "group": 1,
+        "meshType": "Cube"
+      }
+    },
+    {
+      "id": "qdf_8",
+      "name": "Wallrun Slab Right",
+      "category": "solid",
+      "position": [
+        26,
+        10,
+        4
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        10
+      ],
+      "rotationRad": [
+        0,
+        0,
+        0.174533
+      ],
+      "scale": [
+        1.2,
+        5.5,
+        16
+      ],
+      "halfExtents": [
+        1.2,
+        5.5,
+        16
+      ],
+      "localMin": [
+        -1,
+        -1,
+        -1
+      ],
+      "localMax": [
+        1,
+        1,
+        1
+      ],
+      "ambientColor": {
+        "r": 0.5,
+        "g": 0.5,
+        "b": 0.5
+      },
+      "isBlend": false,
+      "blendAlpha": 0.5,
+      "physics": {
+        "enabled": false,
+        "mass": 0,
+        "group": 1,
+        "meshType": "Cube"
+      }
+    },
+    {
+      "id": "qdf_9",
+      "name": "Center Balance Bridge",
+      "category": "solid",
+      "position": [
+        0,
+        8.5,
+        2
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        0
+      ],
+      "rotationRad": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        2.2,
+        0.5,
+        18
+      ],
+      "halfExtents": [
+        2.2,
+        0.5,
+        18
+      ],
+      "localMin": [
+        -1,
+        -1,
+        -1
+      ],
+      "localMax": [
+        1,
+        1,
+        1
+      ],
+      "ambientColor": {
+        "r": 0.5,
+        "g": 0.5,
+        "b": 0.5
+      },
+      "isBlend": false,
+      "blendAlpha": 0.5,
+      "physics": {
+        "enabled": false,
+        "mass": 0,
+        "group": 1,
+        "meshType": "Cube"
+      }
+    },
+    {
+      "id": "qdf_10",
+      "name": "Mid Sanctuary Deck",
+      "category": "solid",
+      "position": [
+        0,
+        8.5,
+        -20
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        0
+      ],
+      "rotationRad": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        14,
+        0.5,
+        8
+      ],
+      "halfExtents": [
+        14,
+        0.5,
+        8
+      ],
+      "localMin": [
+        -1,
+        -1,
+        -1
+      ],
+      "localMax": [
+        1,
+        1,
+        1
+      ],
+      "ambientColor": {
+        "r": 0.5,
+        "g": 0.5,
+        "b": 0.5
+      },
+      "isBlend": false,
+      "blendAlpha": 0.5,
+      "physics": {
+        "enabled": false,
+        "mass": 0,
+        "group": 1,
+        "meshType": "Cube"
+      }
+    },
+    {
+      "id": "qdf_11",
+      "name": "Checkpoint Trigger",
+      "category": "trigger",
+      "position": [
+        0,
+        10.5,
+        -20
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        0
+      ],
+      "rotationRad": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        5,
+        1.5,
+        4
+      ],
+      "halfExtents": [
+        5,
+        1.5,
+        4
+      ],
+      "localMin": [
+        -1,
+        -1,
+        -1
+      ],
+      "localMax": [
+        1,
+        1,
+        1
+      ],
+      "ambientColor": {
+        "r": 0.5,
+        "g": 0.5,
+        "b": 0.5
+      },
+      "isBlend": false,
+      "blendAlpha": 0.5,
+      "physics": {
+        "enabled": false,
+        "mass": 0,
+        "group": 1,
+        "meshType": "Cube"
+      }
+    },
+    {
+      "id": "qdf_12",
+      "name": "Twin Bridge Left",
+      "category": "solid",
+      "position": [
+        -12,
+        12,
+        -40
+      ],
+      "rotationDeg": [
+        14,
+        0,
+        0
+      ],
+      "rotationRad": [
+        0.244346,
+        0,
+        0
+      ],
+      "scale": [
+        3,
+        0.5,
+        16
+      ],
+      "halfExtents": [
+        3,
+        0.5,
+        16
+      ],
+      "localMin": [
+        -1,
+        -1,
+        -1
+      ],
+      "localMax": [
+        1,
+        1,
+        1
+      ],
+      "ambientColor": {
+        "r": 0.5,
+        "g": 0.5,
+        "b": 0.5
+      },
+      "isBlend": false,
+      "blendAlpha": 0.5,
+      "physics": {
+        "enabled": false,
+        "mass": 0,
+        "group": 1,
+        "meshType": "Cube"
+      }
+    },
+    {
+      "id": "qdf_13",
+      "name": "Twin Bridge Right",
+      "category": "solid",
+      "position": [
+        12,
+        12,
+        -40
+      ],
+      "rotationDeg": [
+        14,
+        0,
+        0
+      ],
+      "rotationRad": [
+        0.244346,
+        0,
+        0
+      ],
+      "scale": [
+        3,
+        0.5,
+        16
+      ],
+      "halfExtents": [
+        3,
+        0.5,
+        16
+      ],
+      "localMin": [
+        -1,
+        -1,
+        -1
+      ],
+      "localMax": [
+        1,
+        1,
+        1
+      ],
+      "ambientColor": {
+        "r": 0.5,
+        "g": 0.5,
+        "b": 0.5
+      },
+      "isBlend": false,
+      "blendAlpha": 0.5,
+      "physics": {
+        "enabled": false,
+        "mass": 0,
+        "group": 1,
+        "meshType": "Cube"
+      }
+    },
+    {
+      "id": "qdf_14",
+      "name": "Summit Temple Deck",
+      "category": "solid",
+      "position": [
+        0,
+        15.5,
+        -64
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        0
+      ],
+      "rotationRad": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        18,
+        0.5,
+        12
+      ],
+      "halfExtents": [
+        18,
+        0.5,
+        12
+      ],
+      "localMin": [
+        -1,
+        -1,
+        -1
+      ],
+      "localMax": [
+        1,
+        1,
+        1
+      ],
+      "ambientColor": {
+        "r": 0.5,
+        "g": 0.5,
+        "b": 0.5
+      },
+      "isBlend": false,
+      "blendAlpha": 0.5,
+      "physics": {
+        "enabled": false,
+        "mass": 0,
+        "group": 1,
+        "meshType": "Cube"
+      }
+    },
+    {
+      "id": "qdf_15",
+      "name": "Summit Pillar L",
+      "category": "solid",
+      "position": [
+        -12,
+        22,
+        -68
+      ],
+      "rotationDeg": [
+        0,
+        45,
+        0
+      ],
+      "rotationRad": [
+        0,
+        0.785398,
+        0
+      ],
+      "scale": [
+        2.4,
+        6,
+        2.4
+      ],
+      "halfExtents": [
+        2.4,
+        6,
+        2.4
+      ],
+      "localMin": [
+        -1,
+        -1,
+        -1
+      ],
+      "localMax": [
+        1,
+        1,
+        1
+      ],
+      "ambientColor": {
+        "r": 0.5,
+        "g": 0.5,
+        "b": 0.5
+      },
+      "isBlend": false,
+      "blendAlpha": 0.5,
+      "physics": {
+        "enabled": false,
+        "mass": 0,
+        "group": 1,
+        "meshType": "Cube"
+      }
+    },
+    {
+      "id": "qdf_16",
+      "name": "Summit Pillar R",
+      "category": "solid",
+      "position": [
+        12,
+        22,
+        -68
+      ],
+      "rotationDeg": [
+        0,
+        45,
+        0
+      ],
+      "rotationRad": [
+        0,
+        0.785398,
+        0
+      ],
+      "scale": [
+        2.4,
+        6,
+        2.4
+      ],
+      "halfExtents": [
+        2.4,
+        6,
+        2.4
+      ],
+      "localMin": [
+        -1,
+        -1,
+        -1
+      ],
+      "localMax": [
+        1,
+        1,
+        1
+      ],
+      "ambientColor": {
+        "r": 0.5,
+        "g": 0.5,
+        "b": 0.5
+      },
+      "isBlend": false,
+      "blendAlpha": 0.5,
+      "physics": {
+        "enabled": false,
+        "mass": 0,
+        "group": 1,
+        "meshType": "Cube"
+      }
+    },
+    {
+      "id": "qdf_17",
+      "name": "Finish Goal Trigger",
+      "category": "trigger",
+      "position": [
+        0,
+        17.8,
+        -66
+      ],
+      "rotationDeg": [
+        0,
+        0,
+        0
+      ],
+      "rotationRad": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        6,
+        1.8,
+        4
+      ],
+      "halfExtents": [
+        6,
+        1.8,
+        4
+      ],
+      "localMin": [
+        -1,
+        -1,
+        -1
+      ],
+      "localMax": [
+        1,
+        1,
+        1
+      ],
+      "ambientColor": {
+        "r": 0.5,
+        "g": 0.5,
+        "b": 0.5
+      },
+      "isBlend": false,
+      "blendAlpha": 0.5,
+      "physics": {
+        "enabled": false,
+        "mass": 0,
+        "group": 1,
+        "meshType": "Cube"
+      }
+    }
+  ]
+}

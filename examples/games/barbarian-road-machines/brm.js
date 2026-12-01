@@ -32,7 +32,7 @@ export var racegame = function() {
 
     async function onMeshesLoaded(meshes) {
 
-      loadMapTrace(raceGame);
+      loadMapTrace(raceGame, meshes);
 
       const chassis = raceGame.addMeshObj({
         position: {x: 0, y: 4.2, z: -10},
