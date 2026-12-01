@@ -1,20 +1,27 @@
 import React, { useMemo, useState } from 'react';
 import { X, Copy, Check, Download, Upload, AlertCircle } from 'lucide-react';
-import { BlockingVolume } from '../types/volume';
-import { buildEngineExportPayload, parseImportedVolumes } from '../utils/snap';
+import { BlockingVolume, TerrainMesh } from '../types/volume';
+import { buildEngineExportPayload, parseImportedScene } from '../utils/snap';
 
 interface JsonModalProps {
   open: boolean;
   volumes: BlockingVolume[];
+  terrains: TerrainMesh[];
   onClose: () => void;
-  onImportVolumes: (volumes: BlockingVolume[]) => void;
+  onImportScene: (imported: {
+    volumes: BlockingVolume[];
+    terrains: TerrainMesh[];
+    hasVolumes: boolean;
+    hasTerrains: boolean;
+  }) => void;
 }
 
 export const JsonModal: React.FC<JsonModalProps> = ({
   open,
   volumes,
+  terrains,
   onClose,
-  onImportVolumes,
+  onImportScene,
 }) => {
   const [tab, setTab] = useState<'export' | 'import'>('export');
   const [copied, setCopied] = useState(false);
@@ -22,9 +29,9 @@ export const JsonModal: React.FC<JsonModalProps> = ({
   const [importError, setImportError] = useState<string | null>(null);
 
   const exportJson = useMemo(() => {
-    const payload = buildEngineExportPayload(volumes);
+    const payload = buildEngineExportPayload(volumes, terrains);
     return JSON.stringify(payload, null, 2);
-  }, [volumes]);
+  }, [volumes, terrains]);
 
   if (!open) return null;
 
@@ -43,16 +50,16 @@ export const JsonModal: React.FC<JsonModalProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `blocking-volumes-${volumes.length}.json`;
+    a.download = `the-beast-block-${volumes.length}v-${terrains.length}t.json`;
     a.click();
     URL.revokeObjectURL(url);
   };
 
   const handleImportSubmit = () => {
     try {
-      const parsed = parseImportedVolumes(importText);
+      const parsed = parseImportedScene(importText);
       setImportError(null);
-      onImportVolumes(parsed);
+      onImportScene(parsed);
       onClose();
     } catch (err) {
       setImportError(err instanceof Error ? err.message : 'Invalid JSON payload');
@@ -93,7 +100,7 @@ export const JsonModal: React.FC<JsonModalProps> = ({
                     : 'text-[#00ff00]/70 hover:text-[#00ff00]'
                 }`}
               >
-                Export ({volumes.length})
+                Export ({volumes.length}v · {terrains.length}t)
               </button>
               <button
                 type="button"
@@ -123,11 +130,10 @@ export const JsonModal: React.FC<JsonModalProps> = ({
         {tab === 'export' ? (
           <>
             <div className="border-b border-[#00ff00]/20 bg-[#11141c] px-3 py-1.5 text-[11px] text-[#00ff00]/80">
-              Cube space <span className="font-mono-tabular text-[#00ff00]">[-1, 1]</span> ·
-              Includes <span className="font-mono-tabular text-[#00ff00]">ambientColor</span>,{' '}
-              <span className="font-mono-tabular text-[#00ff00]">isBlend / blendAlpha</span>,{' '}
-              <span className="font-mono-tabular text-[#00ff00]">physics</span>, and{' '}
-              <span className="font-mono-tabular text-[#00ff00]">filePath / texPath</span>
+              Volumes (<span className="font-mono-tabular text-[#00ff00]">[-1, 1]</span>) + Heightfields (
+              <span className="font-mono-tabular text-[#00ff00]">terrains[].heights</span>,{' '}
+              <span className="font-mono-tabular text-[#00ff00]">rows × cols</span>,{' '}
+              <span className="font-mono-tabular text-[#00ff00]">physics</span>)
             </div>
             <div className="flex-1 overflow-auto p-2 sm:p-3">
               <pre className="rounded border border-[#00ff00]/20 bg-[#0c0e13] p-2.5 text-[11px] font-mono-tabular text-[#00ff00] leading-snug overflow-x-auto">
@@ -158,7 +164,7 @@ export const JsonModal: React.FC<JsonModalProps> = ({
             <div className="flex-1 space-y-2 overflow-auto p-2.5 sm:p-3">
               <div className="flex flex-wrap items-center justify-between gap-1.5">
                 <p className="text-[11px] text-[#00ff00]">
-                  Paste exported blocking-volumes JSON or upload a `.json` file.
+                  Paste exported JSON containing volumes and/or heightfield terrains, or upload a `.json` file.
                 </p>
                 <label className="inline-flex min-h-[28px] items-center gap-1 rounded border border-[#00ff00]/25 bg-[#0e1015] px-2.5 py-1 text-[11px] font-medium text-[#00ff00] hover:bg-[#00ff00]/15 cursor-pointer">
                   <Upload className="h-3 w-3" />
@@ -177,7 +183,7 @@ export const JsonModal: React.FC<JsonModalProps> = ({
                   setImportText(e.target.value);
                   setImportError(null);
                 }}
-                placeholder='{"format": "blocking-volumes-v1", "volumes": [...]}'
+                placeholder='{"format": "blocking-volumes-v1", "volumes": [...], "terrains": [...]}'
                 rows={10}
                 className="w-full rounded border border-[#00ff00]/20 bg-[#0c0e13] p-2.5 text-[11px] font-mono-tabular text-[#00ff00] outline-none focus:border-[#00ff00]"
               />
@@ -202,7 +208,7 @@ export const JsonModal: React.FC<JsonModalProps> = ({
                 disabled={!importText.trim()}
                 className="min-h-[30px] rounded bg-[#00ff00] px-3 py-1 text-[11px] font-bold text-black hover:bg-[#00ff00]/85 disabled:opacity-40 cursor-pointer"
               >
-                Import Map
+                Import Scene
               </button>
             </div>
           </>
