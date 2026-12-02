@@ -178,68 +178,6 @@ export var racegame = function() {
       // ─── PATH DEFINITIONS ───────────────────────────────────────────────────
       // Each path is a function(t) -> {x, z} in local space, then shifted by CENTER
 
-      const PATHS = {
-        snake: (t) => ({
-          x: CENTER.x + Math.sin(t) * 20,      // was 12
-          z: CENTER.z + Math.sin(t * 2) * 12,  // was 7
-        }),
-        circle: (t) => ({
-          x: CENTER.x + Math.cos(t) * 18,      // was 10
-          z: CENTER.z + Math.sin(t) * 18,      // was 10
-        }),
-        star: (t) => {
-          const r = 14 + 7 * Math.cos(t * 5);  // was 8 + 4
-          return {
-            x: CENTER.x + r * Math.cos(t),
-            z: CENTER.z + r * Math.sin(t),
-          };
-        },
-        infinity: (t) => ({
-          x: CENTER.x + 18 * Math.cos(t),      // was 11
-          z: CENTER.z + 10 * Math.sin(t * 2),  // was 6
-        }),
-        heart: (t) => ({
-          x: CENTER.x + 13 * Math.pow(Math.sin(t), 3),         // was 8
-          z: CENTER.z - 10 * (Math.cos(t) - 0.5 * Math.cos(2 * t) - 0.25 * Math.cos(3 * t) - 0.1 * Math.cos(4 * t)), // was 6
-        }),
-        rose: (t) => {
-          const r = 16 * Math.cos(t * 3);      // was 10
-          return {
-            x: CENTER.x + r * Math.cos(t),
-            z: CENTER.z + r * Math.sin(t),
-          };
-        },
-        spiral: (t) => {
-          const r = 3 + (t % (Math.PI * 2)) * 1.2;
-          return {
-            x: CENTER.x + r * Math.cos(t * 3),
-            z: CENTER.z + r * Math.sin(t * 3),
-          };
-        },
-        letterS: (t) => {
-          // S shape via two arcs joined
-          const phase = ((t % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-          if(phase < Math.PI) {
-            return {
-              x: CENTER.x + 4 * Math.cos(phase + Math.PI) + 2,
-              z: CENTER.z + 4 * Math.sin(phase) - 3,
-            };
-          } else {
-            return {
-              x: CENTER.x + 4 * Math.cos(phase) - 2,
-              z: CENTER.z + 4 * Math.sin(phase) + 3,
-            };
-          }
-        },
-        letterO: (t) => ({
-          x: CENTER.x + 8 * Math.cos(t),
-          z: CENTER.z + 11 * Math.sin(t),
-        }),
-        wave: (t) => ({
-          x: CENTER.x + t * 3,
-          z: CENTER.z + 7 * Math.sin(t * 2.5),
-        }),
-      };
       // ─── PATH SWITCHER ───────────────────────────────────────────────────────
 
       const pathNames = Object.keys(PATHS);
@@ -277,17 +215,17 @@ export var racegame = function() {
         light.outerCutoff = 0.92 - (i / NUM_LIGHTS) * 0.05; // 0.92 → 0.87
         light.setIntensity(168 * fade);
         light._phase = phaseOffset;
-        const initialPos = PATHS[currentPathKey](0);
+        const initialPos = PATHS[currentPathKey](0, CENTER);
         light.setPosition(initialPos.x, LIGHT_HEIGHT, initialPos.z);
         light.setTarget(initialPos.x, 0, initialPos.z);
 
         light.updater.push((light) => {
           const t = app.now * SNAKE_SPEED - light._phase;
-          const cur = PATHS[currentPathKey](t);
+          const cur = PATHS[currentPathKey](t, CENTER);
 
           let x, z;
           if(nextPathKey && morphT < 1.0) {
-            const nxt = PATHS[nextPathKey](t);
+            const nxt = PATHS[nextPathKey](t, CENTER);
             // Smooth ease in-out
             const ease = morphT * morphT * (3 - 2 * morphT);
             x = cur.x + (nxt.x - cur.x) * ease;
