@@ -183,13 +183,13 @@ export async function loadMapTraceORI(raceGame) {
   });
 
   await sleep(300);
-  const checker2 = ground1.createCheckerboardTexture(256, 128, [0, 50, 50, 255], [20, 200, 200, 255]);
-  let samplerTest = raceGame.device.createSampler({
-    magFilter: 'nearest',
-    minFilter: 'nearest',
-    addressModeU: 'repeat',
-    addressModeV: 'repeat',
-  });
-  ground1.changeTexture(checker2, samplerTest);
-  ground1.setUVScale(12, 12);
+  // const checker2 = ground1.createCheckerboardTexture(256, 128, [0, 50, 50, 255], [20, 200, 200, 255]);
+  // let samplerTest = raceGame.device.createSampler({
+  //   magFilter: 'nearest',
+  //   minFilter: 'nearest',
+  //   addressModeU: 'repeat',
+  //   addressModeV: 'repeat',
+  // });
+  // ground1.changeTexture(checker2, samplerTest);
+  // ground1.setUVScale(12, 12);
 }

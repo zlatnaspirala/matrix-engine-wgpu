@@ -206,6 +206,92 @@ export type HistoryAction =
       afterTerrains: TerrainMesh[];
     };
 
+export interface TerrainHeightStop {
+  t: number;
+  elevationY: number;
+  colorHex: string;
+  colorSrgb: Vec3;
+  colorLinear: Vec3;
+}
+
+export interface TerrainMaterialExport {
+  version: 'terrain-material-v1';
+  colorMode: 'height-gradient-vertex-colors';
+  colorSpace: 'linear-srgb';
+  lightingModel: 'pbr-standard';
+  vertexColors: {
+    format: 'rgba-normalized';
+    colorSpace: 'linear-srgb';
+    order: 'row-major-z-by-x';
+    alphaChannelSource: 'constant-1.0 (use blendSettings.opacity for transparency)';
+    count: number;
+    data: number[];
+  };
+  colorMap: null;
+  splatMap: null;
+  heightGradient: {
+    formula: 't = clamp((localY + offsetY) / rangeY, 0, 1)';
+    interpolationSpace: 'linear-srgb';
+    offsetY: number;
+    rangeY: number;
+    stops: TerrainHeightStop[];
+  };
+  heightThresholds: Array<{
+    name: string;
+    minElevationY: number;
+    maxElevationY: number;
+    normalizedStart: number;
+    normalizedEnd: number;
+    colorHex: string;
+  }>;
+  slopeThresholds: null;
+  layers: Array<{
+    name: string;
+    elevationRangeY: [number, number];
+    normalizedRange: [number, number];
+    colorHex: string;
+    textureRef: string | null;
+    weightMode: 'height-lerp';
+  }>;
+  textures: Array<{
+    role: 'albedo-metadata';
+    path: string;
+    usedInEditorPreview: boolean;
+    uvScale: [number, number];
+    uvOffset: [number, number];
+    uvFormula: string;
+    wrapS: 'repeat';
+    wrapT: 'repeat';
+    dimensions: null;
+    format: string;
+  }>;
+  blendSettings: {
+    isBlend: boolean;
+    blendAlpha: number;
+    opacity: number;
+    transparent: boolean;
+    depthWrite: boolean;
+    blendMode: 'normal';
+  };
+  materialParameters: {
+    roughness: number;
+    metalness: number;
+    side: 'double';
+    vertexColorsEnabled: boolean;
+    ambientColor: { r: number; g: number; b: number };
+    ambientMultiplier: { r: number; g: number; b: number };
+    wireframe: boolean;
+    wireframeOverlayColor: string;
+    environmentLighting: {
+      toneMapping: 'ACESFilmic';
+      toneMappingExposure: number;
+      hemisphereLight: { skyColor: string; groundColor: string; intensity: number };
+      keyLight: { color: string; intensity: number; position: Vec3 };
+      rimLight: { color: string; intensity: number; position: Vec3 };
+    };
+  };
+}
+
 export interface ExportedTerrainPayload {
   id: string;
   name: string;
@@ -230,6 +316,7 @@ export interface ExportedTerrainPayload {
   texPath: string;
   wireframe: boolean;
   physics: VolumePhysics;
+  material: TerrainMaterialExport;
 }
 
 export interface EngineExportPayload {

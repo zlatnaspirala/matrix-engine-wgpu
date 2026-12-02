@@ -55,6 +55,18 @@ export const JsonModal: React.FC<JsonModalProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  const handleDownloadTerrainOnly = () => {
+    if (terrains.length === 0) return;
+    const payload = buildEngineExportPayload([], terrains);
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'terrain.json';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const handleImportSubmit = () => {
     try {
       const parsed = parseImportedScene(importText);
@@ -132,7 +144,10 @@ export const JsonModal: React.FC<JsonModalProps> = ({
             <div className="border-b border-[#00ff00]/20 bg-[#11141c] px-3 py-1.5 text-[11px] text-[#00ff00]/80">
               Volumes (<span className="font-mono-tabular text-[#00ff00]">[-1, 1]</span>) + Heightfields (
               <span className="font-mono-tabular text-[#00ff00]">terrains[].heights</span>,{' '}
-              <span className="font-mono-tabular text-[#00ff00]">rows × cols</span>,{' '}
+              <span className="font-mono-tabular text-[#00ff00]">terrains[].material</span>{' '}
+              with <span className="font-mono-tabular text-[#00ff00]">vertexColors</span>,{' '}
+              <span className="font-mono-tabular text-[#00ff00]">heightGradient</span>,{' '}
+              <span className="font-mono-tabular text-[#00ff00]">blendSettings</span> &amp;{' '}
               <span className="font-mono-tabular text-[#00ff00]">physics</span>)
             </div>
             <div className="flex-1 overflow-auto p-2 sm:p-3">
@@ -140,7 +155,7 @@ export const JsonModal: React.FC<JsonModalProps> = ({
                 {exportJson}
               </pre>
             </div>
-            <div className="flex items-center justify-end gap-1.5 border-t border-[#00ff00]/20 px-3 py-2">
+            <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-[#00ff00]/20 px-3 py-2">
               <button
                 type="button"
                 onClick={handleCopy}
@@ -149,6 +164,16 @@ export const JsonModal: React.FC<JsonModalProps> = ({
                 {copied ? <Check className="h-3.5 w-3.5 text-[#00ff00]" /> : <Copy className="h-3.5 w-3.5" />}
                 <span>{copied ? 'Copied' : 'Copy JSON'}</span>
               </button>
+              {terrains.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleDownloadTerrainOnly}
+                  className="inline-flex min-h-[30px] items-center gap-1 rounded border border-[#00ff00]/45 bg-[#0e1015] px-2.5 py-1 text-[11px] font-medium text-[#00ff00] hover:bg-[#00ff00]/15 cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Download terrain.json</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={handleDownload}

@@ -11,6 +11,7 @@ import {
   VolumeCategory,
   VolumePhysics,
 } from '../types/volume';
+import { buildTerrainMaterialExport } from './terrainColor';
 
 export const DEFAULT_AMBIENT_COLOR: Vec3 = [0.5, 0.5, 0.5];
 export const DEFAULT_IS_BLEND = false;
@@ -292,6 +293,54 @@ export function normalizeTerrain(raw: Partial<TerrainMesh> & Record<string, unkn
     );
   }
 
+  const rawMat =
+    raw.material && typeof raw.material === 'object'
+      ? (raw.material as Record<string, unknown>)
+      : undefined;
+  const rawMatParams =
+    rawMat?.materialParameters && typeof rawMat.materialParameters === 'object'
+      ? (rawMat.materialParameters as Record<string, unknown>)
+      : undefined;
+  const rawBlendSettings =
+    rawMat?.blendSettings && typeof rawMat.blendSettings === 'object'
+      ? (rawMat.blendSettings as Record<string, unknown>)
+      : undefined;
+  const rawTexArr = Array.isArray(rawMat?.textures)
+    ? (rawMat.textures as Array<Record<string, unknown>>)
+    : undefined;
+  const firstTexPath =
+    rawTexArr && typeof rawTexArr[0]?.path === 'string' ? rawTexArr[0].path : '';
+
+  const resolvedAmbient =
+    raw.ambientColor !== undefined
+      ? normalizeAmbientColor(raw.ambientColor)
+      : normalizeAmbientColor(rawMatParams?.ambientColor);
+
+  const resolvedIsBlend =
+    raw.isBlend !== undefined
+      ? Boolean(raw.isBlend)
+      : Boolean(rawBlendSettings?.isBlend);
+
+  const rawAlpha =
+    typeof raw.blendAlpha === 'number' && Number.isFinite(raw.blendAlpha)
+      ? raw.blendAlpha
+      : typeof rawBlendSettings?.blendAlpha === 'number' &&
+          Number.isFinite(rawBlendSettings.blendAlpha)
+        ? rawBlendSettings.blendAlpha
+        : DEFAULT_BLEND_ALPHA;
+
+  const resolvedTexPath =
+    typeof raw.texPath === 'string' && raw.texPath.trim()
+      ? raw.texPath
+      : firstTexPath.trim()
+        ? firstTexPath
+        : DEFAULT_TEX_PATH;
+
+  const resolvedWireframe =
+    raw.wireframe !== undefined
+      ? Boolean(raw.wireframe)
+      : Boolean(rawMatParams?.wireframe);
+
   return {
     id: typeof raw.id === 'string' && raw.id.trim() ? raw.id : `terrain_${Date.now()}_${idx}`,
     name:
@@ -309,17 +358,11 @@ export function normalizeTerrain(raw: Partial<TerrainMesh> & Record<string, unkn
     segmentsZ,
     heightScale,
     heights,
-    ambientColor: normalizeAmbientColor(raw.ambientColor),
-    isBlend: Boolean(raw.isBlend),
-    blendAlpha:
-      typeof raw.blendAlpha === 'number' && Number.isFinite(raw.blendAlpha)
-        ? roundNum(clamp01(raw.blendAlpha), 3)
-        : DEFAULT_BLEND_ALPHA,
-    texPath:
-      typeof raw.texPath === 'string' && raw.texPath.trim()
-        ? raw.texPath
-        : DEFAULT_TEX_PATH,
-    wireframe: Boolean(raw.wireframe),
+    ambientColor: resolvedAmbient,
+    isBlend: resolvedIsBlend,
+    blendAlpha: roundNum(clamp01(rawAlpha), 3),
+    texPath: resolvedTexPath,
+    wireframe: resolvedWireframe,
     physics: normalizePhysics(raw.physics, DEFAULT_TERRAIN_PHYSICS),
   };
 }
@@ -426,15 +469,18 @@ export function getPlacementCellKey(pos: Vec3, scale: Vec3, rotation: Vec3): str
 export function serializeTerrainPayload(t: TerrainMesh): ExportedTerrainPayload {
   const rows = t.segmentsZ + 1;
   const cols = t.segmentsX + 1;
+  const count = rows * cols;
   const scale = t.heightScale || 1;
   let minH = Infinity;
   let maxH = -Infinity;
-  const roundedHeights = t.heights.map((h) => {
+  const roundedHeights = new Array<number>(count);
+  for (let i = 0; i < count; i++) {
+    const h = Number.isFinite(t.heights[i]) ? t.heights[i] : 0;
     const scaled = h * scale;
     if (scaled < minH) minH = scaled;
     if (scaled > maxH) maxH = scaled;
-    return roundNum(h, 4);
-  });
+    roundedHeights[i] = roundNum(h, 4);
+  }
   if (!Number.isFinite(minH)) minH = 0;
   if (!Number.isFinite(maxH)) maxH = 0;
 
@@ -471,6 +517,7 @@ export function serializeTerrainPayload(t: TerrainMesh): ExportedTerrainPayload 
     texPath: t.texPath || DEFAULT_TEX_PATH,
     wireframe: Boolean(t.wireframe),
     physics: normalizePhysics(t.physics, DEFAULT_TERRAIN_PHYSICS),
+    material: buildTerrainMaterialExport(t),
   };
 }
 

@@ -28,6 +28,11 @@ import {
   roundVec3,
 } from '../utils/snap';
 import { applyTerrainBrushStroke } from '../utils/terrainGenerators';
+import {
+  evaluateTerrainVertexColorLinear,
+  getTerrainAmbientMultiplier,
+  TERRAIN_MATERIAL_SPEC,
+} from '../utils/terrainColor';
 
 interface Viewport3DProps {
   volumes: BlockingVolume[];
@@ -70,9 +75,6 @@ const _normalMat = new THREE.Matrix3();
 const _targetCamPos = new THREE.Vector3();
 const _targetCtrlPos = new THREE.Vector3();
 const _baseColor = new THREE.Color();
-const _cLow = new THREE.Color('#233240');
-const _cMid = new THREE.Color('#35664e');
-const _cHigh = new THREE.Color('#57b864');
 const _cVert = new THREE.Color();
 
 function applyVolumeMaterialColor(
@@ -162,28 +164,15 @@ function updateTerrainGeometryVertices(
   const colAttr = geo.attributes.color as THREE.BufferAttribute;
   const heights = heightsOverride ?? terrain.heights;
   const hScale = terrain.heightScale || 1;
-  const amb = terrain.ambientColor ?? DEFAULT_AMBIENT_COLOR;
-  const mr = THREE.MathUtils.clamp(amb[0] * 2, 0.1, 2);
-  const mg = THREE.MathUtils.clamp(amb[1] * 2, 0.1, 2);
-  const mb = THREE.MathUtils.clamp(amb[2] * 2, 0.1, 2);
+  const [mr, mg, mb] = getTerrainAmbientMultiplier(terrain.ambientColor);
 
   const count = posAttr.count;
   for (let i = 0; i < count; i++) {
     const worldY = (heights[i] ?? 0) * hScale;
     posAttr.setY(i, worldY);
 
-    const t = THREE.MathUtils.clamp((worldY + 4) / 28, 0, 1);
-    if (t < 0.45) {
-      _cVert.lerpColors(_cLow, _cMid, t / 0.45);
-    } else {
-      _cVert.lerpColors(_cMid, _cHigh, (t - 0.45) / 0.55);
-    }
-    colAttr.setXYZ(
-      i,
-      Math.min(1, _cVert.r * mr),
-      Math.min(1, _cVert.g * mg),
-      Math.min(1, _cVert.b * mb)
-    );
+    evaluateTerrainVertexColorLinear(worldY, mr, mg, mb, _cVert);
+    colAttr.setXYZ(i, _cVert.r, _cVert.g, _cVert.b);
   }
 
   posAttr.needsUpdate = true;
@@ -788,8 +777,8 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           const geo = createTerrainBufferGeometry(t);
           const mat = new THREE.MeshStandardMaterial({
             vertexColors: true,
-            roughness: 0.84,
-            metalness: 0.06,
+            roughness: TERRAIN_MATERIAL_SPEC.roughness,
+            metalness: TERRAIN_MATERIAL_SPEC.metalness,
             side: THREE.DoubleSide,
             transparent: isTransparent,
             opacity,
@@ -801,7 +790,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           mesh.userData.terrainId = t.id;
 
           const wireMat = new THREE.MeshBasicMaterial({
-            color: '#00ff00',
+            color: TERRAIN_MATERIAL_SPEC.wireframeOverlayColor,
             wireframe: true,
             transparent: true,
             opacity: 0.25,

@@ -405,6 +405,66 @@ var FullscreenManager = class {
     );
   }
 };
+var PATHS = {
+  snake: (t, CENTER = { x: 0, z: 0 }) => ({
+    x: CENTER.x + Math.sin(t) * 20,
+    z: CENTER.z + Math.sin(t * 2) * 12
+  }),
+  circle: (t, CENTER = { x: 0, z: 0 }) => ({
+    x: CENTER.x + Math.cos(t) * 18,
+    z: CENTER.z + Math.sin(t) * 18
+  }),
+  star: (t, CENTER = { x: 0, z: 0 }) => {
+    const r2 = 14 + 7 * Math.cos(t * 5);
+    return {
+      x: CENTER.x + r2 * Math.cos(t),
+      z: CENTER.z + r2 * Math.sin(t)
+    };
+  },
+  infinity: (t, CENTER = { x: 0, z: 0 }) => ({
+    x: CENTER.x + 18 * Math.cos(t),
+    z: CENTER.z + 10 * Math.sin(t * 2)
+  }),
+  heart: (t, CENTER = { x: 0, z: 0 }) => ({
+    x: CENTER.x + 13 * Math.pow(Math.sin(t), 3),
+    z: CENTER.z - 10 * (Math.cos(t) - 0.5 * Math.cos(2 * t) - 0.25 * Math.cos(3 * t) - 0.1 * Math.cos(4 * t))
+  }),
+  rose: (t, CENTER = { x: 0, z: 0 }) => {
+    const r2 = 16 * Math.cos(t * 3);
+    return {
+      x: CENTER.x + r2 * Math.cos(t),
+      z: CENTER.z + r2 * Math.sin(t)
+    };
+  },
+  spiral: (t, CENTER = { x: 0, z: 0 }) => {
+    const r2 = 3 + t % (Math.PI * 2) * 1.2;
+    return {
+      x: CENTER.x + r2 * Math.cos(t * 3),
+      z: CENTER.z + r2 * Math.sin(t * 3)
+    };
+  },
+  letterS: (t, CENTER = { x: 0, z: 0 }) => {
+    const phase = (t % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+    if (phase < Math.PI) {
+      return {
+        x: CENTER.x + 4 * Math.cos(phase + Math.PI) + 2,
+        z: CENTER.z + 4 * Math.sin(phase) - 3
+      };
+    }
+    return {
+      x: CENTER.x + 4 * Math.cos(phase) - 2,
+      z: CENTER.z + 4 * Math.sin(phase) + 3
+    };
+  },
+  letterO: (t, CENTER = { x: 0, z: 0 }) => ({
+    x: CENTER.x + 8 * Math.cos(t),
+    z: CENTER.z + 11 * Math.sin(t)
+  }),
+  wave: (t, CENTER = { x: 0, z: 0 }) => ({
+    x: CENTER.x + t * 3,
+    z: CENTER.z + 7 * Math.sin(t * 2.5)
+  })
+};
 
 // src/me-config.js
 window.urlQ = urlQuery;
@@ -8649,6 +8709,7 @@ var Materials = class {
       { bytesPerRow: 4 },
       [1, 1, 1]
     );
+    this.defaultBaseTexture = mrDummyTex;
     this.metallicRoughnessTextureView = mrDummyTex.createView();
     this.metallicRoughnessSampler = this.device.createSampler({
       magFilter: "linear",
@@ -9270,7 +9331,8 @@ var Materials = class {
     return this.glb.glbTextures[texIndex].createView();
   }
   createBindGroupForRender(key, forceNew = false) {
-    let textureResource = this.texture0.createView();
+    const baseTexture = this.texture0 || this.defaultBaseTexture;
+    let textureResource = baseTexture.createView();
     if (this.material.useTextureFromGlb === true) {
       const material = this.skinnedNode.mesh.primitives[0].material;
       textureResource = material.baseColorTexture.imageView;
@@ -39620,14 +39682,13 @@ var PhysicsBridge = class {
     }
     this._queue = [];
     setTimeout(() => {
+      console.log("DISPATC");
       dispatchEvent(new CustomEvent("PhysicsReady", {}));
       setTimeout(() => {
         if (app.mainRenderBundle.length == 0) {
-          setTimeout(() => {
-            dispatchEvent(new CustomEvent("PhysicsReady", {}));
-          }, 750);
+          dispatchEvent(new CustomEvent("PhysicsReady", {}));
         }
-      }, 200);
+      }, 600);
     }, 450);
   }
   addPhysics(MEObject, pOptions) {
@@ -45919,10 +45980,6 @@ var MatrixEngineWGPU = class {
         ]
       });
       this._activeBindGroup = this.bloomPass.enabled ? this.bloomBindGroup : this.noBloomBindGroup;
-      PipelineManager.invalidateAll();
-      for (const mesh of this.mainRenderBundle) {
-        mesh.setupPipeline();
-      }
     }
   };
   activateVolumetricEffect = (arg) => {
@@ -46155,11 +46212,12 @@ async function loadMapTrace(raceGame, meshes) {
 
 // examples/games/barbarian-road-machines/brm.js
 var racegame = function() {
+  console.log("RACE ");
   const raceGame = new MatrixEngineWGPU({
     canvasSize: "fullscreen",
     useCannon: true,
     fastRender: 0.9,
-    MAX_SPOTLIGHTS: 7,
+    MAX_SPOTLIGHTS: 12,
     MAX_BONES: 0,
     mainCameraParams: { type: "WASD", responseCoef: 1e3 },
     clearColor: { r: 0, g: 0, b: 0, a: 1 }
@@ -46211,8 +46269,8 @@ var racegame = function() {
         }
       });
       const camera = raceGame.cameras.WASD;
-      const CAMERA_DISTANCE = 18;
-      const CAMERA_HEIGHT = 7;
+      const CAMERA_DISTANCE = 7;
+      const CAMERA_HEIGHT = 3.5;
       const CAMERA_LOOK_HEIGHT = 2.5;
       const CAMERA_SMOOTH = 0.14;
       camera.setPitch(-0.22);
@@ -46256,7 +46314,7 @@ var racegame = function() {
         }
       });
       const carFollowLight = raceGame.lightContainer[0];
-      carFollowLight.setIntensity(40);
+      carFollowLight.setIntensity(10);
       carFollowLight.innerCutoff = 0.88;
       carFollowLight.outerCutoff = 0.72;
       carFollowLight.updater.push(() => {
@@ -46275,7 +46333,6 @@ var racegame = function() {
       });
       raceGame.activateBloomEffect();
       raceGame.bloomPass.setBlurRadius(1.2);
-      app.activateHZB();
       const NUM_LIGHTS = 6;
       const SNAKE_SPEED = 0.8;
       const SNAKE_SPACING = 0.35;
@@ -46303,75 +46360,6 @@ var racegame = function() {
         [0.7, 0.1, 0.1],
         [0.5, 0.05, 0.05]
       ];
-      const PATHS = {
-        snake: (t) => ({
-          x: CENTER.x + Math.sin(t) * 20,
-          // was 12
-          z: CENTER.z + Math.sin(t * 2) * 12
-          // was 7
-        }),
-        circle: (t) => ({
-          x: CENTER.x + Math.cos(t) * 18,
-          // was 10
-          z: CENTER.z + Math.sin(t) * 18
-          // was 10
-        }),
-        star: (t) => {
-          const r2 = 14 + 7 * Math.cos(t * 5);
-          return {
-            x: CENTER.x + r2 * Math.cos(t),
-            z: CENTER.z + r2 * Math.sin(t)
-          };
-        },
-        infinity: (t) => ({
-          x: CENTER.x + 18 * Math.cos(t),
-          // was 11
-          z: CENTER.z + 10 * Math.sin(t * 2)
-          // was 6
-        }),
-        heart: (t) => ({
-          x: CENTER.x + 13 * Math.pow(Math.sin(t), 3),
-          // was 8
-          z: CENTER.z - 10 * (Math.cos(t) - 0.5 * Math.cos(2 * t) - 0.25 * Math.cos(3 * t) - 0.1 * Math.cos(4 * t))
-          // was 6
-        }),
-        rose: (t) => {
-          const r2 = 16 * Math.cos(t * 3);
-          return {
-            x: CENTER.x + r2 * Math.cos(t),
-            z: CENTER.z + r2 * Math.sin(t)
-          };
-        },
-        spiral: (t) => {
-          const r2 = 3 + t % (Math.PI * 2) * 1.2;
-          return {
-            x: CENTER.x + r2 * Math.cos(t * 3),
-            z: CENTER.z + r2 * Math.sin(t * 3)
-          };
-        },
-        letterS: (t) => {
-          const phase = (t % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
-          if (phase < Math.PI) {
-            return {
-              x: CENTER.x + 4 * Math.cos(phase + Math.PI) + 2,
-              z: CENTER.z + 4 * Math.sin(phase) - 3
-            };
-          } else {
-            return {
-              x: CENTER.x + 4 * Math.cos(phase) - 2,
-              z: CENTER.z + 4 * Math.sin(phase) + 3
-            };
-          }
-        },
-        letterO: (t) => ({
-          x: CENTER.x + 8 * Math.cos(t),
-          z: CENTER.z + 11 * Math.sin(t)
-        }),
-        wave: (t) => ({
-          x: CENTER.x + t * 3,
-          z: CENTER.z + 7 * Math.sin(t * 2.5)
-        })
-      };
       const pathNames = Object.keys(PATHS);
       let currentPathKey = "snake";
       let nextPathKey = null;
@@ -46399,17 +46387,17 @@ var racegame = function() {
         light.color = LIGHT_COLORS[i];
         light.innerCutoff = 0.97 - i / NUM_LIGHTS * 0.05;
         light.outerCutoff = 0.92 - i / NUM_LIGHTS * 0.05;
-        light.setIntensity(168 * fade);
+        light.setIntensity(60 * fade);
         light._phase = phaseOffset;
-        const initialPos = PATHS[currentPathKey](0);
+        const initialPos = PATHS[currentPathKey](0, CENTER);
         light.setPosition(initialPos.x, LIGHT_HEIGHT, initialPos.z);
         light.setTarget(initialPos.x, 0, initialPos.z);
         light.updater.push((light2) => {
           const t = app.now * SNAKE_SPEED - light2._phase;
-          const cur = PATHS[currentPathKey](t);
+          const cur = PATHS[currentPathKey](t, CENTER);
           let x2, z;
           if (nextPathKey && morphT < 1) {
-            const nxt = PATHS[nextPathKey](t);
+            const nxt = PATHS[nextPathKey](t, CENTER);
             const ease = morphT * morphT * (3 - 2 * morphT);
             x2 = cur.x + (nxt.x - cur.x) * ease;
             z = cur.z + (nxt.z - cur.z) * ease;

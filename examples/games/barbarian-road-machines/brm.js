@@ -2,17 +2,19 @@ import MatrixEngineWGPU from "../../../src/world.js";
 import {downloadMeshes} from '../../../src/engine/loader-obj.js';
 import {GeometryFactory} from "../../../src/engine/geometry-factory.js";
 import {addRaycastsListener} from "../../../src/engine/raycast.js";
-import {isMobile, sleep} from "../../../src/engine/utils.js";
+import {isMobile, PATHS, sleep} from "../../../src/engine/utils.js";
 import {loadMapTrace} from "./map-trace.js";
 
 let ground1;
 
 export var racegame = function() {
+
+  console.log('RACE ');
   const raceGame = new MatrixEngineWGPU({
     canvasSize: 'fullscreen',
     useCannon: true,
     fastRender: 0.9,
-    MAX_SPOTLIGHTS: 7,
+    MAX_SPOTLIGHTS: 12,
     MAX_BONES: 0,
     mainCameraParams: {type: 'WASD', responseCoef: 1000},
     clearColor: {r: 0, g: 0, b: 0, a: 1}
@@ -131,7 +133,7 @@ export var racegame = function() {
 
       // Spotlight 0 follows the car; keep the six animated road lights separate.
       const carFollowLight = raceGame.lightContainer[0];
-      carFollowLight.setIntensity(40);
+      carFollowLight.setIntensity(10);
       carFollowLight.innerCutoff = 0.88;
       carFollowLight.outerCutoff = 0.72;
       carFollowLight.updater.push(() => {
@@ -158,7 +160,7 @@ export var racegame = function() {
       raceGame.activateBloomEffect();
       raceGame.bloomPass.setBlurRadius(1.2);
 
-      app.activateHZB()
+      // app.activateHZB()
 
 
       const NUM_LIGHTS = 6;
@@ -174,11 +176,6 @@ export var racegame = function() {
         [0.5, 0.05, 1.0], [0.8, 0.05, 1.0], [1.0, 0.05, 0.8], [1.0, 0.05, 0.5],
         [1.0, 0.05, 0.3], [0.9, 0.1, 0.1], [0.7, 0.1, 0.1], [0.5, 0.05, 0.05],
       ];
-
-      // ─── PATH DEFINITIONS ───────────────────────────────────────────────────
-      // Each path is a function(t) -> {x, z} in local space, then shifted by CENTER
-
-      // ─── PATH SWITCHER ───────────────────────────────────────────────────────
 
       const pathNames = Object.keys(PATHS);
       let currentPathKey = 'snake';
@@ -213,7 +210,7 @@ export var racegame = function() {
         light.color = LIGHT_COLORS[i];
         light.innerCutoff = 0.97 - (i / NUM_LIGHTS) * 0.05; // 0.97 → 0.92
         light.outerCutoff = 0.92 - (i / NUM_LIGHTS) * 0.05; // 0.92 → 0.87
-        light.setIntensity(168 * fade);
+        light.setIntensity(60 * fade);
         light._phase = phaseOffset;
         const initialPos = PATHS[currentPathKey](0, CENTER);
         light.setPosition(initialPos.x, LIGHT_HEIGHT, initialPos.z);
