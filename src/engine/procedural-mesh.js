@@ -73,6 +73,9 @@ export default class ProceduralMeshObj extends Materials {
       this.dummyClothBuffer = o.dummyClothBuffer;
     }
     this._o = o;
+    this.vertexColors = Array.isArray(o.vertexColors) || ArrayBuffer.isView(o.vertexColors)
+      ? Float32Array.from(o.vertexColors)
+      : null;
 
     if(o.meshA && o.meshB) {
       // Use your existing mesh objects directly
