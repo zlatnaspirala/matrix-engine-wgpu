@@ -46217,7 +46217,7 @@ var racegame = function() {
     canvasSize: "fullscreen",
     useCannon: true,
     fastRender: 0.9,
-    MAX_SPOTLIGHTS: 12,
+    MAX_SPOTLIGHTS: 14,
     MAX_BONES: 0,
     mainCameraParams: { type: "WASD", responseCoef: 1e3 },
     clearColor: { r: 0, g: 0, b: 0, a: 1 }
@@ -46387,7 +46387,7 @@ var racegame = function() {
         light.color = LIGHT_COLORS[i];
         light.innerCutoff = 0.97 - i / NUM_LIGHTS * 0.05;
         light.outerCutoff = 0.92 - i / NUM_LIGHTS * 0.05;
-        light.setIntensity(60 * fade);
+        light.setIntensity(4 * fade);
         light._phase = phaseOffset;
         const initialPos = PATHS[currentPathKey](0, CENTER);
         light.setPosition(initialPos.x, LIGHT_HEIGHT, initialPos.z);
