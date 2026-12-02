@@ -72,6 +72,7 @@ struct FragmentInput {
   @location(1) fragPos   : vec3f,
   @location(2) fragNorm  : vec3f,
   @location(3) uv        : vec2f,
+  @location(4) vertexColor: vec4f,
 };
 
 fn getPBRMaterial(uv: vec2f) -> PBRMaterialData {
@@ -230,8 +231,9 @@ fn main(input: FragmentInput) -> FragOut {
   // like fog interest
   // var ambientTerm = material.ambientColor + scene.globalAmbient;
   // var finalColor = ambientTerm + texColor.rgb * lightContribution;
-  var finalColor = texColor.rgb * ( material.ambientColor + scene.globalAmbient + lightContribution);
-  let alpha = texColor.a * material.baseColorFactor.a;
+  // Vertex colors are exported in linear-sRGB and multiply the base texture.
+  var finalColor = texColor.rgb * input.vertexColor.rgb * (material.ambientColor + scene.globalAmbient + lightContribution);
+  let alpha = texColor.a * input.vertexColor.a * material.baseColorFactor.a;
   // let alpha = material.baseColorFactor.a;
   // return vec4f(finalColor, alpha);
     return FragOut(
