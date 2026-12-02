@@ -63,7 +63,6 @@ function degToRad(degrees) {
 function radToDeg(r2) {
   return r2 * (180 / Math.PI);
 }
-var sleep = (ms) => new Promise((r2) => setTimeout(r2, ms));
 function OSCILLATOR(min2, max2, step, options2) {
   if (min2 == null || max2 == null || step == null) {
     console.log("OSCILLATOR ERROR");
@@ -46042,223 +46041,105 @@ var MatrixEngineWGPU = class {
   };
 };
 
-// src/engine/block-loader.js
-var DEFAULT_TEXTURE = "./res/textures/blankgray2.webp";
-var vector3 = (value, fallback = [0, 0, 0]) => {
-  if (Array.isArray(value) && value.length >= 3) {
-    return value.slice(0, 3).map((n2, i) => Number.isFinite(Number(n2)) ? Number(n2) : fallback[i]);
-  }
-  return fallback.slice();
-};
-var asPosition = ([x2, y2, z]) => ({ x: x2, y: y2, z });
-var asRotation = ([x2, y2, z]) => ({ x: x2, y: y2, z });
-function rotatedHalfExtents(half, rotationDeg) {
-  const [x2, y2, z] = rotationDeg.map((v) => v * Math.PI / 180);
-  const sx = Math.sin(x2), cx = Math.cos(x2);
-  const sy = Math.sin(y2), cy = Math.cos(y2);
-  const sz = Math.sin(z), cz = Math.cos(z);
-  const r00 = cz * cy;
-  const r01 = cz * sy * sx - sz * cx;
-  const r02 = cz * sy * cx + sz * sx;
-  const r10 = sz * cy;
-  const r11 = sz * sy * sx + cz * cx;
-  const r12 = sz * sy * cx - cz * sx;
-  const r20 = -sy;
-  const r21 = cy * sx;
-  const r22 = cy * cx;
-  return {
-    x: Math.abs(r00) * half[0] + Math.abs(r01) * half[1] + Math.abs(r02) * half[2],
-    y: Math.abs(r10) * half[0] + Math.abs(r11) * half[1] + Math.abs(r12) * half[2],
-    z: Math.abs(r20) * half[0] + Math.abs(r21) * half[1] + Math.abs(r22) * half[2]
-  };
-}
-var BlockLoader = class {
-  /**
-   * @param {object} engine MatrixEngineWGPU instance
-   * @param {object} cubeMesh Loaded cube mesh (usually meshes.cube)
-   * @param {object|null} collisionSystem CollisionSystem instance for kinematic mode
-   * @param {object} options Defaults: { mode: 'kinematic' }
-   */
-  constructor(engine, cubeMesh, collisionSystem = null, options2 = {}) {
-    if (!engine || typeof engine.addMeshObj !== "function") {
-      throw new TypeError("BlockLoader requires a MatrixEngineWGPU instance");
-    }
-    if (!cubeMesh) throw new TypeError("BlockLoader requires a loaded cube mesh");
-    this.engine = engine;
-    this.cubeMesh = cubeMesh;
-    this.collisionSystem = collisionSystem;
-    this.options = {
-      mode: "kinematic",
-      texture: DEFAULT_TEXTURE,
-      material: { type: "standard", shared: true },
-      mass: 0,
-      raycast: { enabled: true, radius: 1 },
-      pointerEffect: { enabled: false },
-      ...options2
-    };
-    this.objects = [];
-    this.collisionEntries = [];
-    this.map = null;
-  }
-  /**
-   * Load an already parsed export object.
-   * @param {object} mapData Exported JSON object or an array of volumes
-   * @param {object} options Per-load overrides: mode, texture, material, mass
-   */
-  load(mapData, options2 = {}) {
-    const settings = { ...this.options, ...options2 };
-    const mode = settings.mode || "kinematic";
-    if (mode !== "kinematic" && mode !== "physics") {
-      throw new RangeError(`Unknown BlockLoader mode "${mode}". Use "kinematic" or "physics".`);
-    }
-    if (mode === "kinematic" && !this.collisionSystem) {
-      throw new Error("Kinematic BlockLoader mode requires a CollisionSystem instance");
-    }
-    if (mode === "physics" && !this.engine.matrixPhysics) {
-      throw new Error("Physics BlockLoader mode requires an initialized physics backend (Ammo, Jolt, or Cannon)");
-    }
-    const volumes = Array.isArray(mapData) ? mapData : mapData?.volumes;
-    if (!Array.isArray(volumes)) {
-      throw new TypeError("Invalid block map: expected an array or an object with a volumes array");
-    }
-    const created = [];
-    const collisionEntries = [];
-    for (let i = 0; i < volumes.length; i++) {
-      const volume = volumes[i];
-      if (!volume || typeof volume !== "object") continue;
-      const positionArray = vector3(volume.position);
-      const rotationArray = vector3(volume.rotationDeg ?? volume.rotation);
-      const scale4 = vector3(volume.scale ?? volume.halfExtents, [1, 1, 1]).map((v) => Math.abs(v));
-      if (scale4.some((v) => v <= 0)) {
-        console.warn("[BlockLoader] Skipping block with invalid scale:", volume.name || volume.id || i);
-        continue;
-      }
-      const name2 = String(volume.name || volume.id || `block_${i}`);
-      const position = asPosition(positionArray);
-      const rotation3 = asRotation(rotationArray);
-      const category = volume.category || "solid";
-      const physicsEnabled = mode === "physics";
-      const object = this.engine.addMeshObj({
-        name: name2,
-        mesh: this.cubeMesh,
-        position,
-        rotation: rotation3,
-        rotationSpeed: { x: 0, y: 0, z: 0 },
-        scale: scale4,
-        material: settings.material,
-        texturesPaths: volume.texture ? [volume.texture] : [settings.texture],
-        raycast: settings.raycast,
-        pointerEffect: settings.pointerEffect,
-        physics: {
-          enabled: physicsEnabled,
-          geometry: "Cube",
-          mass: physicsEnabled ? settings.mass ?? 0 : 0,
-          name: name2,
-          position,
-          rotation: rotation3,
-          scale: scale4
-        }
-      });
-      created.push(object);
-      if (mode === "kinematic" && category !== "trigger" && (!settings.collisionCategories || settings.collisionCategories.includes(category))) {
-        const half = rotatedHalfExtents(scale4, rotationArray);
-        const isFloor = half.y <= Math.min(half.x, half.z) * (settings.floorAspect ?? 0.15);
-        const group = isFloor ? "floor" : category === "hazard" ? "hazard" : "walls";
-        const entry = this.collisionSystem.registerStatic(name2, position, Math.max(half.x, half.y, half.z), group, half);
-        collisionEntries.push(entry);
-      }
-    }
-    this.objects.push(...created);
-    this.collisionEntries.push(...collisionEntries);
-    this.map = mapData;
-    return {
-      objects: created,
-      collisionEntries,
-      count: created.length,
-      mode,
-      map: mapData
-    };
-  }
-  /** Fetch and load a JSON export. */
-  async loadFromURL(url, options2 = {}) {
-    if (typeof url !== "string" || !url) throw new TypeError("loadFromURL requires a URL");
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`Unable to load block map (${response.status}): ${url}`);
-    return this.load(await response.json(), options2);
-  }
-  /** Remove this loader's kinematic entries and rendered objects. */
-  dispose() {
-    if (this.collisionSystem && this.collisionEntries.length) {
-      const owned = new Set(this.collisionEntries);
-      this.collisionSystem.staticEntries = this.collisionSystem.staticEntries.filter((entry) => !owned.has(entry));
-      this.collisionSystem._staticGrid?.forEach((cell, key, grid) => {
-        const remaining = cell.filter((entry) => !owned.has(entry));
-        if (remaining.length) grid.set(key, remaining);
-        else grid.delete(key);
-      });
-    }
-    for (const object of this.objects) {
-      if (object?.name) this.engine.removeSceneObjectByName?.(object.name);
-    }
-    this.objects.length = 0;
-    this.collisionEntries.length = 0;
-    this.map = null;
-  }
-};
-var block_loader_default = BlockLoader;
-
 // examples/games/barbarian-road-machines/map-trace.js
 var ground1;
 async function loadMapTrace(raceGame, meshes) {
-  const loader = new block_loader_default(
-    raceGame,
-    meshes.cube
-  );
-  const response = await fetch("./res/blocking-map/test-export.json");
-  const mapData = await response.json();
-  loader.load(mapData, {
-    mode: "physics",
-    mass: 0
-  });
-  const columns = 45, rows = 45, elementSize = 21;
-  const terrain = GeometryFactory.create("ridge", 2, 16, {
-    columns,
-    rows,
-    elementSize
-  });
-  const heightData = new Float32Array(terrain.heightData.length);
-  ground1 = raceGame.addProceduralMeshObj({
-    name: "cannon-heightfield-visual",
-    position: { x: 0, y: 0, z: -10 },
-    scale: [1, 1, 1],
-    geometryA: {
-      type: "halfPipe",
-      options: {
+  const terrainUrl = new URL("./res/blocking-map/terrain.json", import.meta.url);
+  const terrainResponse = await fetch(terrainUrl);
+  if (!terrainResponse.ok) {
+    throw new Error(`Unable to load BRM terrain.json: ${terrainResponse.status}`);
+  }
+  const terrainExport = await terrainResponse.json();
+  if (!Array.isArray(terrainExport.terrains) || terrainExport.terrains.length === 0) {
+    throw new Error("BRM terrain.json contains no exported terrains");
+  }
+  const terrains = terrainExport.terrains;
+  let spawnHeight = 0;
+  const spawnX = 0, spawnZ = -10;
+  for (let i = 0; i < terrains.length; i++) {
+    const terrain = terrains[i];
+    const columns = Number(terrain.cols ?? terrain.segmentsX + 1);
+    const rows = Number(terrain.rows ?? terrain.segmentsZ + 1);
+    const elementSizeX = Number(terrain.cellSizeX);
+    const elementSizeZ = Number(terrain.cellSizeZ);
+    if (!Number.isInteger(columns) || !Number.isInteger(rows) || columns < 2 || rows < 2 || !Array.isArray(terrain.heights) || terrain.heights.length !== columns * rows) {
+      throw new Error(`Invalid exported heightfield grid: ${terrain.name || terrain.id || i}`);
+    }
+    if (!Number.isFinite(elementSizeX) || elementSizeX <= 0 || !Number.isFinite(elementSizeZ) || elementSizeZ <= 0 || Math.abs(elementSizeX - elementSizeZ) > 1e-4) {
+      throw new Error("BRM heightfields currently require matching positive X/Z cell sizes");
+    }
+    const heightScale = Number.isFinite(Number(terrain.heightScale)) ? Number(terrain.heightScale) : 1;
+    const heightData = Float32Array.from(terrain.heights, (value) => Number(value) * heightScale);
+    const positionArray = terrain.position || [0, 0, 0];
+    const rotationArray = terrain.rotationDeg || [0, 0, 0];
+    const position = { x: Number(positionArray[0]) || 0, y: Number(positionArray[1]) || 0, z: Number(positionArray[2]) || 0 };
+    const rotation3 = { x: Number(rotationArray[0]) || 0, y: Number(rotationArray[1]) || 0, z: Number(rotationArray[2]) || 0 };
+    const elementSize = elementSizeX;
+    const terrainMesh = raceGame.addProceduralMeshObj({
+      name: `brm-exported-heightfield-${terrain.id || i}`,
+      position,
+      rotation: rotation3,
+      scale: [1, 1, 1],
+      geometryA: {
+        type: "heightfield",
+        size: 1,
+        segments: columns - 1,
+        options: { heightData, columns, rows, elementSize }
+      },
+      texturesPaths: [terrain.texPath || "./res/textures/blankgray2.webp"],
+      material: { type: "standard" },
+      physics: {
+        enabled: terrain.physics?.enabled !== false,
+        geometry: "Heightfield",
+        heightData,
         columns,
         rows,
         elementSize,
-        baseHeight: 0,
-        heightScale: 2.5 * 2
-      }
-    },
-    texturesPaths: ["res/icons/editor/chatgpt-gen-bg-inv.webp"],
-    material: { type: "standard" },
-    physics: { enabled: true, geometry: "Heightfield", friction: 0.9 },
-    raycast: { enabled: true, radius: 1 }
-  });
-  await sleep(300);
-  const checker2 = ground1.createCheckerboardTexture(256, 128, [0, 50, 50, 255], [20, 200, 200, 255]);
-  let samplerTest = raceGame.device.createSampler({
-    magFilter: "nearest",
-    minFilter: "nearest",
-    addressModeU: "repeat",
-    addressModeV: "repeat"
-  });
-  ground1.changeTexture(checker2, samplerTest);
-  ground1.setUVScale(12, 12);
+        mass: Number(terrain.physics?.mass ?? 0),
+        friction: 0.9
+      },
+      raycast: { enabled: true, radius: 1 }
+    });
+    if (i === 0) {
+      ground1 = terrainMesh;
+      const sampleX = Math.max(0, Math.min(
+        columns - 1,
+        (spawnX - position.x) / elementSize + (columns - 1) * 0.5
+      ));
+      const sampleZ = Math.max(0, Math.min(
+        rows - 1,
+        (spawnZ - position.z) / elementSize + (rows - 1) * 0.5
+      ));
+      const x0 = Math.floor(sampleX), z0 = Math.floor(sampleZ);
+      const x1 = Math.min(columns - 1, x0 + 1), z1 = Math.min(rows - 1, z0 + 1);
+      const tx = sampleX - x0, tz = sampleZ - z0;
+      const h00 = heightData[z0 * columns + x0], h10 = heightData[z0 * columns + x1];
+      const h01 = heightData[z1 * columns + x0], h11 = heightData[z1 * columns + x1];
+      const h0 = h00 + (h10 - h00) * tx;
+      const h1 = h01 + (h11 - h01) * tx;
+      spawnHeight = position.y + h0 + (h1 - h0) * tz;
+    }
+    await terrainMesh.ready;
+  }
+  if (ground1) {
+    const checker = ground1.createCheckerboardTexture(
+      256,
+      128,
+      [0, 50, 50, 255],
+      [20, 200, 200, 255]
+    );
+    const sampler = raceGame.device.createSampler({
+      magFilter: "nearest",
+      minFilter: "nearest",
+      addressModeU: "repeat",
+      addressModeV: "repeat"
+    });
+    ground1.changeTexture(checker, sampler);
+    ground1.setUVScale(12, 12);
+  }
   raceGame.physicsBodiesGeneratorWall(
     "standard",
-    { x: -4.5, y: 1, z: -10 },
+    { x: -4.5, y: spawnHeight + 1, z: -10 },
     { x: 0, y: 0, z: 0 },
     ["./res/textures/rust.jpg"],
     "my_set_walls",
@@ -46269,6 +46150,7 @@ async function loadMapTrace(raceGame, meshes) {
     1e3,
     "ByZ"
   );
+  return { spawnHeight, terrainCount: terrains.length };
 }
 
 // examples/games/barbarian-road-machines/brm.js
@@ -46294,9 +46176,10 @@ var racegame = function() {
       }, onMeshesLoaded, { scale: [1, 1, 1] });
     });
     async function onMeshesLoaded(meshes) {
-      loadMapTrace(raceGame, meshes);
+      const mapInfo = await loadMapTrace(raceGame, meshes);
+      const vehicleSpawnY = mapInfo.spawnHeight + 5.2;
       const chassis = raceGame.addMeshObj({
-        position: { x: 0, y: 4.2, z: -10 },
+        position: { x: 0, y: vehicleSpawnY - 1, z: -10 },
         scale: [2, 2, 2],
         texturesPaths: ["./res/textures/rust.jpg"],
         name: "cannon-car-chassis",
@@ -46304,7 +46187,7 @@ var racegame = function() {
         physics: { enabled: false }
       });
       const wheelMeshes = [0, 1, 2, 3].map((i) => raceGame.addMeshObj({
-        position: { x: 0, y: 4.5, z: -10 },
+        position: { x: 0, y: vehicleSpawnY - 0.7, z: -10 },
         scale: [0.2, 0.2, 0.2],
         texturesPaths: ["./res/textures/gold-1.webp"],
         name: "cannon-car-wheel-" + i,
@@ -46313,7 +46196,7 @@ var racegame = function() {
       }));
       const vehicleId = await raceGame.matrixPhysics.addVehicle(chassis, wheelMeshes, {
         name: "cannon-heightfield-car",
-        position: { x: 0, y: 5.2, z: -10 },
+        position: { x: 0, y: vehicleSpawnY, z: -10 },
         rotation: { x: 0, y: 180, z: 0 },
         scale: [2, 1, 3],
         mass: 180,

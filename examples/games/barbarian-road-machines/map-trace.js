@@ -7,17 +7,17 @@ export let ground1;
 
 
 export async function loadMapTrace(raceGame, meshes) {
-  const loader = new BlockLoader(raceGame, meshes.cube);
-  const blockMapUrl = new URL('./res/blocking-map/test-export.json', window.location.href);
-  const blockMapResponse = await fetch(blockMapUrl);
-  if(!blockMapResponse.ok) {
-    throw new Error(`Unable to load BRM block map: ${blockMapResponse.status}`);
-  }
-  loader.load(await blockMapResponse.json(), {mode: 'physics', mass: 0});
+  // const loader = new BlockLoader(raceGame, meshes.cube);
+  // const blockMapUrl = new URL('./res/blocking-map/test-export.json', window.location.href);
+  // const blockMapResponse = await fetch(blockMapUrl);
+  // if(!blockMapResponse.ok) {
+  //   throw new Error(`Unable to load BRM block map: ${blockMapResponse.status}`);
+  // }
+  // loader.load(await blockMapResponse.json(), {mode: 'physics', mass: 0});
 
   // The Beast Block exports height samples in row-major order (z * cols + x).
   // Keep the exact same Float32Array for render geometry and native physics.
-  const terrainUrl = new URL('./terrain.json', import.meta.url);
+  const terrainUrl = new URL('./res/blocking-map/terrain.json', import.meta.url);
   const terrainResponse = await fetch(terrainUrl);
   if(!terrainResponse.ok) {
     throw new Error(`Unable to load BRM terrain.json: ${terrainResponse.status}`);
