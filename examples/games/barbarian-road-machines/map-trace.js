@@ -50,6 +50,19 @@ export async function loadMapTrace(raceGame, meshes) {
 
     const heightScale = Number.isFinite(Number(terrain.heightScale)) ? Number(terrain.heightScale) : 1;
     const heightData = Float32Array.from(terrain.heights, value => Number(value) * heightScale);
+
+    // Consume the editor's real exported linear-sRGB vertex colors.
+    let vertexColors = null;
+    const exportedVertexColors = terrain.material?.vertexColors;
+    if(terrain.material?.colorMode === 'height-gradient-vertex-colors') {
+      const expectedCount = columns * rows;
+      if(!exportedVertexColors || exportedVertexColors.count !== expectedCount ||
+        !Array.isArray(exportedVertexColors.data) || exportedVertexColors.data.length !== expectedCount * 4) {
+        throw new Error(`Invalid terrain vertex colors for ${terrain.name || terrain.id || i}: expected ${expectedCount} RGBA colors`);
+      }
+      vertexColors = Float32Array.from(exportedVertexColors.data);
+    }
+
     const positionArray = terrain.position || [0, 0, 0];
     const rotationArray = terrain.rotationDeg || [0, 0, 0];
     const position = {x: Number(positionArray[0]) || 0, y: Number(positionArray[1]) || 0, z: Number(positionArray[2]) || 0};
@@ -67,7 +80,8 @@ export async function loadMapTrace(raceGame, meshes) {
         segments: columns - 1,
         options: {heightData, columns, rows, elementSize}
       },
-      texturesPaths: [terrain.texPath || './res/textures/blankgray2.webp'],
+      // No albedo texture: the exported vertex colors are the terrain's base color.
+      vertexColors,
       material: {type: 'standard'},
       physics: {
         enabled: terrain.physics?.enabled !== false,
@@ -102,19 +116,6 @@ export async function loadMapTrace(raceGame, meshes) {
     await terrainMesh.ready;
   }
 
-  // Preserve the existing BRM test texture on the first imported terrain.
-  if(ground1) {
-    const checker = ground1.createCheckerboardTexture(256, 128,
-      [0, 50, 50, 255], [20, 200, 200, 255]);
-    const sampler = raceGame.device.createSampler({
-      magFilter: 'nearest',
-      minFilter: 'nearest',
-      addressModeU: 'repeat',
-      addressModeV: 'repeat'
-    });
-    ground1.changeTexture(checker, sampler);
-    ground1.setUVScale(12, 12);
-  }
 
   raceGame.physicsBodiesGeneratorWall("standard",
     {x: -4.5, y: spawnHeight + 1, z: -10}, {x: 0, y: 0, z: 0},
