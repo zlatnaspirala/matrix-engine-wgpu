@@ -632,7 +632,13 @@ export default class ProceduralMeshObj extends Materials {
           ? fragmentWGSLWithVertexColors()
           : this.getMaterial();
     const vertexId = this.vertexWGSL ? 'custom_proc' : 'proc_morph';
-    const fragmentId = this.fragmentWGSL ? 'custom_frag' : this.isVideo == true ? 'video' : this.material.type;
+    const fragmentId = this.fragmentWGSL
+      ? 'custom_frag'
+      : this.isVideo == true
+        ? 'video'
+        : this.vertexColors
+          ? `${this.material.type}_vertex_color`
+          : this.material.type;
     const isMirror = this.material.type === 'mirror';
     const isWater = this.material.type === 'water';
     const isNormalMap = this.material.type === 'normalmap';
@@ -856,6 +862,7 @@ export default class ProceduralMeshObj extends Materials {
     this.normalBufferA?.destroy();
     this.normalBufferB?.destroy();
     this.uvBuffer?.destroy();
+    this.vertexColorBuffer?.destroy();
     this.indexBuffer?.destroy();
     this._setupBuffers();
     this.setMorphBlend(0.0);
