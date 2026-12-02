@@ -88,12 +88,21 @@ export default class Materials {
       size: materialPBRSize,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
-    const baseColorFactor = [1.0, 1.0, 1.0, 1.0];
-    const metallicFactor = 0.5;
-    const roughnessFactor = 0.5;
-    const effectMix = 0.0;            // NEW: 0.0 = normal PBR, 1.0 = full effect
-    const lightingEnabled = 1.0;      // NEW: 1.0 = lighting on, 0.0 = effect only
-    const ambientColor = [0.5, 0.5, 0.5];
+    const baseColorFactor = Array.isArray(material?.baseColorFactor)
+      ? material.baseColorFactor.slice(0, 4)
+      : [1.0, 1.0, 1.0, 1.0];
+    const metallicValue = Number(material?.metallicFactor ?? material?.metalness);
+    const roughnessValue = Number(material?.roughnessFactor ?? material?.roughness);
+    const metallicFactor = Number.isFinite(metallicValue) ? metallicValue : 0.5;
+    const roughnessFactor = Number.isFinite(roughnessValue) ? roughnessValue : 0.5;
+    const effectMix = 0.0;            // 0.0 = normal PBR, 1.0 = full effect
+    const lightingEnabled = 1.0;      // 1.0 = lighting on, 0.0 = effect only
+    const ambientSource = material?.ambientColor;
+    const ambientColor = Array.isArray(ambientSource)
+      ? ambientSource.slice(0, 3)
+      : ambientSource && typeof ambientSource === 'object'
+        ? [Number(ambientSource.r ?? 0.5), Number(ambientSource.g ?? 0.5), Number(ambientSource.b ?? 0.5)]
+        : [0.5, 0.5, 0.5];
     const materialArray = new Float32Array([
       ...baseColorFactor,
       metallicFactor,
