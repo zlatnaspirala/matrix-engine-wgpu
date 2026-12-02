@@ -1,4 +1,5 @@
 import {vertexMorphShadowWGSL, vertexMorphWGSL} from '../shaders/vertex.procedural.wgsl';
+import {fragmentWGSLWithVertexColors} from '../shaders/fragment.wgsl';
 import {genName, LOG_FUNNY_ARCADE, LOG_WARN, MeshType} from './utils';
 import Materials from './materials';
 import {GeometryFactory} from './geometry-factory';
@@ -623,7 +624,13 @@ export default class ProceduralMeshObj extends Materials {
   setupPipeline() {
     const pm = PipelineManager.get();
     const vertexCode = this.vertexWGSL ? this.vertexWGSL : vertexMorphWGSL();
-    const fragmentCode = this.fragmentWGSL ? this.fragmentWGSL : this.isVideo == true ? fragmentVideoWGSL() : this.getMaterial();
+    const fragmentCode = this.fragmentWGSL
+      ? this.fragmentWGSL
+      : this.isVideo == true
+        ? fragmentVideoWGSL()
+        : this.vertexColors
+          ? fragmentWGSLWithVertexColors()
+          : this.getMaterial();
     const vertexId = this.vertexWGSL ? 'custom_proc' : 'proc_morph';
     const fragmentId = this.fragmentWGSL ? 'custom_frag' : this.isVideo == true ? 'video' : this.material.type;
     const isMirror = this.material.type === 'mirror';
