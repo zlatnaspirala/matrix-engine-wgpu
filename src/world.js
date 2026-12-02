@@ -1797,8 +1797,6 @@ export default class MatrixEngineWGPU {
         ]
       });
       this._activeBindGroup = this.bloomPass.enabled ? this.bloomBindGroup : this.noBloomBindGroup
-      PipelineManager.invalidateAll();
-      for(const mesh of this.mainRenderBundle) {mesh.setupPipeline()}
     }
   }
 
