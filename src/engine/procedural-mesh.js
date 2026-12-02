@@ -93,6 +93,10 @@ export default class ProceduralMeshObj extends Materials {
         : this._loadGeometry(o.geometryA);
       this._validateMorphCompatibility();
     }
+    // GeometryFactory meshes carry their own vertexCount; keep it on the object too.
+    if(!Number.isInteger(this.vertexCount) && this.meshA) {
+      this.vertexCount = this.meshA.vertexCount;
+    }
 
     this.morphBlend = o.morphBlend ?? 0.0;
     this.morphAnimation = {
