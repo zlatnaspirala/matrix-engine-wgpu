@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Sliders,
   Box,
@@ -11,12 +11,18 @@ import {
   Plus,
   Move,
   X,
+  Mountain,
+  Paintbrush,
 } from 'lucide-react';
 import {
   BlockingVolume,
+  DrawMode,
   HistoryAction,
   PhysicsMeshType,
   PlacementConfig,
+  TerrainBrushConfig,
+  TerrainMesh,
+  TerrainSculptTool,
   Vec3,
   VolumeCategory,
   VolumePhysics,
@@ -25,6 +31,7 @@ import {
 import {
   CATEGORY_META,
   clamp01,
+  cloneTerrain,
   DEFAULT_AMBIENT_COLOR,
   DEFAULT_BLEND_ALPHA,
   DEFAULT_GLB_FILE_PATH,
@@ -38,18 +45,38 @@ import {
   roundNum,
   roundVec3,
 } from '../utils/snap';
+import {
+  addNoiseToTerrainHeights,
+  computeHeightStats,
+  flattenTerrainHeights,
+  resampleHeights,
+  smoothTerrainHeights,
+  TERRAIN_PRESETS,
+  TerrainPresetMeta,
+} from '../utils/terrainGenerators';
 
-type InspectorTab = 'config' | 'selected' | 'history';
+type InspectorTab = 'config' | 'selected' | 'terrain' | 'history';
 
 interface InspectorPanelProps {
   open: boolean;
   activeTab: InspectorTab;
+  drawMode: DrawMode;
   placementConfig: PlacementConfig;
   selectedVolume: BlockingVolume | null;
+  terrains: TerrainMesh[];
+  selectedTerrain: TerrainMesh | null;
+  terrainBrush: TerrainBrushConfig;
   undoStack: HistoryAction[];
   redoStack: HistoryAction[];
   onChangeTab: (tab: InspectorTab) => void;
+  onChangeDrawMode: (mode: DrawMode) => void;
   onChangeConfig: (next: PlacementConfig) => void;
+  onChangeTerrainBrush: (next: TerrainBrushConfig) => void;
+  onSelectTerrain: (id: string) => void;
+  onAddTerrainPreset: (preset: TerrainPresetMeta) => void;
+  onUpdateTerrain: (id: string, before: TerrainMesh, after: TerrainMesh, label: string) => void;
+  onDuplicateTerrain: (terrain: TerrainMesh) => void;
+  onDeleteTerrain: (id: string) => void;
   onUpdateSelectedTransform: (
     id: string,
     before: VolumeTransform,
@@ -158,7 +185,7 @@ const RGB_COLORS = ['text-rose-400', 'text-[#00ff00]', 'text-sky-400'] as const;
 
 interface MaterialAndAssetFieldsProps {
   itemKey: string;
-  category: VolumeCategory;
+  category: VolumeCategory | 'terrain';
   ambientColor: Vec3;
   isBlend: boolean;
   blendAlpha: number;
@@ -289,48 +316,51 @@ const MaterialAndAssetFields: React.FC<MaterialAndAssetFieldsProps> = ({
     clamp01(ambientColor[1]) * 255
   )}, ${Math.round(clamp01(ambientColor[2]) * 255)})`;
 
-  const showAssetFields = isAssetCategory(category);
+  const isMeshAsset = category !== 'terrain' && isAssetCategory(category);
+  const showTexField = isMeshAsset || category === 'terrain';
 
   return (
     <div className="space-y-2 border-t border-[#00ff00]/20 pt-2">
-      {showAssetFields && (
+      {showTexField && (
         <div className="space-y-1.5 rounded border border-[#00ff00]/25 bg-[#0e1015]/80 p-1.5">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-[#00ff00]">
-              {category.toUpperCase()} Asset
-            </span>
-            <span className="text-[10px] font-mono-tabular text-[#00ff00]/75">
-              Proxy Cube
-            </span>
-          </div>
+          {isMeshAsset && (
+            <>
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-[#00ff00]">
+                  {category.toUpperCase()} Asset
+                </span>
+                <span className="text-[10px] font-mono-tabular text-[#00ff00]/75">
+                  Proxy Cube
+                </span>
+              </div>
 
-          <label className="block space-y-0.5">
-            <span className="text-[10px] font-medium text-[#00ff00]/85">filePath</span>
-            <input
-              type="text"
-              value={filePathDraft}
-              placeholder={
-                category === 'obj'
-                  ? DEFAULT_OBJ_FILE_PATH
-                  : DEFAULT_GLB_FILE_PATH
-              }
-              onChange={(e) => setFilePathDraft(e.target.value)}
-              onBlur={() => {
-                if (filePathDraft !== filePath || texPathDraft !== texPath) {
-                  onCommitPaths(filePathDraft, texPathDraft);
-                }
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  if (filePathDraft !== filePath || texPathDraft !== texPath) {
-                    onCommitPaths(filePathDraft, texPathDraft);
+              <label className="block space-y-0.5">
+                <span className="text-[10px] font-medium text-[#00ff00]/85">filePath</span>
+                <input
+                  type="text"
+                  value={filePathDraft}
+                  placeholder={
+                    category === 'obj' ? DEFAULT_OBJ_FILE_PATH : DEFAULT_GLB_FILE_PATH
                   }
-                  (e.target as HTMLInputElement).blur();
-                }
-              }}
-              className="w-full rounded border border-[#00ff00]/20 bg-[#151922] px-2 py-1 text-[11px] font-mono-tabular text-[#00ff00] placeholder:text-[#00ff00]/35 outline-none focus:border-[#00ff00]"
-            />
-          </label>
+                  onChange={(e) => setFilePathDraft(e.target.value)}
+                  onBlur={() => {
+                    if (filePathDraft !== filePath || texPathDraft !== texPath) {
+                      onCommitPaths(filePathDraft, texPathDraft);
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      if (filePathDraft !== filePath || texPathDraft !== texPath) {
+                        onCommitPaths(filePathDraft, texPathDraft);
+                      }
+                      (e.target as HTMLInputElement).blur();
+                    }
+                  }}
+                  className="w-full rounded border border-[#00ff00]/20 bg-[#151922] px-2 py-1 text-[11px] font-mono-tabular text-[#00ff00] placeholder:text-[#00ff00]/35 outline-none focus:border-[#00ff00]"
+                />
+              </label>
+            </>
+          )}
 
           <label className="block space-y-0.5">
             <span className="text-[10px] font-medium text-[#00ff00]/85">texPath</span>
@@ -570,62 +600,567 @@ const MaterialAndAssetFields: React.FC<MaterialAndAssetFieldsProps> = ({
   );
 };
 
+interface TerrainEditorSectionProps {
+  drawMode: DrawMode;
+  terrains: TerrainMesh[];
+  selectedTerrain: TerrainMesh | null;
+  terrainBrush: TerrainBrushConfig;
+  onChangeDrawMode: (mode: DrawMode) => void;
+  onChangeTerrainBrush: (next: TerrainBrushConfig) => void;
+  onSelectTerrain: (id: string) => void;
+  onAddTerrainPreset: (preset: TerrainPresetMeta) => void;
+  onUpdateTerrain: (id: string, before: TerrainMesh, after: TerrainMesh, label: string) => void;
+  onDuplicateTerrain: (terrain: TerrainMesh) => void;
+  onDeleteTerrain: (id: string) => void;
+}
+
+const SCULPT_TOOL_LIST: Array<{ id: TerrainSculptTool; label: string }> = [
+  { id: 'raise', label: 'Raise' },
+  { id: 'lower', label: 'Lower' },
+  { id: 'smooth', label: 'Smooth' },
+  { id: 'flatten', label: 'Flatten' },
+  { id: 'noise', label: 'Noise' },
+];
+
+const TerrainEditorSection: React.FC<TerrainEditorSectionProps> = ({
+  drawMode,
+  terrains,
+  selectedTerrain,
+  terrainBrush,
+  onChangeDrawMode,
+  onChangeTerrainBrush,
+  onSelectTerrain,
+  onAddTerrainPreset,
+  onUpdateTerrain,
+  onDuplicateTerrain,
+  onDeleteTerrain,
+}) => {
+  const [nameDraft, setNameDraft] = useState(selectedTerrain?.name ?? '');
+  const [widthDraft, setWidthDraft] = useState(String(selectedTerrain?.width ?? 120));
+  const [depthDraft, setDepthDraft] = useState(String(selectedTerrain?.depth ?? 120));
+  const [segXDraft, setSegXDraft] = useState(String(selectedTerrain?.segmentsX ?? 48));
+  const [segZDraft, setSegZDraft] = useState(String(selectedTerrain?.segmentsZ ?? 48));
+  const [hScaleDraft, setHScaleDraft] = useState(String(selectedTerrain?.heightScale ?? 1));
+
+  useEffect(() => {
+    if (!selectedTerrain) return;
+    setNameDraft(selectedTerrain.name);
+    setWidthDraft(String(selectedTerrain.width));
+    setDepthDraft(String(selectedTerrain.depth));
+    setSegXDraft(String(selectedTerrain.segmentsX));
+    setSegZDraft(String(selectedTerrain.segmentsZ));
+    setHScaleDraft(String(selectedTerrain.heightScale));
+  }, [
+    selectedTerrain?.id,
+    selectedTerrain?.name,
+    selectedTerrain?.width,
+    selectedTerrain?.depth,
+    selectedTerrain?.segmentsX,
+    selectedTerrain?.segmentsZ,
+    selectedTerrain?.heightScale,
+  ]);
+
+  const stats = useMemo(
+    () =>
+      selectedTerrain
+        ? computeHeightStats(selectedTerrain.heights, selectedTerrain.heightScale)
+        : null,
+    [selectedTerrain]
+  );
+
+  if (terrains.length === 0 || !selectedTerrain) {
+    return (
+      <div className="space-y-2 py-3 text-center">
+        <Mountain className="mx-auto h-6 w-6 text-[#00ff00]/45" />
+        <p className="text-[11px] font-semibold text-[#00ff00]">No Heightfield Terrains</p>
+        <p className="text-[10px] text-[#00ff00]/75">
+          Add an editable heightfield terrain from below or the top bar.
+        </p>
+        <div className="grid grid-cols-1 gap-1 text-left pt-1">
+          {TERRAIN_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              onClick={() => onAddTerrainPreset(preset)}
+              className="rounded border border-[#00ff00]/25 bg-[#0e1015] px-2 py-1.5 hover:border-[#00ff00] cursor-pointer"
+            >
+              <div className="text-[11px] font-semibold text-[#00ff00]">+ {preset.name}</div>
+              <div className="text-[10px] text-[#00ff00]/70">{preset.description}</div>
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  const commitField = (
+    updater: (after: TerrainMesh) => void,
+    label: string
+  ) => {
+    const before = cloneTerrain(selectedTerrain);
+    const after = cloneTerrain(selectedTerrain);
+    updater(after);
+    onUpdateTerrain(selectedTerrain.id, before, after, label);
+  };
+
+  const commitSegments = (nextSegX: number, nextSegZ: number) => {
+    const cx = Math.min(128, Math.max(4, Math.round(nextSegX)));
+    const cz = Math.min(128, Math.max(4, Math.round(nextSegZ)));
+    setSegXDraft(String(cx));
+    setSegZDraft(String(cz));
+    if (cx === selectedTerrain.segmentsX && cz === selectedTerrain.segmentsZ) return;
+    commitField((after) => {
+      after.heights = resampleHeights(
+        selectedTerrain.heights,
+        selectedTerrain.segmentsX,
+        selectedTerrain.segmentsZ,
+        cx,
+        cz
+      );
+      after.segmentsX = cx;
+      after.segmentsZ = cz;
+    }, `Resample Grid ${cx}×${cz}`);
+  };
+
+  return (
+    <div className="space-y-2">
+      {/* Terrain Selector Bar */}
+      <div className="flex items-center gap-1">
+        <select
+          value={selectedTerrain.id}
+          onChange={(e) => onSelectTerrain(e.target.value)}
+          className="flex-1 min-w-0 rounded border border-[#00ff00]/25 bg-[#0e1015] px-1.5 py-1 text-[11px] font-medium text-[#00ff00] outline-none focus:border-[#00ff00] cursor-pointer"
+        >
+          {terrains.map((t) => (
+            <option key={t.id} value={t.id} className="bg-[#151922] text-[#00ff00]">
+              {t.name} ({t.segmentsX}×{t.segmentsZ})
+            </option>
+          ))}
+        </select>
+
+        <button
+          type="button"
+          onClick={() => onDuplicateTerrain(selectedTerrain)}
+          title="Duplicate terrain"
+          className="rounded border border-[#00ff00]/20 bg-[#0e1015] p-1 text-[#00ff00] hover:bg-[#00ff00]/15 cursor-pointer"
+        >
+          <Copy className="h-3.5 w-3.5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onDeleteTerrain(selectedTerrain.id)}
+          title="Delete terrain"
+          className="rounded border border-rose-500/25 bg-[#0e1015] p-1 text-rose-400 hover:bg-rose-500/15 hover:text-rose-200 cursor-pointer"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      {/* Sculpt Brush Controls */}
+      <div className="space-y-1.5 rounded border border-[#00ff00]/25 bg-[#0e1015] p-1.5">
+        <div className="flex items-center justify-between gap-1">
+          <span className="text-[11px] font-semibold text-[#00ff00]">Heightfield Brush</span>
+          <button
+            type="button"
+            onClick={() => onChangeDrawMode(drawMode === 'sculpt' ? 'select' : 'sculpt')}
+            className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10px] font-bold cursor-pointer ${
+              drawMode === 'sculpt'
+                ? 'bg-[#00ff00] text-black'
+                : 'border border-[#00ff00]/35 bg-[#151922] text-[#00ff00] hover:bg-[#00ff00]/15'
+            }`}
+          >
+            <Paintbrush className="h-2.5 w-2.5" />
+            <span>{drawMode === 'sculpt' ? 'Sculpting ON' : 'Enable Sculpt'}</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-5 gap-0.5">
+          {SCULPT_TOOL_LIST.map((tool) => (
+            <button
+              key={tool.id}
+              type="button"
+              onClick={() => {
+                onChangeTerrainBrush({ ...terrainBrush, tool: tool.id });
+                if (drawMode !== 'sculpt') onChangeDrawMode('sculpt');
+              }}
+              className={`rounded py-1 text-[10px] font-medium cursor-pointer ${
+                terrainBrush.tool === tool.id
+                  ? 'bg-[#00ff00] text-black font-bold'
+                  : 'border border-[#00ff00]/20 bg-[#151922] text-[#00ff00] hover:border-[#00ff00]/50'
+              }`}
+            >
+              {tool.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="space-y-1 pt-0.5">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[10px] text-[#00ff00]/80 w-12 shrink-0">Radius</span>
+            <input
+              type="range"
+              min={2}
+              max={40}
+              step={1}
+              value={terrainBrush.radius}
+              onChange={(e) =>
+                onChangeTerrainBrush({ ...terrainBrush, radius: Number(e.target.value) })
+              }
+              className="flex-1 accent-[#00ff00] cursor-pointer"
+            />
+            <span className="w-9 text-right text-[10px] font-mono-tabular text-[#00ff00]">
+              {terrainBrush.radius}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <span className="text-[10px] text-[#00ff00]/80 w-12 shrink-0">Strength</span>
+            <input
+              type="range"
+              min={0.1}
+              max={2.5}
+              step={0.05}
+              value={terrainBrush.strength}
+              onChange={(e) =>
+                onChangeTerrainBrush({
+                  ...terrainBrush,
+                  strength: roundNum(Number(e.target.value), 2),
+                })
+              }
+              className="flex-1 accent-[#00ff00] cursor-pointer"
+            />
+            <span className="w-9 text-right text-[10px] font-mono-tabular text-[#00ff00]">
+              {terrainBrush.strength.toFixed(2)}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Quick Operations + Stats */}
+      <div className="space-y-1">
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] font-medium text-[#00ff00]">Quick Ops</span>
+          <button
+            type="button"
+            onClick={() =>
+              commitField((a) => {
+                a.wireframe = !a.wireframe;
+              }, `Wireframe ${!selectedTerrain.wireframe ? 'ON' : 'OFF'}`)
+            }
+            className={`rounded border px-1.5 py-0.5 text-[10px] font-bold cursor-pointer ${
+              selectedTerrain.wireframe
+                ? 'border-[#00ff00] bg-[#00ff00] text-black'
+                : 'border-[#00ff00]/25 bg-[#0e1015] text-[#00ff00]'
+            }`}
+          >
+            Wireframe: {selectedTerrain.wireframe ? 'ON' : 'OFF'}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-3 gap-1">
+          <button
+            type="button"
+            onClick={() =>
+              commitField((a) => {
+                a.heights = smoothTerrainHeights(
+                  selectedTerrain.heights,
+                  selectedTerrain.segmentsX,
+                  selectedTerrain.segmentsZ,
+                  1
+                );
+              }, `Smooth (${selectedTerrain.name})`)
+            }
+            className="rounded border border-[#00ff00]/20 bg-[#0e1015] py-1 text-[10px] font-medium text-[#00ff00] hover:border-[#00ff00]/55 cursor-pointer"
+          >
+            Smooth
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              commitField((a) => {
+                a.heights = flattenTerrainHeights(selectedTerrain.heights, 0);
+              }, `Flatten (${selectedTerrain.name})`)
+            }
+            className="rounded border border-[#00ff00]/20 bg-[#0e1015] py-1 text-[10px] font-medium text-[#00ff00] hover:border-[#00ff00]/55 cursor-pointer"
+          >
+            Flatten 0
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              commitField((a) => {
+                a.heights = addNoiseToTerrainHeights(
+                  selectedTerrain.heights,
+                  selectedTerrain.segmentsX,
+                  selectedTerrain.segmentsZ,
+                  4
+                );
+              }, `Add Hills (${selectedTerrain.name})`)
+            }
+            className="rounded border border-[#00ff00]/20 bg-[#0e1015] py-1 text-[10px] font-medium text-[#00ff00] hover:border-[#00ff00]/55 cursor-pointer"
+          >
+            + Noise
+          </button>
+        </div>
+
+        {stats && (
+          <div className="rounded border border-[#00ff00]/20 bg-[#0e1015] px-2 py-1 text-[10px] font-mono-tabular text-[#00ff00]/80 flex items-center justify-between">
+            <span>Y: [{stats.min} .. {stats.max}]</span>
+            <span>{stats.vertexCount} verts</span>
+          </div>
+        )}
+      </div>
+
+      {/* Name, Dimensions & Grid Resolution */}
+      <div className="space-y-1.5 border-t border-[#00ff00]/20 pt-2">
+        <label className="flex items-center gap-1.5">
+          <span className="text-[10px] text-[#00ff00]/80 w-10 shrink-0">Name</span>
+          <input
+            type="text"
+            value={nameDraft}
+            onChange={(e) => setNameDraft(e.target.value)}
+            onBlur={() => {
+              const trimmed = nameDraft.trim();
+              if (trimmed && trimmed !== selectedTerrain.name) {
+                commitField((a) => {
+                  a.name = trimmed;
+                }, `Rename Terrain`);
+              } else {
+                setNameDraft(selectedTerrain.name);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+            }}
+            className="flex-1 min-w-0 rounded border border-[#00ff00]/20 bg-[#0e1015] px-1.5 py-0.5 text-[11px] text-[#00ff00] outline-none focus:border-[#00ff00]"
+          />
+        </label>
+
+        <div className="grid grid-cols-2 gap-1">
+          <label className="flex items-center gap-1 rounded border border-[#00ff00]/20 bg-[#0e1015] px-1.5 py-0.5 focus-within:border-[#00ff00]">
+            <span className="text-[10px] text-[#00ff00]/80">W</span>
+            <input
+              type="number"
+              min={8}
+              max={500}
+              step={4}
+              value={widthDraft}
+              onChange={(e) => setWidthDraft(e.target.value)}
+              onBlur={() => {
+                const v = roundNum(Math.min(500, Math.max(8, parseFloat(widthDraft) || 120)), 2);
+                setWidthDraft(String(v));
+                if (v !== selectedTerrain.width) {
+                  commitField((a) => {
+                    a.width = v;
+                  }, `Terrain Width ${v}`);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+              }}
+              className="w-full min-w-0 bg-transparent text-right text-[11px] font-mono-tabular text-[#00ff00] outline-none"
+            />
+          </label>
+
+          <label className="flex items-center gap-1 rounded border border-[#00ff00]/20 bg-[#0e1015] px-1.5 py-0.5 focus-within:border-[#00ff00]">
+            <span className="text-[10px] text-[#00ff00]/80">D</span>
+            <input
+              type="number"
+              min={8}
+              max={500}
+              step={4}
+              value={depthDraft}
+              onChange={(e) => setDepthDraft(e.target.value)}
+              onBlur={() => {
+                const v = roundNum(Math.min(500, Math.max(8, parseFloat(depthDraft) || 120)), 2);
+                setDepthDraft(String(v));
+                if (v !== selectedTerrain.depth) {
+                  commitField((a) => {
+                    a.depth = v;
+                  }, `Terrain Depth ${v}`);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+              }}
+              className="w-full min-w-0 bg-transparent text-right text-[11px] font-mono-tabular text-[#00ff00] outline-none"
+            />
+          </label>
+
+          <label className="flex items-center gap-1 rounded border border-[#00ff00]/20 bg-[#0e1015] px-1.5 py-0.5 focus-within:border-[#00ff00]">
+            <span className="text-[10px] text-[#00ff00]/80">SegX</span>
+            <input
+              type="number"
+              min={4}
+              max={128}
+              step={4}
+              value={segXDraft}
+              onChange={(e) => setSegXDraft(e.target.value)}
+              onBlur={() => commitSegments(parseInt(segXDraft, 10) || 48, selectedTerrain.segmentsZ)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+              }}
+              className="w-full min-w-0 bg-transparent text-right text-[11px] font-mono-tabular text-[#00ff00] outline-none"
+            />
+          </label>
+
+          <label className="flex items-center gap-1 rounded border border-[#00ff00]/20 bg-[#0e1015] px-1.5 py-0.5 focus-within:border-[#00ff00]">
+            <span className="text-[10px] text-[#00ff00]/80">SegZ</span>
+            <input
+              type="number"
+              min={4}
+              max={128}
+              step={4}
+              value={segZDraft}
+              onChange={(e) => setSegZDraft(e.target.value)}
+              onBlur={() => commitSegments(selectedTerrain.segmentsX, parseInt(segZDraft, 10) || 48)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+              }}
+              className="w-full min-w-0 bg-transparent text-right text-[11px] font-mono-tabular text-[#00ff00] outline-none"
+            />
+          </label>
+        </div>
+
+        <label className="flex items-center gap-1.5 rounded border border-[#00ff00]/20 bg-[#0e1015] px-1.5 py-0.5 focus-within:border-[#00ff00]">
+          <span className="text-[10px] text-[#00ff00]/80 shrink-0">heightScale</span>
+          <input
+            type="number"
+            min={0.05}
+            max={10}
+            step={0.1}
+            value={hScaleDraft}
+            onChange={(e) => setHScaleDraft(e.target.value)}
+            onBlur={() => {
+              const v = roundNum(Math.min(10, Math.max(0.05, parseFloat(hScaleDraft) || 1)), 3);
+              setHScaleDraft(String(v));
+              if (v !== selectedTerrain.heightScale) {
+                commitField((a) => {
+                  a.heightScale = v;
+                }, `Height Scale ${v}`);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+            }}
+            className="w-full min-w-0 bg-transparent text-right text-[11px] font-mono-tabular text-[#00ff00] outline-none"
+          />
+        </label>
+
+        <Vec3Inputs
+          label="Position"
+          value={selectedTerrain.position}
+          step={1}
+          onCommit={(position) =>
+            commitField((a) => {
+              a.position = position;
+            }, `Move ${selectedTerrain.name}`)
+          }
+        />
+
+        <Vec3Inputs
+          label="Rotation (deg)"
+          value={selectedTerrain.rotation}
+          step={15}
+          onCommit={(rotation) =>
+            commitField((a) => {
+              a.rotation = rotation;
+            }, `Rotate ${selectedTerrain.name}`)
+          }
+        />
+      </div>
+
+      {/* Shared Texture, Ambient, Blend & Heightfield Physics */}
+      <MaterialAndAssetFields
+        itemKey={selectedTerrain.id}
+        category="terrain"
+        ambientColor={selectedTerrain.ambientColor}
+        isBlend={selectedTerrain.isBlend}
+        blendAlpha={selectedTerrain.blendAlpha}
+        texPath={selectedTerrain.texPath}
+        physics={selectedTerrain.physics}
+        onCommitAmbient={(ambientColor) =>
+          commitField((a) => {
+            a.ambientColor = ambientColor;
+          }, `Ambient (${selectedTerrain.name})`)
+        }
+        onToggleBlend={(isBlend) =>
+          commitField((a) => {
+            a.isBlend = isBlend;
+          }, `Blend (${selectedTerrain.name})`)
+        }
+        onCommitBlendAlpha={(blendAlpha) =>
+          commitField((a) => {
+            a.blendAlpha = blendAlpha;
+          }, `Alpha (${selectedTerrain.name})`)
+        }
+        onCommitPaths={(_filePath, texPath) =>
+          commitField((a) => {
+            a.texPath = texPath || DEFAULT_TEX_PATH;
+          }, `texPath (${selectedTerrain.name})`)
+        }
+        onCommitPhysics={(physics) =>
+          commitField((a) => {
+            a.physics = physics;
+          }, `Physics (${selectedTerrain.name})`)
+        }
+      />
+    </div>
+  );
+};
+
 function formatActionSummary(action: HistoryAction): {
   kind: string;
   detail: string;
   badgeColor: string;
 } {
   if (action.type === 'place') {
-    return {
-      kind: 'Placement',
-      detail: action.label,
-      badgeColor: 'text-[#00ff00]',
-    };
+    return { kind: 'Place', detail: action.label, badgeColor: 'text-[#00ff00]' };
   }
   if (action.type === 'transform') {
-    return {
-      kind: 'Transform',
-      detail: action.label,
-      badgeColor: 'text-amber-300',
-    };
+    return { kind: 'Transform', detail: action.label, badgeColor: 'text-amber-300' };
   }
   if (action.type === 'delete') {
-    return {
-      kind: 'Deletion',
-      detail: action.label,
-      badgeColor: 'text-rose-300',
-    };
+    return { kind: 'Delete', detail: action.label, badgeColor: 'text-rose-300' };
   }
   if (action.type === 'category') {
-    return {
-      kind: 'Category',
-      detail: action.label,
-      badgeColor: 'text-sky-300',
-    };
+    return { kind: 'Type', detail: action.label, badgeColor: 'text-sky-300' };
   }
   if (action.type === 'properties') {
-    return {
-      kind: 'Properties',
-      detail: action.label,
-      badgeColor: 'text-emerald-300',
-    };
+    return { kind: 'Props', detail: action.label, badgeColor: 'text-emerald-300' };
   }
-  return {
-    kind: 'Map',
-    detail: action.label,
-    badgeColor: 'text-[#00ff00]',
-  };
+  if (
+    action.type === 'terrainAdd' ||
+    action.type === 'terrainDelete' ||
+    action.type === 'terrainSculpt' ||
+    action.type === 'terrainUpdate'
+  ) {
+    return { kind: 'Terrain', detail: action.label, badgeColor: 'text-[#00ff00]' };
+  }
+  return { kind: 'Scene', detail: action.label, badgeColor: 'text-[#00ff00]' };
 }
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   open,
   activeTab,
+  drawMode,
   placementConfig,
   selectedVolume,
+  terrains,
+  selectedTerrain,
+  terrainBrush,
   undoStack,
   redoStack,
   onChangeTab,
+  onChangeDrawMode,
   onChangeConfig,
+  onChangeTerrainBrush,
+  onSelectTerrain,
+  onAddTerrainPreset,
+  onUpdateTerrain,
+  onDuplicateTerrain,
+  onDeleteTerrain,
   onUpdateSelectedTransform,
   onUpdateSelectedCategory,
   onUpdateSelectedProperties,
@@ -640,47 +1175,60 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const categories = Object.keys(CATEGORY_META) as VolumeCategory[];
 
   return (
-    <aside className="pointer-events-auto fixed inset-x-1.5 bottom-13 z-30 flex max-h-[52vh] flex-col rounded-md border border-[#00ff00]/25 bg-[#151922]/96 shadow-2xl sm:inset-x-auto sm:bottom-auto sm:right-2 sm:top-11 sm:z-20 sm:max-h-[calc(100vh-96px)] sm:w-68">
+    <aside className="pointer-events-auto fixed inset-x-1.5 bottom-13 z-30 flex max-h-[54vh] flex-col rounded-md border border-[#00ff00]/25 bg-[#151922]/96 shadow-2xl sm:inset-x-auto sm:bottom-auto sm:right-2 sm:top-11 sm:z-20 sm:max-h-[calc(100vh-96px)] sm:w-68">
       {/* Tabs + Mobile Close */}
       <div className="flex items-center border-b border-[#00ff00]/20 p-0.5 gap-0.5">
-        <div className="grid flex-1 grid-cols-3 gap-0.5">
+        <div className="grid flex-1 grid-cols-4 gap-0.5">
           <button
             type="button"
             onClick={() => onChangeTab('config')}
-            className={`flex min-h-[28px] items-center justify-center gap-1 rounded py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+            className={`flex min-h-[28px] items-center justify-center gap-1 rounded py-1 text-[10px] font-medium transition-colors cursor-pointer ${
               activeTab === 'config'
                 ? 'bg-[#00ff00]/20 text-[#00ff00]'
                 : 'text-[#00ff00]/70 hover:text-[#00ff00]'
             }`}
           >
-            <Sliders className="h-3 w-3" />
+            <Sliders className="h-3 w-3 shrink-0" />
             <span>Brush</span>
           </button>
 
           <button
             type="button"
             onClick={() => onChangeTab('selected')}
-            className={`flex min-h-[28px] items-center justify-center gap-1 rounded py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+            className={`flex min-h-[28px] items-center justify-center gap-1 rounded py-1 text-[10px] font-medium transition-colors cursor-pointer ${
               activeTab === 'selected'
                 ? 'bg-[#00ff00]/20 text-[#00ff00]'
                 : 'text-[#00ff00]/70 hover:text-[#00ff00]'
             }`}
           >
-            <Box className="h-3 w-3" />
-            <span>Selected</span>
+            <Box className="h-3 w-3 shrink-0" />
+            <span>Item</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onChangeTab('terrain')}
+            className={`flex min-h-[28px] items-center justify-center gap-1 rounded py-1 text-[10px] font-medium transition-colors cursor-pointer ${
+              activeTab === 'terrain'
+                ? 'bg-[#00ff00]/20 text-[#00ff00]'
+                : 'text-[#00ff00]/70 hover:text-[#00ff00]'
+            }`}
+          >
+            <Mountain className="h-3 w-3 shrink-0" />
+            <span>Terrain</span>
           </button>
 
           <button
             type="button"
             onClick={() => onChangeTab('history')}
-            className={`flex min-h-[28px] items-center justify-center gap-1 rounded py-1 text-[11px] font-medium transition-colors cursor-pointer ${
+            className={`flex min-h-[28px] items-center justify-center gap-1 rounded py-1 text-[10px] font-medium transition-colors cursor-pointer ${
               activeTab === 'history'
                 ? 'bg-[#00ff00]/20 text-[#00ff00]'
                 : 'text-[#00ff00]/70 hover:text-[#00ff00]'
             }`}
           >
-            <History className="h-3 w-3" />
-            <span>Log ({undoStack.length})</span>
+            <History className="h-3 w-3 shrink-0" />
+            <span>Log</span>
           </button>
         </div>
 
@@ -1083,6 +1631,22 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </>
         )}
 
+        {activeTab === 'terrain' && (
+          <TerrainEditorSection
+            drawMode={drawMode}
+            terrains={terrains}
+            selectedTerrain={selectedTerrain}
+            terrainBrush={terrainBrush}
+            onChangeDrawMode={onChangeDrawMode}
+            onChangeTerrainBrush={onChangeTerrainBrush}
+            onSelectTerrain={onSelectTerrain}
+            onAddTerrainPreset={onAddTerrainPreset}
+            onUpdateTerrain={onUpdateTerrain}
+            onDuplicateTerrain={onDuplicateTerrain}
+            onDeleteTerrain={onDeleteTerrain}
+          />
+        )}
+
         {activeTab === 'history' && (
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-1.5">
@@ -1113,7 +1677,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <div className="py-6 text-center">
                 <Plus className="mx-auto h-5 w-5 text-[#00ff00]/40 mb-1.5" />
                 <p className="text-[11px] text-[#00ff00]/75">
-                  Place, transform, or delete cubes to record undoable steps.
+                  Place, transform, sculpt terrain, or delete items to record undoable steps.
                 </p>
               </div>
             ) : (

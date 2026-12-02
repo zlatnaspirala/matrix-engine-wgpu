@@ -5,6 +5,7 @@ import {
   Sparkles,
   Move,
   Eraser,
+  Mountain,
   RotateCw,
   Maximize2,
   Grid3x3,
@@ -13,7 +14,13 @@ import {
   Pause,
   Play,
 } from 'lucide-react';
-import { CameraPreset, DrawMode, GizmoMode, SnapStep } from '../types/volume';
+import {
+  CameraPreset,
+  DrawMode,
+  GizmoMode,
+  SnapStep,
+  TerrainSculptTool,
+} from '../types/volume';
 
 interface ToolDockProps {
   drawMode: DrawMode;
@@ -22,8 +29,10 @@ interface ToolDockProps {
   showGrid: boolean;
   collapsed: boolean;
   hoverDrawPaused: boolean;
+  sculptTool: TerrainSculptTool;
   onChangeDrawMode: (mode: DrawMode) => void;
   onChangeGizmoMode: (mode: GizmoMode) => void;
+  onChangeSculptTool: (tool: TerrainSculptTool) => void;
   onChangeSnapStep: (step: SnapStep) => void;
   onToggleGrid: () => void;
   onSelectCameraPreset: (preset: CameraPreset) => void;
@@ -35,33 +44,47 @@ const DRAW_MODES: Array<{ id: DrawMode; label: string; hint: string; icon: React
   {
     id: 'click',
     label: 'Click',
-    hint: 'Click ground or cube face to place',
+    hint: 'Click ground, terrain, or cube face to place (1)',
     icon: <MousePointerClick className="h-3.5 w-3.5" />,
   },
   {
     id: 'drag',
     label: 'Drag',
-    hint: 'Hold & move to paint cubes',
+    hint: 'Hold & move to paint cubes (2)',
     icon: <Paintbrush className="h-3.5 w-3.5" />,
   },
   {
     id: 'hover',
     label: 'Move',
-    hint: 'Move pointer over grid to paint (Space to pause)',
+    hint: 'Move pointer over grid to paint (3 / Space to pause)',
     icon: <Sparkles className="h-3.5 w-3.5" />,
   },
   {
     id: 'select',
     label: 'Transform',
-    hint: 'Tap/click cube to select & move/rotate/scale',
+    hint: 'Click cube or terrain to select & move/rotate/scale (4)',
     icon: <Move className="h-3.5 w-3.5" />,
   },
   {
     id: 'erase',
     label: 'Erase',
-    hint: 'Tap/click cube to remove',
+    hint: 'Tap/click cube to remove (5)',
     icon: <Eraser className="h-3.5 w-3.5" />,
   },
+  {
+    id: 'sculpt',
+    label: 'Sculpt',
+    hint: 'Left-drag terrain to sculpt heightfield (6)',
+    icon: <Mountain className="h-3.5 w-3.5" />,
+  },
+];
+
+const SCULPT_TOOLS: Array<{ id: TerrainSculptTool; label: string }> = [
+  { id: 'raise', label: 'Raise' },
+  { id: 'lower', label: 'Lower' },
+  { id: 'smooth', label: 'Smooth' },
+  { id: 'flatten', label: 'Flatten' },
+  { id: 'noise', label: 'Noise' },
 ];
 
 const SNAP_STEPS: Array<{ value: SnapStep; label: string }> = [
@@ -86,8 +109,10 @@ export const ToolDock: React.FC<ToolDockProps> = ({
   showGrid,
   collapsed,
   hoverDrawPaused,
+  sculptTool,
   onChangeDrawMode,
   onChangeGizmoMode,
+  onChangeSculptTool,
   onChangeSnapStep,
   onToggleGrid,
   onSelectCameraPreset,
@@ -99,7 +124,7 @@ export const ToolDock: React.FC<ToolDockProps> = ({
       className="pointer-events-none fixed bottom-1.5 sm:bottom-2 left-1/2 z-20 flex w-[calc(100vw-12px)] sm:w-auto flex-col items-center transition-transform duration-200 ease-out"
       style={{
         transform: collapsed ? 'translate(-50%, calc(100% - 22px))' : 'translate(-50%, 0)',
-        maxWidth: 'min(900px, calc(100vw - 12px))',
+        maxWidth: 'min(960px, calc(100vw - 12px))',
       }}
     >
       {/* Collapse Handle */}
@@ -121,7 +146,7 @@ export const ToolDock: React.FC<ToolDockProps> = ({
         )}
       </button>
 
-      {/* Main Unified Dock (horizontally scrollable single row on mobile) */}
+      {/* Main Unified Dock */}
       <div className="pointer-events-auto flex w-full sm:w-auto flex-nowrap sm:flex-wrap items-center justify-start sm:justify-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar rounded-md border border-[#00ff00]/25 bg-[#151922]/95 p-1 shadow-2xl">
         {/* Draw & Tool Mode */}
         <div className="flex items-center gap-0.5 rounded bg-[#0e1015] p-0.5 shrink-0">
@@ -163,6 +188,26 @@ export const ToolDock: React.FC<ToolDockProps> = ({
             {hoverDrawPaused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
             <span>{hoverDrawPaused ? 'Paused' : 'Drawing'}</span>
           </button>
+        )}
+
+        {/* Quick Sculpt Tools when Sculpt Mode is active */}
+        {drawMode === 'sculpt' && (
+          <div className="flex items-center gap-0.5 rounded bg-[#0e1015] p-0.5 shrink-0">
+            {SCULPT_TOOLS.map((st) => (
+              <button
+                key={st.id}
+                type="button"
+                onClick={() => onChangeSculptTool(st.id)}
+                className={`min-h-[30px] sm:min-h-[26px] rounded px-2 py-1 text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer ${
+                  sculptTool === st.id
+                    ? 'bg-[#00ff00]/25 text-[#00ff00] font-semibold'
+                    : 'text-[#00ff00]/75 hover:text-[#00ff00]'
+                }`}
+              >
+                {st.label}
+              </button>
+            ))}
+          </div>
         )}
 
         {/* Gizmo mode when Transform/Select is active */}

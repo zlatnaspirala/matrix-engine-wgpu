@@ -10,6 +10,8 @@ import {
   GizmoMode,
   PlacementConfig,
   SnapStep,
+  TerrainBrushConfig,
+  TerrainMesh,
   Vec3,
   VolumeTransform,
 } from '../types/volume';
@@ -25,11 +27,15 @@ import {
   resolveAssetPathsOnCategoryChange,
   roundVec3,
 } from '../utils/snap';
+import { applyTerrainBrushStroke } from '../utils/terrainGenerators';
 
 interface Viewport3DProps {
   volumes: BlockingVolume[];
+  terrains: TerrainMesh[];
   selectedId: string | null;
+  selectedTerrainId: string | null;
   placementConfig: PlacementConfig;
+  terrainBrush: TerrainBrushConfig;
   drawMode: DrawMode;
   gizmoMode: GizmoMode;
   snapStep: SnapStep;
@@ -37,10 +43,25 @@ interface Viewport3DProps {
   cameraPresetRequest: { preset: CameraPreset; seq: number } | null;
   hoverDrawPaused: boolean;
   onSelectVolume: (id: string | null) => void;
+  onSelectTerrain: (id: string | null) => void;
   onPlaceBatch: (newVolumes: Omit<BlockingVolume, 'id' | 'name'>[], label?: string) => void;
   onDeleteVolume: (id: string) => void;
   onLiveTransform: (id: string, transform: VolumeTransform) => void;
   onCommitTransform: (id: string, before: VolumeTransform, after: VolumeTransform) => void;
+  onLiveTerrainTransform: (id: string, position: Vec3, rotation: Vec3) => void;
+  onCommitTerrainTransform: (
+    id: string,
+    beforePos: Vec3,
+    beforeRot: Vec3,
+    afterPos: Vec3,
+    afterRot: Vec3
+  ) => void;
+  onCommitTerrainSculpt: (
+    id: string,
+    beforeHeights: number[],
+    afterHeights: number[],
+    label: string
+  ) => void;
 }
 
 const _vec3 = new THREE.Vector3();
@@ -49,6 +70,10 @@ const _normalMat = new THREE.Matrix3();
 const _targetCamPos = new THREE.Vector3();
 const _targetCtrlPos = new THREE.Vector3();
 const _baseColor = new THREE.Color();
+const _cLow = new THREE.Color('#233240');
+const _cMid = new THREE.Color('#35664e');
+const _cHigh = new THREE.Color('#57b864');
+const _cVert = new THREE.Color();
 
 function applyVolumeMaterialColor(
   target: THREE.Color,
@@ -68,6 +93,104 @@ function applyVolumeMaterialColor(
     Math.min(1, _baseColor.g * mg),
     Math.min(1, _baseColor.b * mb)
   );
+}
+
+function createTerrainBufferGeometry(terrain: TerrainMesh): THREE.BufferGeometry {
+  const { width, depth, segmentsX, segmentsZ } = terrain;
+  const cols = segmentsX + 1;
+  const rows = segmentsZ + 1;
+  const vertCount = cols * rows;
+
+  const positions = new Float32Array(vertCount * 3);
+  const normals = new Float32Array(vertCount * 3);
+  const uvs = new Float32Array(vertCount * 2);
+  const colors = new Float32Array(vertCount * 3);
+
+  const halfW = width * 0.5;
+  const halfD = depth * 0.5;
+  const cellW = width / segmentsX;
+  const cellD = depth / segmentsZ;
+
+  for (let r = 0; r < rows; r++) {
+    const z = -halfD + r * cellD;
+    const v = 1 - r / segmentsZ;
+    for (let c = 0; c < cols; c++) {
+      const idx = r * cols + c;
+      const x = -halfW + c * cellW;
+      const u = c / segmentsX;
+      positions[idx * 3] = x;
+      positions[idx * 3 + 1] = 0;
+      positions[idx * 3 + 2] = z;
+      normals[idx * 3 + 1] = 1;
+      uvs[idx * 2] = u;
+      uvs[idx * 2 + 1] = v;
+    }
+  }
+
+  const indices = new Uint32Array(segmentsX * segmentsZ * 6);
+  let ptr = 0;
+  for (let r = 0; r < segmentsZ; r++) {
+    for (let c = 0; c < segmentsX; c++) {
+      const a = r * cols + c;
+      const b = a + 1;
+      const cIdx = (r + 1) * cols + c;
+      const d = cIdx + 1;
+      indices[ptr++] = a;
+      indices[ptr++] = cIdx;
+      indices[ptr++] = b;
+      indices[ptr++] = b;
+      indices[ptr++] = cIdx;
+      indices[ptr++] = d;
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setIndex(new THREE.BufferAttribute(indices, 1));
+  return geo;
+}
+
+function updateTerrainGeometryVertices(
+  geo: THREE.BufferGeometry,
+  terrain: TerrainMesh,
+  heightsOverride?: number[]
+) {
+  const posAttr = geo.attributes.position as THREE.BufferAttribute;
+  const colAttr = geo.attributes.color as THREE.BufferAttribute;
+  const heights = heightsOverride ?? terrain.heights;
+  const hScale = terrain.heightScale || 1;
+  const amb = terrain.ambientColor ?? DEFAULT_AMBIENT_COLOR;
+  const mr = THREE.MathUtils.clamp(amb[0] * 2, 0.1, 2);
+  const mg = THREE.MathUtils.clamp(amb[1] * 2, 0.1, 2);
+  const mb = THREE.MathUtils.clamp(amb[2] * 2, 0.1, 2);
+
+  const count = posAttr.count;
+  for (let i = 0; i < count; i++) {
+    const worldY = (heights[i] ?? 0) * hScale;
+    posAttr.setY(i, worldY);
+
+    const t = THREE.MathUtils.clamp((worldY + 4) / 28, 0, 1);
+    if (t < 0.45) {
+      _cVert.lerpColors(_cLow, _cMid, t / 0.45);
+    } else {
+      _cVert.lerpColors(_cMid, _cHigh, (t - 0.45) / 0.55);
+    }
+    colAttr.setXYZ(
+      i,
+      Math.min(1, _cVert.r * mr),
+      Math.min(1, _cVert.g * mg),
+      Math.min(1, _cVert.b * mb)
+    );
+  }
+
+  posAttr.needsUpdate = true;
+  colAttr.needsUpdate = true;
+  geo.computeVertexNormals();
+  geo.computeBoundingBox();
+  geo.computeBoundingSphere();
 }
 
 function buildVolumeItemFromConfig(
@@ -110,8 +233,11 @@ function detectSoftwareGl(): boolean {
 
 export const Viewport3D: React.FC<Viewport3DProps> = ({
   volumes,
+  terrains,
   selectedId,
+  selectedTerrainId,
   placementConfig,
+  terrainBrush,
   drawMode,
   gizmoMode,
   snapStep,
@@ -119,23 +245,35 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
   cameraPresetRequest,
   hoverDrawPaused,
   onSelectVolume,
+  onSelectTerrain,
   onPlaceBatch,
   onDeleteVolume,
   onLiveTransform,
   onCommitTransform,
+  onLiveTerrainTransform,
+  onCommitTerrainTransform,
+  onCommitTerrainSculpt,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [contextLost, setContextLost] = useState(false);
 
-  // Refs for latest props so WebGL lifecycle stays mounted once
   const volumesRef = useRef(volumes);
   volumesRef.current = volumes;
+
+  const terrainsRef = useRef(terrains);
+  terrainsRef.current = terrains;
 
   const selectedIdRef = useRef(selectedId);
   selectedIdRef.current = selectedId;
 
+  const selectedTerrainIdRef = useRef(selectedTerrainId);
+  selectedTerrainIdRef.current = selectedTerrainId;
+
   const configRef = useRef(placementConfig);
   configRef.current = placementConfig;
+
+  const terrainBrushRef = useRef(terrainBrush);
+  terrainBrushRef.current = terrainBrush;
 
   const drawModeRef = useRef(drawMode);
   drawModeRef.current = drawMode;
@@ -154,22 +292,30 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
   const callbacksRef = useRef({
     onSelectVolume,
+    onSelectTerrain,
     onPlaceBatch,
     onDeleteVolume,
     onLiveTransform,
     onCommitTransform,
+    onLiveTerrainTransform,
+    onCommitTerrainTransform,
+    onCommitTerrainSculpt,
   });
   callbacksRef.current = {
     onSelectVolume,
+    onSelectTerrain,
     onPlaceBatch,
     onDeleteVolume,
     onLiveTransform,
     onCommitTransform,
+    onLiveTerrainTransform,
+    onCommitTerrainTransform,
+    onCommitTerrainSculpt,
   };
 
-  // Bridge hooks exposed from effect
   const sceneSyncRef = useRef<{
     syncVolumes: () => void;
+    syncTerrains: () => void;
     updateGrid: () => void;
     updateModeControls: () => void;
     updateGhost: () => void;
@@ -217,7 +363,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     renderer.domElement.addEventListener('webglcontextlost', handleContextLost);
     renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
 
-    // Studio environment map for crisp PBR shading
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
     const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
@@ -225,7 +370,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     roomEnv.dispose();
     pmremGenerator.dispose();
 
-    // Three-point studio lighting rig
     const hemiLight = new THREE.HemisphereLight('#9dbce0', '#181c24', 0.85);
     hemiLight.position.set(0, 40, 0);
     scene.add(hemiLight);
@@ -250,7 +394,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     rimLight.position.set(-55, 42, -55);
     scene.add(rimLight);
 
-    // OrbitControls
     const orbitControls = new OrbitControls(camera, renderer.domElement);
     orbitControls.enableDamping = !isSoftwareGl;
     orbitControls.dampingFactor = 0.08;
@@ -259,13 +402,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     orbitControls.maxDistance = 360;
     orbitControls.target.set(0, 2, 0);
 
-    // TransformControls
     const transformControls = new TransformControls(camera, renderer.domElement);
     transformControls.setSize(0.85);
     const gizmoHelper = transformControls.getHelper();
     scene.add(gizmoHelper);
 
-    // Ground plane (Y = 0)
     const groundGeo = new THREE.PlaneGeometry(520, 520);
     const groundMat = new THREE.MeshStandardMaterial({
       color: '#131720',
@@ -278,11 +419,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     groundMesh.name = 'ground-plane';
     scene.add(groundMesh);
 
-    // Grid group (rebuilt cleanly when snapStep changes)
     const gridGroup = new THREE.Group();
     scene.add(gridGroup);
 
-    // Subtle origin axis lines & -1..1 unit reference frame at origin
     const axisGroup = new THREE.Group();
     const createAxisLine = (a: THREE.Vector3, b: THREE.Vector3, color: string) => {
       const g = new THREE.BufferGeometry().setFromPoints([a, b]);
@@ -294,11 +433,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     axisGroup.add(createAxisLine(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 8, 0), '#22c55e'));
     scene.add(axisGroup);
 
-    // Natural unit cube geometry: -1 to +1 on all 3 axes (2x2x2 world units at scale 1,1,1)
     const unitCubeGeo = new THREE.BoxGeometry(2, 2, 2);
     const unitEdgesGeo = new THREE.EdgesGeometry(unitCubeGeo);
 
-    // Ghost preview mesh for upcoming cube placement
     const ghostGroup = new THREE.Group();
     const ghostMat = new THREE.MeshStandardMaterial({
       color: '#00ff00',
@@ -319,7 +456,27 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     ghostGroup.visible = false;
     scene.add(ghostGroup);
 
-    // Placed volumes container & mesh map
+    // 3D circular brush ring for Terrain Sculpt mode
+    const sculptBrushGroup = new THREE.Group();
+    const brushRingGeo = new THREE.RingGeometry(0.92, 1, 48);
+    brushRingGeo.rotateX(-Math.PI / 2);
+    const brushRingMat = new THREE.MeshBasicMaterial({
+      color: '#00ff00',
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.9,
+      depthTest: false,
+    });
+    const brushRingMesh = new THREE.Mesh(brushRingGeo, brushRingMat);
+    brushRingMesh.renderOrder = 6;
+    const brushCenterGeo = new THREE.RingGeometry(0.08, 0.16, 20);
+    brushCenterGeo.rotateX(-Math.PI / 2);
+    const brushCenterMesh = new THREE.Mesh(brushCenterGeo, brushRingMat);
+    brushCenterMesh.renderOrder = 6;
+    sculptBrushGroup.add(brushRingMesh, brushCenterMesh);
+    sculptBrushGroup.visible = false;
+    scene.add(sculptBrushGroup);
+
     const volumesGroup = new THREE.Group();
     scene.add(volumesGroup);
     const volumeMeshes = new Map<
@@ -332,13 +489,28 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       }
     >();
 
-    // Render on demand + software WebGL pacing
+    const terrainsGroup = new THREE.Group();
+    scene.add(terrainsGroup);
+    const terrainMeshes = new Map<
+      string,
+      {
+        mesh: THREE.Mesh;
+        wireMesh: THREE.Mesh;
+        geo: THREE.BufferGeometry;
+        mat: THREE.MeshStandardMaterial;
+        wireMat: THREE.MeshBasicMaterial;
+        width: number;
+        depth: number;
+        segmentsX: number;
+        segmentsZ: number;
+      }
+    >();
+
     let frameId = 0;
     let renderBusy = false;
     let renderDirty = false;
     let disposed = false;
 
-    // Camera transition state
     let camTransitionActive = false;
     let lastTime = performance.now();
 
@@ -399,7 +571,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
         const needsMoreDamping = orbitControls.update();
         if (needsMoreDamping && orbitControls.enableDamping) {
-          // OrbitControls fires 'change' when damping moves camera
+          // OrbitControls emits 'change'
         }
 
         renderer.render(scene, camera);
@@ -418,7 +590,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       camTransitionActive = false;
     });
 
-    // Grid builder
     function updateGrid() {
       while (gridGroup.children.length > 0) {
         const child = gridGroup.children[0] as THREE.GridHelper;
@@ -442,7 +613,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       const step = snapStepRef.current;
       const gridSize = 220;
 
-      // Major grid every 4 units across the full 220x220 arena floor
       const majorDivs = gridSize / 4;
       const majorGrid = new THREE.GridHelper(gridSize, majorDivs, '#3c485e', '#2a3344');
       majorGrid.position.y = 0.004;
@@ -452,7 +622,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       majorMat.polygonOffsetUnits = -1;
       gridGroup.add(majorGrid);
 
-      // Fine snap grid centered over the inner 120x120 zone when snapStep is finer
       if (step > 0 && step < 4) {
         const fineSpan = step <= 0.5 ? 64 : 160;
         const minorDivs = Math.min(Math.round(fineSpan / step), 160);
@@ -470,14 +639,48 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       requestRender();
     }
 
-    // Sync React volumes to Three.js scene
+    function attachGizmoIfSelected() {
+      const activeMode = drawModeRef.current;
+      const volId = selectedIdRef.current;
+      const terrId = selectedTerrainIdRef.current;
+
+      if (activeMode !== 'select') {
+        transformControls.detach();
+        return;
+      }
+
+      if (volId) {
+        const selEntry = volumeMeshes.get(volId);
+        if (selEntry) {
+          transformControls.setMode(gizmoModeRef.current);
+          if (transformControls.object !== selEntry.mesh) {
+            transformControls.attach(selEntry.mesh);
+          }
+          return;
+        }
+      }
+
+      if (terrId) {
+        const terrEntry = terrainMeshes.get(terrId);
+        if (terrEntry) {
+          transformControls.setMode(
+            gizmoModeRef.current === 'scale' ? 'translate' : gizmoModeRef.current
+          );
+          if (transformControls.object !== terrEntry.mesh) {
+            transformControls.attach(terrEntry.mesh);
+          }
+          return;
+        }
+      }
+
+      transformControls.detach();
+    }
+
     function syncVolumes() {
       const list = volumesRef.current;
       const nextIds = new Set(list.map((v) => v.id));
       const activeSelectedId = selectedIdRef.current;
-      const activeMode = drawModeRef.current;
 
-      // Remove deleted meshes
       for (const [id, entry] of volumeMeshes.entries()) {
         if (!nextIds.has(id)) {
           if (transformControls.object === entry.mesh) {
@@ -490,7 +693,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         }
       }
 
-      // Add or update existing meshes
       for (const vol of list) {
         const meta = CATEGORY_META[vol.category] ?? CATEGORY_META.solid;
         const isSelected = vol.id === activeSelectedId;
@@ -546,25 +748,125 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         edgeMat.opacity = isSelected ? 1 : 0.7;
       }
 
-      // Attach or detach gizmo
-      if (activeMode === 'select' && activeSelectedId) {
-        const selEntry = volumeMeshes.get(activeSelectedId);
-        if (selEntry) {
-          if (transformControls.object !== selEntry.mesh) {
-            transformControls.attach(selEntry.mesh);
-          }
-        } else {
-          transformControls.detach();
-        }
-      } else {
-        transformControls.detach();
-      }
-
+      attachGizmoIfSelected();
       requestRender();
     }
 
-    // TransformControls undo/redo integration
+    function syncTerrains() {
+      const list = terrainsRef.current;
+      const nextIds = new Set(list.map((t) => t.id));
+      const activeTerrId = selectedTerrainIdRef.current;
+      const mode = drawModeRef.current;
+
+      for (const [id, entry] of terrainMeshes.entries()) {
+        if (!nextIds.has(id)) {
+          if (transformControls.object === entry.mesh) {
+            transformControls.detach();
+          }
+          terrainsGroup.remove(entry.mesh);
+          entry.geo.dispose();
+          entry.mat.dispose();
+          entry.wireMat.dispose();
+          terrainMeshes.delete(id);
+        }
+      }
+
+      for (const t of list) {
+        const isSelected = t.id === activeTerrId;
+        const opacity = t.isBlend ? clamp01(t.blendAlpha ?? DEFAULT_BLEND_ALPHA) : 1;
+        const isTransparent = Boolean(t.isBlend) && opacity < 0.999;
+
+        let entry = terrainMeshes.get(t.id);
+        const topologyChanged =
+          !entry ||
+          entry.width !== t.width ||
+          entry.depth !== t.depth ||
+          entry.segmentsX !== t.segmentsX ||
+          entry.segmentsZ !== t.segmentsZ;
+
+        if (!entry) {
+          const geo = createTerrainBufferGeometry(t);
+          const mat = new THREE.MeshStandardMaterial({
+            vertexColors: true,
+            roughness: 0.84,
+            metalness: 0.06,
+            side: THREE.DoubleSide,
+            transparent: isTransparent,
+            opacity,
+            depthWrite: !isTransparent,
+          });
+          const mesh = new THREE.Mesh(geo, mat);
+          mesh.castShadow = !isSoftwareGl;
+          mesh.receiveShadow = true;
+          mesh.userData.terrainId = t.id;
+
+          const wireMat = new THREE.MeshBasicMaterial({
+            color: '#00ff00',
+            wireframe: true,
+            transparent: true,
+            opacity: 0.25,
+            polygonOffset: true,
+            polygonOffsetFactor: -1,
+            polygonOffsetUnits: -1,
+          });
+          const wireMesh = new THREE.Mesh(geo, wireMat);
+          wireMesh.userData.ignoreRaycast = true;
+          mesh.add(wireMesh);
+          terrainsGroup.add(mesh);
+
+          entry = {
+            mesh,
+            wireMesh,
+            geo,
+            mat,
+            wireMat,
+            width: t.width,
+            depth: t.depth,
+            segmentsX: t.segmentsX,
+            segmentsZ: t.segmentsZ,
+          };
+          terrainMeshes.set(t.id, entry);
+        } else if (topologyChanged) {
+          const nextGeo = createTerrainBufferGeometry(t);
+          entry.mesh.geometry = nextGeo;
+          entry.wireMesh.geometry = nextGeo;
+          entry.geo.dispose();
+          entry.geo = nextGeo;
+          entry.width = t.width;
+          entry.depth = t.depth;
+          entry.segmentsX = t.segmentsX;
+          entry.segmentsZ = t.segmentsZ;
+        }
+
+        entry.mesh.position.set(t.position[0], t.position[1], t.position[2]);
+        entry.mesh.rotation.set(
+          THREE.MathUtils.degToRad(t.rotation[0]),
+          THREE.MathUtils.degToRad(t.rotation[1]),
+          THREE.MathUtils.degToRad(t.rotation[2]),
+          'XYZ'
+        );
+        entry.mesh.scale.set(1, 1, 1);
+
+        entry.mat.transparent = isTransparent;
+        entry.mat.opacity = opacity;
+        entry.mat.depthWrite = !isTransparent;
+        entry.mat.emissive.set(isSelected && mode === 'select' ? '#00ff00' : '#000000');
+        entry.mat.emissiveIntensity = isSelected && mode === 'select' ? 0.1 : 0;
+
+        const showWire = t.wireframe || (mode === 'sculpt' && (isSelected || list.length === 1));
+        entry.wireMesh.visible = showWire;
+        entry.wireMat.opacity = t.wireframe ? 0.42 : 0.16;
+
+        updateTerrainGeometryVertices(entry.geo, t);
+      }
+
+      attachGizmoIfSelected();
+      requestRender();
+    }
+
+    // TransformControls undo/redo integration for both Volumes and Terrains
     let dragBeforeTransform: VolumeTransform | null = null;
+    let dragBeforeTerrain: { position: Vec3; rotation: Vec3 } | null = null;
     let isGizmoDragging = false;
     let lastGizmoDragEndTime = 0;
 
@@ -597,6 +899,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       orbitControls.enabled = !dragging;
       const obj = transformControls.object;
       const volId = obj?.userData?.volumeId as string | undefined;
+      const terrId = obj?.userData?.terrainId as string | undefined;
 
       if (dragging && obj && volId) {
         const current = volumesRef.current.find((v) => v.id === volId);
@@ -609,7 +912,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           : readMeshTransform(obj);
       } else if (!dragging && obj && volId && dragBeforeTransform) {
         const after = readMeshTransform(obj);
-        // Clamp scale >= 0.05 on mesh
         obj.scale.set(after.scale[0], after.scale[1], after.scale[2]);
         const changed =
           dragBeforeTransform.position.some((v, i) => v !== after.position[i]) ||
@@ -619,6 +921,27 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           callbacksRef.current.onCommitTransform(volId, dragBeforeTransform, after);
         }
         dragBeforeTransform = null;
+      } else if (dragging && obj && terrId) {
+        const current = terrainsRef.current.find((t) => t.id === terrId);
+        const live = readMeshTransform(obj);
+        dragBeforeTerrain = current
+          ? { position: [...current.position], rotation: [...current.rotation] }
+          : { position: live.position, rotation: live.rotation };
+      } else if (!dragging && obj && terrId && dragBeforeTerrain) {
+        const after = readMeshTransform(obj);
+        const changed =
+          dragBeforeTerrain.position.some((v, i) => v !== after.position[i]) ||
+          dragBeforeTerrain.rotation.some((v, i) => v !== after.rotation[i]);
+        if (changed) {
+          callbacksRef.current.onCommitTerrainTransform(
+            terrId,
+            dragBeforeTerrain.position,
+            dragBeforeTerrain.rotation,
+            after.position,
+            after.rotation
+          );
+        }
+        dragBeforeTerrain = null;
       }
       requestRender();
     });
@@ -626,9 +949,13 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     transformControls.addEventListener('objectChange', () => {
       const obj = transformControls.object;
       const volId = obj?.userData?.volumeId as string | undefined;
+      const terrId = obj?.userData?.terrainId as string | undefined;
       if (isGizmoDragging && obj && volId) {
         const live = readMeshTransform(obj);
         callbacksRef.current.onLiveTransform(volId, live);
+      } else if (isGizmoDragging && obj && terrId) {
+        const live = readMeshTransform(obj);
+        callbacksRef.current.onLiveTerrainTransform(terrId, live.position, live.rotation);
       }
       requestRender();
     });
@@ -638,7 +965,11 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       const gizmo = gizmoModeRef.current;
       const step = snapStepRef.current;
 
-      transformControls.setMode(gizmo);
+      transformControls.setMode(
+        selectedTerrainIdRef.current && !selectedIdRef.current && gizmo === 'scale'
+          ? 'translate'
+          : gizmo
+      );
       if (step > 0) {
         transformControls.setTranslationSnap(step);
         transformControls.setRotationSnap(THREE.MathUtils.degToRad(15));
@@ -649,8 +980,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         transformControls.setScaleSnap(null);
       }
 
-      if (mode === 'drag') {
-        // Left mouse / 1-finger touch paints continuously; right-drag / 2-finger orbits & zooms
+      if (mode === 'drag' || mode === 'sculpt') {
         orbitControls.mouseButtons = {
           LEFT: null as unknown as THREE.MOUSE,
           MIDDLE: THREE.MOUSE.PAN,
@@ -672,27 +1002,32 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         };
       }
 
-      if (mode === 'select' && selectedIdRef.current) {
-        const selEntry = volumeMeshes.get(selectedIdRef.current);
-        if (selEntry) transformControls.attach(selEntry.mesh);
-      } else {
-        transformControls.detach();
-      }
-
+      attachGizmoIfSelected();
       updateGhost();
+      syncTerrains();
       requestRender();
     }
 
-    // Raycasting & placement preview
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
     let pointerInside = false;
     let lastHoverTargetPos: Vec3 | null = null;
     let lastHoverTargetVolId: string | null = null;
+    let lastBrushHit: { terrainId: string; point: THREE.Vector3 } | null = null;
+
     let isDrawingDrag = false;
     let strokePlane: THREE.Plane | null = null;
     let strokePendingVolumes: Omit<BlockingVolume, 'id' | 'name'>[] = [];
     const strokeCellKeys = new Set<string>();
+
+    // Sculpt stroke session state
+    let isSculpting = false;
+    let sculptTerrainId: string | null = null;
+    let sculptBeforeHeights: number[] = [];
+    let sculptLiveHeights: number[] = [];
+    let sculptModified = false;
+    let sculptFlattenHeight: number | undefined = undefined;
+
     let pointerDownScreen = { x: 0, y: 0 };
     let lastMoveStamp = 0;
 
@@ -734,7 +1069,19 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         );
       }
 
-      // Highlight hovered volume in erase mode
+      if (mode === 'sculpt' && pointerInside && lastBrushHit) {
+        const radius = Math.max(0.5, terrainBrushRef.current.radius);
+        sculptBrushGroup.visible = true;
+        sculptBrushGroup.position.set(
+          lastBrushHit.point.x,
+          lastBrushHit.point.y + 0.08,
+          lastBrushHit.point.z
+        );
+        brushRingMesh.scale.set(radius, 1, radius);
+      } else {
+        sculptBrushGroup.visible = false;
+      }
+
       for (const [id, entry] of volumeMeshes.entries()) {
         if (mode === 'erase' && id === lastHoverTargetVolId) {
           entry.mat.emissive.set('#ef4444');
@@ -753,11 +1100,42 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       requestRender();
     }
 
+    function raycastTerrainSurface(
+      clientX: number,
+      clientY: number,
+      preferredTerrainId?: string | null
+    ): { terrainId: string; point: THREE.Vector3 } | null {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointerNdc, camera);
+
+      const targets: THREE.Object3D[] = [];
+      if (preferredTerrainId && terrainMeshes.has(preferredTerrainId)) {
+        targets.push(terrainMeshes.get(preferredTerrainId)!.mesh);
+      } else {
+        for (const entry of terrainMeshes.values()) {
+          targets.push(entry.mesh);
+        }
+      }
+
+      if (targets.length === 0) return null;
+      const hits = raycaster.intersectObjects(targets, false);
+      if (hits.length === 0) return null;
+      const tid = hits[0].object.userData.terrainId as string;
+      return { terrainId: tid, point: hits[0].point.clone() };
+    }
+
     function computeRaycastTarget(
       clientX: number,
       clientY: number,
       planeOverride: THREE.Plane | null = null
-    ): { placementPos: Vec3 | null; hitVolumeId: string | null; hitYPlane: number | null } {
+    ): {
+      placementPos: Vec3 | null;
+      hitVolumeId: string | null;
+      hitTerrainId: string | null;
+      hitYPlane: number | null;
+    } {
       const rect = renderer.domElement.getBoundingClientRect();
       pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
       pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
@@ -767,64 +1145,90 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       const cfg = configRef.current;
       const step = snapStepRef.current;
 
-      // In stroke plane-lock mode (drag / hover paint), intersect the locked horizontal plane
       if (planeOverride) {
         const hitPt = new THREE.Vector3();
         if (raycaster.ray.intersectPlane(planeOverride, hitPt)) {
           const sx = step > 0 ? Math.round(hitPt.x / step) * step : hitPt.x;
           const sz = step > 0 ? Math.round(hitPt.z / step) * step : hitPt.z;
-          const pos = computeGroundPlacementPosition(
-            _vec3.set(sx, 0, sz),
-            cfg,
-            step
-          );
-          // Adjust Y to the locked plane height if plane wasn't Y=0
+          const pos = computeGroundPlacementPosition(_vec3.set(sx, 0, sz), cfg, step);
           const planeY = -planeOverride.constant;
           pos[1] = Number((pos[1] + planeY).toFixed(3));
-          return { placementPos: pos, hitVolumeId: null, hitYPlane: planeY };
+          return { placementPos: pos, hitVolumeId: null, hitTerrainId: null, hitYPlane: planeY };
         }
-        return { placementPos: null, hitVolumeId: null, hitYPlane: null };
+        return { placementPos: null, hitVolumeId: null, hitTerrainId: null, hitYPlane: null };
       }
 
       const meshTargets: THREE.Object3D[] = [];
       for (const entry of volumeMeshes.values()) {
         meshTargets.push(entry.mesh);
       }
+      const terrTargets: THREE.Object3D[] = [];
+      for (const entry of terrainMeshes.values()) {
+        terrTargets.push(entry.mesh);
+      }
 
-      if (mode === 'select' || mode === 'erase') {
+      if (mode === 'erase') {
         const hits = raycaster.intersectObjects(meshTargets, false);
         if (hits.length > 0) {
           const volId = hits[0].object.userData.volumeId as string;
-          return { placementPos: null, hitVolumeId: volId, hitYPlane: null };
+          return { placementPos: null, hitVolumeId: volId, hitTerrainId: null, hitYPlane: null };
         }
-        return { placementPos: null, hitVolumeId: null, hitYPlane: null };
+        return { placementPos: null, hitVolumeId: null, hitTerrainId: null, hitYPlane: null };
       }
 
-      // Placement modes: raycast cubes + ground plane
-      const targets = [...meshTargets, groundMesh];
+      if (mode === 'select') {
+        const hits = raycaster.intersectObjects([...meshTargets, ...terrTargets], false);
+        if (hits.length > 0) {
+          const obj = hits[0].object;
+          if (obj.userData.volumeId) {
+            return {
+              placementPos: null,
+              hitVolumeId: obj.userData.volumeId as string,
+              hitTerrainId: null,
+              hitYPlane: null,
+            };
+          }
+          if (obj.userData.terrainId) {
+            return {
+              placementPos: null,
+              hitVolumeId: null,
+              hitTerrainId: obj.userData.terrainId as string,
+              hitYPlane: null,
+            };
+          }
+        }
+        return { placementPos: null, hitVolumeId: null, hitTerrainId: null, hitYPlane: null };
+      }
+
+      // Placement modes: raycast cubes + terrains + ground plane
+      const targets = [...meshTargets, ...terrTargets, groundMesh];
       const hits = raycaster.intersectObjects(targets, false);
       if (hits.length === 0) {
-        return { placementPos: null, hitVolumeId: null, hitYPlane: null };
+        return { placementPos: null, hitVolumeId: null, hitTerrainId: null, hitYPlane: null };
       }
 
       const first = hits[0];
-      if (first.object === groundMesh) {
+      if (first.object === groundMesh || first.object.userData.terrainId) {
         const pos = computeGroundPlacementPosition(first.point, cfg, step);
-        return { placementPos: pos, hitVolumeId: null, hitYPlane: 0 };
+        return {
+          placementPos: pos,
+          hitVolumeId: null,
+          hitTerrainId: (first.object.userData.terrainId as string) || null,
+          hitYPlane: first.point.y,
+        };
       }
 
       const hitVolId = first.object.userData.volumeId as string;
       const hitVol = volumesRef.current.find((v) => v.id === hitVolId);
       if (!hitVol || !first.face) {
-        return { placementPos: null, hitVolumeId: hitVolId, hitYPlane: null };
+        return { placementPos: null, hitVolumeId: hitVolId, hitTerrainId: null, hitYPlane: null };
       }
 
-      // Convert local face normal to world normal
       _normalMat.getNormalMatrix(first.object.matrixWorld);
       _normal.copy(first.face.normal).applyMatrix3(_normalMat).normalize();
 
       const pos = computeFacePlacementPosition(hitVol, _normal, cfg, step);
-      return { placementPos: pos, hitVolumeId: hitVolId, hitYPlane: null };
+      return { placementPos: pos, hitVolumeId: hitVolId, hitTerrainId: null, hitYPlane: null };
     }
 
     function tryAddToStroke(pos: Vec3) {
@@ -832,7 +1236,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       const key = getPlacementCellKey(pos, cfg.scale, cfg.rotation);
       if (strokeCellKeys.has(key)) return;
 
-      // Also check existing scene cubes to avoid exact overlap on move draw
       const alreadyExists = volumesRef.current.some(
         (v) => getPlacementCellKey(v.position, v.scale, v.rotation) === key
       );
@@ -845,19 +1248,13 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       const item = buildVolumeItemFromConfig(cfg, pos);
 
       if (drawModeRef.current === 'drag') {
-        // Group drag stroke into a single undoable batch on pointerup, while placing live!
         strokePendingVolumes.push(item);
-        // Immediate visual placement for responsive drawing
         callbacksRef.current.onPlaceBatch([item], '__LIVE_STROKE_CHUNK__');
       } else {
-        // Hover move draw places immediately as single undoable step (or small batch)
         callbacksRef.current.onPlaceBatch([item], 'Move Draw Block');
       }
     }
 
-    // Track continuous drag stroke for single clean Undo entry!
-    // Actually, even simpler: in `drag` mode, we show a temporary preview mesh group during the drag,
-    // and commit the entire stroke in one `onPlaceBatch` call on pointerup! That way Undo/Redo stays 100% atomic!
     const dragStrokePreviewGroup = new THREE.Group();
     scene.add(dragStrokePreviewGroup);
 
@@ -897,6 +1294,24 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       requestRender();
     }
 
+    function applyLiveSculptDab(terrainId: string, hitPoint: THREE.Vector3) {
+      const terrain = terrainsRef.current.find((t) => t.id === terrainId);
+      const entry = terrainMeshes.get(terrainId);
+      if (!terrain || !entry) return;
+      const { modified } = applyTerrainBrushStroke(
+        terrain,
+        sculptLiveHeights,
+        hitPoint,
+        terrainBrushRef.current,
+        sculptFlattenHeight
+      );
+      if (modified) {
+        sculptModified = true;
+        updateTerrainGeometryVertices(entry.geo, terrain, sculptLiveHeights);
+        requestRender();
+      }
+    }
+
     const onPointerEnter = () => {
       pointerInside = true;
     };
@@ -905,12 +1320,37 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       pointerInside = false;
       lastHoverTargetPos = null;
       lastHoverTargetVolId = null;
+      lastBrushHit = null;
       updateGhost();
     };
 
     const onPointerDown = (e: PointerEvent) => {
       if (isGizmoDragging) return;
       pointerDownScreen = { x: e.clientX, y: e.clientY };
+
+      if (e.button === 0 && drawModeRef.current === 'sculpt') {
+        const hit = raycastTerrainSurface(e.clientX, e.clientY, selectedTerrainIdRef.current);
+        const fallbackHit = hit ?? raycastTerrainSurface(e.clientX, e.clientY, null);
+        if (fallbackHit) {
+          const targetTerrain = terrainsRef.current.find((t) => t.id === fallbackHit.terrainId);
+          if (targetTerrain) {
+            if (selectedTerrainIdRef.current !== targetTerrain.id) {
+              callbacksRef.current.onSelectTerrain(targetTerrain.id);
+            }
+            isSculpting = true;
+            sculptTerrainId = targetTerrain.id;
+            sculptBeforeHeights = [...targetTerrain.heights];
+            sculptLiveHeights = [...targetTerrain.heights];
+            sculptModified = false;
+            sculptFlattenHeight =
+              terrainBrushRef.current.tool === 'flatten' ? fallbackHit.point.y : undefined;
+            lastBrushHit = fallbackHit;
+            applyLiveSculptDab(targetTerrain.id, fallbackHit.point);
+            updateGhost();
+          }
+        }
+        return;
+      }
 
       if (e.button === 0 && drawModeRef.current === 'drag') {
         isDrawingDrag = true;
@@ -919,7 +1359,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         clearDragStrokePreviews();
 
         const res = computeRaycastTarget(e.clientX, e.clientY, null);
-        // Lock drag stroke to the ground plane (or horizontal plane of hit) so drag paints cleanly!
         const hitY = res.hitYPlane !== null ? res.hitYPlane : 0;
         strokePlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -hitY);
 
@@ -948,13 +1387,27 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       if (isGizmoDragging) return;
 
       const mode = drawModeRef.current;
+
+      if (mode === 'sculpt') {
+        const hit = raycastTerrainSurface(
+          e.clientX,
+          e.clientY,
+          isSculpting ? sculptTerrainId : null
+        );
+        lastBrushHit = hit;
+        if (isSculpting && sculptTerrainId && hit) {
+          applyLiveSculptDab(sculptTerrainId, hit.point);
+        }
+        updateGhost();
+        return;
+      }
+
       const activePlane = isDrawingDrag && mode === 'drag' ? strokePlane : null;
       const res = computeRaycastTarget(e.clientX, e.clientY, activePlane);
       lastHoverTargetPos = res.placementPos;
       lastHoverTargetVolId = res.hitVolumeId;
       updateGhost();
 
-      // Drag Draw (Left button held)
       if (isDrawingDrag && mode === 'drag' && res.placementPos) {
         const cfg = configRef.current;
         const key = getPlacementCellKey(res.placementPos, cfg.scale, cfg.rotation);
@@ -971,13 +1424,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         }
       }
 
-      // Free Hover Move Draw (no mouse button held, not paused, not orbiting)
-      if (
-        mode === 'hover' &&
-        !hoverPausedRef.current &&
-        e.buttons === 0
-      ) {
-        // Lock to ground plane (Y=0) for predictable mouse-move painting
+      if (mode === 'hover' && !hoverPausedRef.current && e.buttons === 0) {
         const groundPlaneOnly = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
         const groundRes = computeRaycastTarget(e.clientX, e.clientY, groundPlaneOnly);
         if (groundRes.placementPos) {
@@ -990,6 +1437,27 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
     const onPointerUp = (e: PointerEvent) => {
       if (e.button !== 0) return;
+
+      if (isSculpting) {
+        isSculpting = false;
+        const tid = sculptTerrainId;
+        const modified = sculptModified;
+        const beforeH = sculptBeforeHeights;
+        const afterH = sculptLiveHeights;
+        sculptTerrainId = null;
+        sculptFlattenHeight = undefined;
+        if (tid && modified) {
+          const tName = terrainsRef.current.find((t) => t.id === tid)?.name ?? 'Terrain';
+          const toolName = terrainBrushRef.current.tool;
+          callbacksRef.current.onCommitTerrainSculpt(
+            tid,
+            beforeH,
+            afterH,
+            `Sculpt ${toolName} (${tName})`
+          );
+        }
+        return;
+      }
 
       if (isDrawingDrag) {
         isDrawingDrag = false;
@@ -1019,7 +1487,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       const dy = e.clientY - pointerDownScreen.y;
       const movedPx = Math.hypot(dx, dy);
       const tapThreshold = e.pointerType === 'touch' ? 12 : 5;
-      if (movedPx > tapThreshold) return; // Ignore orbit drags
+      if (movedPx > tapThreshold) return;
 
       const mode = drawModeRef.current;
       const res = computeRaycastTarget(e.clientX, e.clientY, null);
@@ -1037,7 +1505,13 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           );
         }
       } else if (mode === 'select') {
-        callbacksRef.current.onSelectVolume(res.hitVolumeId);
+        if (res.hitVolumeId) {
+          callbacksRef.current.onSelectVolume(res.hitVolumeId);
+        } else if (res.hitTerrainId) {
+          callbacksRef.current.onSelectTerrain(res.hitTerrainId);
+        } else {
+          callbacksRef.current.onSelectVolume(null);
+        }
       } else if (mode === 'erase') {
         if (res.hitVolumeId) {
           callbacksRef.current.onDeleteVolume(res.hitVolumeId);
@@ -1082,6 +1556,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
     sceneSyncRef.current = {
       syncVolumes,
+      syncTerrains,
       updateGrid,
       updateModeControls,
       updateGhost,
@@ -1090,6 +1565,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
     updateGrid();
     syncVolumes();
+    syncTerrains();
     updateModeControls();
 
     if (!isSoftwareGl) {
@@ -1118,6 +1594,9 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       groundMat.dispose();
       ghostMat.dispose();
       ghostEdgeMat.dispose();
+      brushRingGeo.dispose();
+      brushCenterGeo.dispose();
+      brushRingMat.dispose();
       envTarget.dispose();
 
       for (const entry of volumeMeshes.values()) {
@@ -1126,6 +1605,13 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       }
       volumeMeshes.clear();
 
+      for (const entry of terrainMeshes.values()) {
+        entry.geo.dispose();
+        entry.mat.dispose();
+        entry.wireMat.dispose();
+      }
+      terrainMeshes.clear();
+
       renderer.dispose();
       if (el.parentNode === container) {
         container.removeChild(el);
@@ -1133,28 +1619,27 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     };
   }, []);
 
-  // Sync volumes & selection
   useEffect(() => {
     sceneSyncRef.current?.syncVolumes();
   }, [volumes, selectedId]);
 
-  // Sync grid & snap
+  useEffect(() => {
+    sceneSyncRef.current?.syncTerrains();
+  }, [terrains, selectedTerrainId]);
+
   useEffect(() => {
     sceneSyncRef.current?.updateGrid();
     sceneSyncRef.current?.updateModeControls();
   }, [snapStep, showGrid]);
 
-  // Sync draw mode & gizmo mode
   useEffect(() => {
     sceneSyncRef.current?.updateModeControls();
-  }, [drawMode, gizmoMode, hoverDrawPaused]);
+  }, [drawMode, gizmoMode, hoverDrawPaused, selectedId, selectedTerrainId]);
 
-  // Sync ghost preview when placement config changes
   useEffect(() => {
     sceneSyncRef.current?.updateGhost();
-  }, [placementConfig]);
+  }, [placementConfig, terrainBrush]);
 
-  // Trigger camera presets
   useEffect(() => {
     if (cameraPresetRequest) {
       sceneSyncRef.current?.animateToPreset(cameraPresetRequest.preset);
@@ -1166,7 +1651,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       <div
         ref={mountRef}
         className="w-full h-full cursor-crosshair"
-        aria-label="3D Blocking Volume Viewport"
+        aria-label="3D Blocking Volume & Terrain Viewport"
       />
       {contextLost && (
         <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-[#0e1015]/95 text-center p-6">

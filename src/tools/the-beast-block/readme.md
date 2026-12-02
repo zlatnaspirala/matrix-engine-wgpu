@@ -51,12 +51,16 @@ When authoring levels for **The Beast** (`matrix-engine-wgpu`) alongside **Mixam
   - `hazard` — Damage / lava / kill volume
   - `obj` — Wavefront `.obj` mesh proxy with `filePath` & `texPath`
   - `glb` — glTF `.glb` mesh proxy with `filePath` & `texPath`
-- **Drawing & Transform Tools:**
-  - **Click**, **Drag**, **Move (Hover Paint)**, **Transform** (`G` Move / `R` Rotate / `S` Scale gizmos), and **Erase** modes.
+- **Drawing, Sculpting & Transform Tools:**
+  - **Click**, **Drag**, **Move (Hover Paint)**, **Transform** (`G` Move / `R` Rotate / `S` Scale gizmos), **Erase**, and **Sculpt** (`6`) modes.
   - Pre-placement **Brush** transform (`positionOffset`, `rotation`, `scale`), quick size presets, and ground grid snapping (`Free`, `0.25`, `0.5`, `1`, `2`).
-- **Full Undo / Redo Stack:** Tracks placement, transforms, deletions, category switches, material/physics edits, and map imports (`Ctrl+Z` / `Ctrl+Y`).
+- **Heightfields / Terrains Editor:**
+  - Side-by-side **Add terrains** header presets: **Flat Heightfield**, **Rolling Hills**, **Canyon Basin**, **Terraced Plateaus**, and **Mountain Ridge**.
+  - Interactive 3D brush sculpting (**Raise**, **Lower**, **Smooth**, **Flatten**, **Noise**) with adjustable world **Radius**, **Strength**, and live brush ring indicator.
+  - Editable `width`, `depth`, `segmentsX` / `segmentsZ` (bilinearly resampled), `heightScale`, `position`, `rotation`, `wireframe` overlay, `texPath`, `ambientColor`, `isBlend` / `blendAlpha`, and `Heightfield` physics collider attributes.
+- **Full Undo / Redo Stack:** Tracks placement, transforms, terrain strokes/edits, deletions, category switches, material/physics edits, and scene imports (`Ctrl+Z` / `Ctrl+Y`).
 - **Quake-Style Arena Presets:** Includes 4 large symmetric Quake-style arenas plus an asymmetric mission level (`Mission: Blackout Stronghold`).
-- **JSON Export / Import (`blocking-volumes-v1`):** Copy, download, or import `.json` level layouts directly into **The Beast** engine.
+- **JSON Export / Import (`blocking-volumes-v1`):** Copy, download, or import `.json` scenes containing both `volumes` and `terrains` heightfields directly into **The Beast** engine.
 
 ---
 
@@ -73,6 +77,7 @@ When authoring levels for **The Beast** (`matrix-engine-wgpu`) alongside **Mixam
     "rotationOrder": "XYZ"
   },
   "count": 1,
+  "terrainCount": 1,
   "volumes": [
     {
       "id": "vol_1",
@@ -96,6 +101,38 @@ When authoring levels for **The Beast** (`matrix-engine-wgpu`) alongside **Mixam
       },
       "filePath": "./res/meshes/glb/ring1.glb",
       "texPath": "./res/textures/blankgray2.webp"
+    }
+  ],
+  "terrains": [
+    {
+      "id": "terr_hills_1",
+      "name": "Rolling Hills 1",
+      "position": [0, 0, 0],
+      "rotationDeg": [0, 0, 0],
+      "rotationRad": [0, 0, 0],
+      "width": 120,
+      "depth": 120,
+      "segmentsX": 48,
+      "segmentsZ": 48,
+      "rows": 49,
+      "cols": 49,
+      "cellSizeX": 2.5,
+      "cellSizeZ": 2.5,
+      "minHeight": 0,
+      "maxHeight": 14.2,
+      "heightScale": 1,
+      "heights": [0, 0.12, "..."],
+      "ambientColor": { "r": 0.5, "g": 0.5, "b": 0.5 },
+      "isBlend": false,
+      "blendAlpha": 0.5,
+      "texPath": "./res/textures/blankgray2.webp",
+      "wireframe": false,
+      "physics": {
+        "enabled": true,
+        "mass": 0,
+        "group": 1,
+        "meshType": "Heightfield"
+      }
     }
   ]
 }
