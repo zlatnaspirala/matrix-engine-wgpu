@@ -368,9 +368,9 @@ export default class ProceduralMeshObj extends Materials {
       {arrayStride: 3 * 4, attributes: [{shaderLocation: 0, offset: 0, format: 'float32x3'}]}, // posA
       {arrayStride: 3 * 4, attributes: [{shaderLocation: 1, offset: 0, format: 'float32x3'}]}, // normalA
       {arrayStride: 2 * 4, attributes: [{shaderLocation: 2, offset: 0, format: 'float32x2'}]}, // uv
-      {arrayStride: 4 * 4, attributes: [{shaderLocation: 3, offset: 0, format: 'float32x4'}]}, // vertex color
       {arrayStride: 3 * 4, attributes: [{shaderLocation: 6, offset: 0, format: 'float32x3'}]}, // posB
       {arrayStride: 3 * 4, attributes: [{shaderLocation: 7, offset: 0, format: 'float32x3'}]}, // normalB
+      {arrayStride: 4 * 4, attributes: [{shaderLocation: 3, offset: 0, format: 'float32x4'}]}, // vertex color
     ];
   }
 
@@ -930,6 +930,7 @@ export default class ProceduralMeshObj extends Materials {
     pass.setVertexBuffer(2, this.uvBuffer);
     pass.setVertexBuffer(3, this.vertexBufferB);
     pass.setVertexBuffer(4, this.normalBufferB);
+    pass.setVertexBuffer(5, this.vertexColorBuffer);
     pass.setIndexBuffer(this.indexBuffer, 'uint16');
     pass.drawIndexed(this.indexCount);
   }
@@ -940,6 +941,7 @@ export default class ProceduralMeshObj extends Materials {
     pass.setVertexBuffer(2, this.uvBuffer);
     pass.setVertexBuffer(3, this.vertexBufferB);
     pass.setVertexBuffer(4, this.normalBufferB);
+    pass.setVertexBuffer(5, this.vertexColorBuffer);
     pass.setIndexBuffer(this.indexBuffer, 'uint16');
     pass.drawIndexedIndirect(indirectBuffer, indirectOffset);
   }
@@ -950,6 +952,7 @@ export default class ProceduralMeshObj extends Materials {
     shadowPass.setVertexBuffer(2, this.uvBuffer);
     shadowPass.setVertexBuffer(3, this.vertexBufferB);
     shadowPass.setVertexBuffer(4, this.normalBufferB);
+    shadowPass.setVertexBuffer(5, this.vertexColorBuffer);
     shadowPass.setIndexBuffer(this.indexBuffer, 'uint16');
     shadowPass.drawIndexed(this.indexCount);
   }
