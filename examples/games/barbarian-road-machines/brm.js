@@ -32,10 +32,12 @@ export var racegame = function() {
 
     async function onMeshesLoaded(meshes) {
 
-      loadMapTrace(raceGame, meshes);
+      const mapInfo = await loadMapTrace(raceGame, meshes);
+      // Spawn the car above the imported heightfield at its starting X/Z.
+      const vehicleSpawnY = mapInfo.spawnHeight + 5.2;
 
       const chassis = raceGame.addMeshObj({
-        position: {x: 0, y: 4.2, z: -10},
+        position: {x: 0, y: vehicleSpawnY - 1.0, z: -10},
         scale: [2, 2, 2],
         texturesPaths: ['./res/textures/rust.jpg'],
         name: 'cannon-car-chassis',
@@ -44,7 +46,7 @@ export var racegame = function() {
       });
 
       const wheelMeshes = [0, 1, 2, 3].map(i => raceGame.addMeshObj({
-        position: {x: 0, y: 4.5, z: -10},
+        position: {x: 0, y: vehicleSpawnY - 0.7, z: -10},
         scale: [0.2, 0.2, 0.2],
         texturesPaths: ['./res/textures/gold-1.webp'],
         name: 'cannon-car-wheel-' + i,
@@ -54,7 +56,7 @@ export var racegame = function() {
 
       const vehicleId = await raceGame.matrixPhysics.addVehicle(chassis, wheelMeshes, {
         name: 'cannon-heightfield-car',
-        position: {x: 0, y: 5.2, z: -10},
+        position: {x: 0, y: vehicleSpawnY, z: -10},
         rotation: {x: 0, y: 180, z: 0},
         scale: [2, 1, 3],
         mass: 180,
