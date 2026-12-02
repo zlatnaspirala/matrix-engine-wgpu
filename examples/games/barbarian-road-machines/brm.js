@@ -73,9 +73,9 @@ export var racegame = function() {
 
       const camera = raceGame.cameras.WASD;
       // BRM uses uneven heightfield terrain, so keep the chase camera
-      // closer and slightly higher relative to the car.
-      const CAMERA_DISTANCE = 11;
-      const CAMERA_HEIGHT = 8;
+      // close to the car with a low chase angle.
+      const CAMERA_DISTANCE = 7;
+      const CAMERA_HEIGHT = 3.5;
       const CAMERA_LOOK_HEIGHT = 2.5;
       const CAMERA_SMOOTH = 0.14;
       camera.setPitch(-0.22);
