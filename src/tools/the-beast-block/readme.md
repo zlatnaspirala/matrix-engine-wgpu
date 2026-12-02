@@ -10,6 +10,9 @@ A compact 3D blocking volume, level layout, and physics/asset metadata creator b
 
 ---
 
+## Safe zone
+- found 0 vulnerabilities
+
 ## Project Architecture & Distribution
 
 **The Beast Block** is maintained as a standalone web application at [`zlatnaspirala/the-beast-block`](https://github.com/zlatnaspirala/the-beast-block) and distributed into **The Beast** WebGPU engine ([`zlatnaspirala/matrix-engine-wgpu`](https://github.com/zlatnaspirala/matrix-engine-wgpu)) as its map/collision blockout and scene volume authoring tool. All upstream tool updates originate in `the-beast-block`.
