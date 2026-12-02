@@ -5222,6 +5222,22 @@ fn main(input: FragmentInput) -> FragOut {
       vec4f(input.fragPos, 1.0)
   );
 }`;
+var fragmentWGSLWithVertexColors = () => {
+  let source = fragmentWGSL();
+  source = source.replace(
+    "  @location(3) uv        : vec2f,\n};",
+    "  @location(3) uv        : vec2f,\n  @location(4) vertexColor: vec4f,\n};"
+  );
+  source = source.replace(
+    "  var finalColor = texColor.rgb * ( material.ambientColor + scene.globalAmbient + lightContribution);",
+    "  var finalColor = texColor.rgb * input.vertexColor.rgb * (material.ambientColor + scene.globalAmbient + lightContribution);"
+  );
+  source = source.replace(
+    "  let alpha = texColor.a * material.baseColorFactor.a;",
+    "  let alpha = texColor.a * input.vertexColor.a * material.baseColorFactor.a;"
+  );
+  return source;
+};
 
 // src/shaders/fragment.wgsl.metal.js
 var fragmentWGSLMetal = () => `override shadowDepthTextureSize: f32 = ${MEConfig.SHADOW_RES};
@@ -8720,12 +8736,15 @@ var Materials = class {
       size: materialPBRSize,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
     });
-    const baseColorFactor = [1, 1, 1, 1];
-    const metallicFactor = 0.5;
-    const roughnessFactor = 0.5;
+    const baseColorFactor = Array.isArray(material?.baseColorFactor) ? material.baseColorFactor.slice(0, 4) : [1, 1, 1, 1];
+    const metallicValue = Number(material?.metallicFactor ?? material?.metalness);
+    const roughnessValue = Number(material?.roughnessFactor ?? material?.roughness);
+    const metallicFactor = Number.isFinite(metallicValue) ? metallicValue : 0.5;
+    const roughnessFactor = Number.isFinite(roughnessValue) ? roughnessValue : 0.5;
     const effectMix = 0;
     const lightingEnabled = 1;
-    const ambientColor = [0.5, 0.5, 0.5];
+    const ambientSource = material?.ambientColor;
+    const ambientColor = Array.isArray(ambientSource) ? ambientSource.slice(0, 3) : ambientSource && typeof ambientSource === "object" ? [Number(ambientSource.r ?? 0.5), Number(ambientSource.g ?? 0.5), Number(ambientSource.b ?? 0.5)] : [0.5, 0.5, 0.5];
     const materialArray = new Float32Array([
       ...baseColorFactor,
       metallicFactor,
@@ -16392,6 +16411,7 @@ struct VertexInput {
   @location(0) position:  vec3f,
   @location(1) normal:    vec3f,
   @location(2) uv:        vec2f,
+  @location(3) color:      vec4f,
   @location(6) positionB: vec3f,
   @location(7) normalB:   vec3f,
 };
@@ -16401,6 +16421,7 @@ struct VertexOutput {
   @location(1) fragPos:   vec3f,
   @location(2) fragNorm:  vec3f,
   @location(3) uv:        vec2f,
+  @location(4) vertexColor: vec4f,
   @builtin(position) Position: vec4f,
 }
 
@@ -16490,6 +16511,7 @@ fn main(@builtin(vertex_index) vertexIndex: u32, input: VertexInput) -> VertexOu
     // output.fragNorm  = norm;
     output.fragNorm  = normalize(normalMatrix*blendedNormal);
     output.uv        = input.uv * uvScale;
+    output.vertexColor = input.color;
     return output;
   }
 
@@ -16516,6 +16538,7 @@ fn main(@builtin(vertex_index) vertexIndex: u32, input: VertexInput) -> VertexOu
   output.shadowPos = scene.lightViewProjMatrix * worldPos;
   output.fragNorm  = normalize(normalMatrix * blendedNormal);
   output.uv        = input.uv * uvScale;
+  output.vertexColor = input.color;
 
   return output;
 }
@@ -36446,6 +36469,7 @@ var ProceduralMeshObj = class extends Materials {
       this.dummyClothBuffer = o2.dummyClothBuffer;
     }
     this._o = o2;
+    this.vertexColors = Array.isArray(o2.vertexColors) || ArrayBuffer.isView(o2.vertexColors) ? Float32Array.from(o2.vertexColors) : null;
     if (o2.meshA && o2.meshB) {
       const pair = MeshMorpher.createMatchedPair(o2.meshA, o2.meshB, o2.resolutionU || 32, o2.resolutionV || 32);
       this.meshA = pair.meshA;
@@ -36457,6 +36481,9 @@ var ProceduralMeshObj = class extends Materials {
       this.meshA = this._loadGeometry(o2.geometryA);
       this.meshB = o2.geometryB ? this._loadGeometry(o2.geometryB) : this._loadGeometry(o2.geometryA);
       this._validateMorphCompatibility();
+    }
+    if (!Number.isInteger(this.vertexCount) && this.meshA) {
+      this.vertexCount = this.meshA.vertexCount;
     }
     this.morphBlend = o2.morphBlend ?? 0;
     this.morphAnimation = {
@@ -36669,6 +36696,16 @@ var ProceduralMeshObj = class extends Materials {
     this.normalBufferA = createBuffer(this.meshA.normals);
     this.normalBufferB = createBuffer(this.meshB.normals);
     this.uvBuffer = createBuffer(this.meshA.uvs);
+    const expectedColorLength = this.vertexCount * 4;
+    let vertexColors = this.vertexColors;
+    if (vertexColors && vertexColors.length !== expectedColorLength) {
+      throw new RangeError(`Procedural vertexColors must contain vertexCount * 4 values (expected ${expectedColorLength}, got ${vertexColors.length})`);
+    }
+    if (!vertexColors) {
+      vertexColors = new Float32Array(expectedColorLength);
+      vertexColors.fill(1);
+    }
+    this.vertexColorBuffer = createBuffer(vertexColors);
     this.indexCount = this.meshA.indices.length;
     this.indexBuffer = createBuffer(this.meshA.indices, GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST);
     const dummyJoints = new Uint32Array(this.vertexCount * 4).fill(0);
@@ -36685,8 +36722,10 @@ var ProceduralMeshObj = class extends Materials {
       // uv
       { arrayStride: 3 * 4, attributes: [{ shaderLocation: 6, offset: 0, format: "float32x3" }] },
       // posB
-      { arrayStride: 3 * 4, attributes: [{ shaderLocation: 7, offset: 0, format: "float32x3" }] }
+      { arrayStride: 3 * 4, attributes: [{ shaderLocation: 7, offset: 0, format: "float32x3" }] },
       // normalB
+      { arrayStride: 4 * 4, attributes: [{ shaderLocation: 3, offset: 0, format: "float32x4" }] }
+      // vertex color
     ];
   }
   _setupUniforms() {
@@ -36959,9 +36998,9 @@ var ProceduralMeshObj = class extends Materials {
   setupPipeline() {
     const pm = PipelineManager.get();
     const vertexCode = this.vertexWGSL ? this.vertexWGSL : vertexMorphWGSL();
-    const fragmentCode = this.fragmentWGSL ? this.fragmentWGSL : this.isVideo == true ? fragmentVideoWGSL() : this.getMaterial();
+    const fragmentCode = this.fragmentWGSL ? this.fragmentWGSL : this.isVideo == true ? fragmentVideoWGSL() : this.vertexColors && !this.vertexWGSL ? fragmentWGSLWithVertexColors() : this.getMaterial();
     const vertexId = this.vertexWGSL ? "custom_proc" : "proc_morph";
-    const fragmentId = this.fragmentWGSL ? "custom_frag" : this.isVideo == true ? "video" : this.material.type;
+    const fragmentId = this.fragmentWGSL ? "custom_frag" : this.isVideo == true ? "video" : this.vertexColors && !this.vertexWGSL ? `${this.material.type}_vertex_color` : this.material.type;
     const isMirror = this.material.type === "mirror";
     const isWater = this.material.type === "water";
     const isNormalMap = this.material.type === "normalmap";
@@ -37148,6 +37187,7 @@ var ProceduralMeshObj = class extends Materials {
     this.normalBufferA?.destroy();
     this.normalBufferB?.destroy();
     this.uvBuffer?.destroy();
+    this.vertexColorBuffer?.destroy();
     this.indexBuffer?.destroy();
     this._setupBuffers();
     this.setMorphBlend(0);
@@ -37204,6 +37244,7 @@ var ProceduralMeshObj = class extends Materials {
     pass.setVertexBuffer(2, this.uvBuffer);
     pass.setVertexBuffer(3, this.vertexBufferB);
     pass.setVertexBuffer(4, this.normalBufferB);
+    pass.setVertexBuffer(5, this.vertexColorBuffer);
     pass.setIndexBuffer(this.indexBuffer, "uint16");
     pass.drawIndexed(this.indexCount);
   }
@@ -37213,6 +37254,7 @@ var ProceduralMeshObj = class extends Materials {
     pass.setVertexBuffer(2, this.uvBuffer);
     pass.setVertexBuffer(3, this.vertexBufferB);
     pass.setVertexBuffer(4, this.normalBufferB);
+    pass.setVertexBuffer(5, this.vertexColorBuffer);
     pass.setIndexBuffer(this.indexBuffer, "uint16");
     pass.drawIndexedIndirect(indirectBuffer, indirectOffset);
   };
@@ -37222,6 +37264,7 @@ var ProceduralMeshObj = class extends Materials {
     shadowPass.setVertexBuffer(2, this.uvBuffer);
     shadowPass.setVertexBuffer(3, this.vertexBufferB);
     shadowPass.setVertexBuffer(4, this.normalBufferB);
+    shadowPass.setVertexBuffer(5, this.vertexColorBuffer);
     shadowPass.setIndexBuffer(this.indexBuffer, "uint16");
     shadowPass.drawIndexed(this.indexCount);
   }
@@ -46127,11 +46170,22 @@ async function loadMapTrace(raceGame, meshes) {
     }
     const heightScale = Number.isFinite(Number(terrain.heightScale)) ? Number(terrain.heightScale) : 1;
     const heightData = Float32Array.from(terrain.heights, (value) => Number(value) * heightScale);
+    let vertexColors = null;
+    const exportedVertexColors = terrain.material?.vertexColors;
+    if (terrain.material?.colorMode === "height-gradient-vertex-colors") {
+      const expectedCount = columns * rows;
+      if (!exportedVertexColors || exportedVertexColors.count !== expectedCount || !Array.isArray(exportedVertexColors.data) || exportedVertexColors.data.length !== expectedCount * 4) {
+        throw new Error(`Invalid terrain vertex colors for ${terrain.name || terrain.id || i}: expected ${expectedCount} RGBA colors`);
+      }
+      vertexColors = Float32Array.from(exportedVertexColors.data);
+    }
     const positionArray = terrain.position || [0, 0, 0];
     const rotationArray = terrain.rotationDeg || [0, 0, 0];
     const position = { x: Number(positionArray[0]) || 0, y: Number(positionArray[1]) || 0, z: Number(positionArray[2]) || 0 };
     const rotation3 = { x: Number(rotationArray[0]) || 0, y: Number(rotationArray[1]) || 0, z: Number(rotationArray[2]) || 0 };
     const elementSize = elementSizeX;
+    const exportedMaterial = terrain.material?.materialParameters || {};
+    const exportedAmbient = exportedMaterial.ambientColor || { r: 0.5, g: 0.5, b: 0.5 };
     const terrainMesh = raceGame.addProceduralMeshObj({
       name: `brm-exported-heightfield-${terrain.id || i}`,
       position,
@@ -46143,8 +46197,18 @@ async function loadMapTrace(raceGame, meshes) {
         segments: columns - 1,
         options: { heightData, columns, rows, elementSize }
       },
-      texturesPaths: [terrain.texPath || "./res/textures/blankgray2.webp"],
-      material: { type: "standard" },
+      // No albedo texture: the exported vertex colors are the terrain's base color.
+      vertexColors,
+      material: {
+        type: "standard",
+        metalness: Number(exportedMaterial.metalness ?? 0.5),
+        roughness: Number(exportedMaterial.roughness ?? 0.5),
+        ambientColor: [
+          Number(exportedAmbient.r ?? 0.5),
+          Number(exportedAmbient.g ?? 0.5),
+          Number(exportedAmbient.b ?? 0.5)
+        ]
+      },
       physics: {
         enabled: terrain.physics?.enabled !== false,
         geometry: "Heightfield",
@@ -46177,22 +46241,6 @@ async function loadMapTrace(raceGame, meshes) {
       spawnHeight = position.y + h0 + (h1 - h0) * tz;
     }
     await terrainMesh.ready;
-  }
-  if (ground1) {
-    const checker = ground1.createCheckerboardTexture(
-      256,
-      128,
-      [0, 50, 50, 255],
-      [20, 200, 200, 255]
-    );
-    const sampler = raceGame.device.createSampler({
-      magFilter: "nearest",
-      minFilter: "nearest",
-      addressModeU: "repeat",
-      addressModeV: "repeat"
-    });
-    ground1.changeTexture(checker, sampler);
-    ground1.setUVScale(12, 12);
   }
   raceGame.physicsBodiesGeneratorWall(
     "standard",
@@ -46269,8 +46317,8 @@ var racegame = function() {
         }
       });
       const camera = raceGame.cameras.WASD;
-      const CAMERA_DISTANCE = 7;
-      const CAMERA_HEIGHT = 3.5;
+      const CAMERA_DISTANCE = 6;
+      const CAMERA_HEIGHT = 3;
       const CAMERA_LOOK_HEIGHT = 2.5;
       const CAMERA_SMOOTH = 0.14;
       camera.setPitch(-0.22);
@@ -46314,12 +46362,13 @@ var racegame = function() {
         }
       });
       const carFollowLight = raceGame.lightContainer[0];
-      carFollowLight.setIntensity(10);
+      carFollowLight.setIntensity(123);
+      carFollowLight.setRange(50);
       carFollowLight.innerCutoff = 0.88;
       carFollowLight.outerCutoff = 0.72;
       carFollowLight.updater.push(() => {
         const p = chassis.position;
-        carFollowLight.setPosition(p.x, p.y + 12, p.z);
+        carFollowLight.setPosition(p.x, p.y + 22, p.z);
         carFollowLight.setTarget(p.x, p.y, p.z);
       });
       raceGame.canvas.addEventListener("ray.hit.event", (e) => {
@@ -46335,8 +46384,8 @@ var racegame = function() {
       raceGame.bloomPass.setBlurRadius(1.2);
       const NUM_LIGHTS = 6;
       const SNAKE_SPEED = 0.8;
-      const SNAKE_SPACING = 0.35;
-      const LIGHT_HEIGHT = 55;
+      const SNAKE_SPACING = 10.35;
+      const LIGHT_HEIGHT = 200;
       const CENTER = { x: 0, z: -10 };
       const LIGHT_COLORS = [
         [111, 0.1, 0.05],
@@ -46387,7 +46436,8 @@ var racegame = function() {
         light.color = LIGHT_COLORS[i];
         light.innerCutoff = 0.97 - i / NUM_LIGHTS * 0.05;
         light.outerCutoff = 0.92 - i / NUM_LIGHTS * 0.05;
-        light.setIntensity(4 * fade);
+        light.setIntensity(20 * fade);
+        light.setRange(200);
         light._phase = phaseOffset;
         const initialPos = PATHS[currentPathKey](0, CENTER);
         light.setPosition(initialPos.x, LIGHT_HEIGHT, initialPos.z);

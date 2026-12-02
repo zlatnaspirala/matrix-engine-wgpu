@@ -5,6 +5,8 @@ import {addRaycastsListener} from "../../../src/engine/raycast.js";
 import {isMobile, PATHS, sleep} from "../../../src/engine/utils.js";
 import {loadMapTrace} from "./map-trace.js";
 
+// https://heyheythere.itch.io/vehicle-sfx
+
 let ground1;
 
 export var racegame = function() {
@@ -76,8 +78,8 @@ export var racegame = function() {
       const camera = raceGame.cameras.WASD;
       // BRM uses uneven heightfield terrain, so keep the chase camera
       // close to the car with a low chase angle.
-      const CAMERA_DISTANCE = 7;
-      const CAMERA_HEIGHT = 3.5;
+      const CAMERA_DISTANCE = 6;
+      const CAMERA_HEIGHT = 3;
       const CAMERA_LOOK_HEIGHT = 2.5;
       const CAMERA_SMOOTH = 0.14;
       camera.setPitch(-0.22);
@@ -133,12 +135,13 @@ export var racegame = function() {
 
       // Spotlight 0 follows the car; keep the six animated road lights separate.
       const carFollowLight = raceGame.lightContainer[0];
-      carFollowLight.setIntensity(10);
+      carFollowLight.setIntensity(123);
+      carFollowLight.setRange(50);
       carFollowLight.innerCutoff = 0.88;
       carFollowLight.outerCutoff = 0.72;
       carFollowLight.updater.push(() => {
         const p = chassis.position;
-        carFollowLight.setPosition(p.x, p.y + 12, p.z);
+        carFollowLight.setPosition(p.x, p.y + 22, p.z);
         carFollowLight.setTarget(p.x, p.y, p.z);
       });
 
@@ -165,8 +168,8 @@ export var racegame = function() {
 
       const NUM_LIGHTS = 6;
       const SNAKE_SPEED = 0.8;
-      const SNAKE_SPACING = 0.35;
-      const LIGHT_HEIGHT = 55;
+      const SNAKE_SPACING = 10.35;
+      const LIGHT_HEIGHT = 200;
       const CENTER = {x: 0, z: -10};
 
       const LIGHT_COLORS = [
@@ -210,7 +213,8 @@ export var racegame = function() {
         light.color = LIGHT_COLORS[i];
         light.innerCutoff = 0.97 - (i / NUM_LIGHTS) * 0.05; // 0.97 → 0.92
         light.outerCutoff = 0.92 - (i / NUM_LIGHTS) * 0.05; // 0.92 → 0.87
-        light.setIntensity(4 * fade);
+        light.setIntensity(20 * fade);
+        light.setRange(200);
         light._phase = phaseOffset;
         const initialPos = PATHS[currentPathKey](0, CENTER);
         light.setPosition(initialPos.x, LIGHT_HEIGHT, initialPos.z);

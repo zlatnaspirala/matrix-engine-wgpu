@@ -3306,8 +3306,8 @@
       ],
       "ambientColor": {
         "r": 0.5,
-        "g": 0.5,
-        "b": 0.5
+        "g": 10.5,
+        "b": 10.5
       },
       "isBlend": false,
       "blendAlpha": 0.5,
