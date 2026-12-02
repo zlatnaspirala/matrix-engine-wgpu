@@ -8,70 +8,122 @@ export let ground1;
 
 
 export async function loadMapTrace(raceGame, meshes) {
+  const loader = new BlockLoader(raceGame, meshes.cube);
+  const blockMapUrl = new URL('./res/blocking-map/test-export.json', window.location.href);
+  const blockMapResponse = await fetch(blockMapUrl);
+  if(!blockMapResponse.ok) {
+    throw new Error(`Unable to load BRM block map: ${blockMapResponse.status}`);
+  }
+  loader.load(await blockMapResponse.json(), {mode: 'physics', mass: 0});
 
+  // The Beast Block exports height samples in row-major order (z * cols + x).
+  // Keep the exact same Float32Array for render geometry and native physics.
+  const terrainUrl = new URL('./terrain.json', import.meta.url);
+  const terrainResponse = await fetch(terrainUrl);
+  if(!terrainResponse.ok) {
+    throw new Error(`Unable to load BRM terrain.json: ${terrainResponse.status}`);
+  }
+  const terrainExport = await terrainResponse.json();
+  if(!Array.isArray(terrainExport.terrains) || terrainExport.terrains.length === 0) {
+    throw new Error('BRM terrain.json contains no exported terrains');
+  }
 
-  const loader = new BlockLoader(
-    raceGame,
-    meshes.cube
-  );
+  const terrains = terrainExport.terrains;
+  let spawnHeight = 0;
+  const spawnX = 0, spawnZ = -10;
 
-  const response = await fetch('./res/blocking-map/test-export.json');
-  const mapData = await response.json();
+  for(let i = 0; i < terrains.length; i++) {
+    const terrain = terrains[i];
+    const columns = Number(terrain.cols ?? terrain.segmentsX + 1);
+    const rows = Number(terrain.rows ?? terrain.segmentsZ + 1);
+    const elementSizeX = Number(terrain.cellSizeX);
+    const elementSizeZ = Number(terrain.cellSizeZ);
+    if(!Number.isInteger(columns) || !Number.isInteger(rows) ||
+      columns < 2 || rows < 2 || !Array.isArray(terrain.heights) ||
+      terrain.heights.length !== columns * rows) {
+      throw new Error(`Invalid exported heightfield grid: ${terrain.name || terrain.id || i}`);
+    }
+    if(!Number.isFinite(elementSizeX) || elementSizeX <= 0 ||
+      !Number.isFinite(elementSizeZ) || elementSizeZ <= 0 ||
+      Math.abs(elementSizeX - elementSizeZ) > 0.0001) {
+      throw new Error('BRM heightfields currently require matching positive X/Z cell sizes');
+    }
 
-  loader.load(mapData, {
-    mode: 'physics',
-    mass: 0
-  });
+    const heightScale = Number.isFinite(Number(terrain.heightScale)) ? Number(terrain.heightScale) : 1;
+    const heightData = Float32Array.from(terrain.heights, value => Number(value) * heightScale);
+    const positionArray = terrain.position || [0, 0, 0];
+    const rotationArray = terrain.rotationDeg || [0, 0, 0];
+    const position = {x: Number(positionArray[0]) || 0, y: Number(positionArray[1]) || 0, z: Number(positionArray[2]) || 0};
+    const rotation = {x: Number(rotationArray[0]) || 0, y: Number(rotationArray[1]) || 0, z: Number(rotationArray[2]) || 0};
+    const elementSize = elementSizeX;
 
-  // loadFlag(raceGame)
-  const columns = 45, rows = 45, elementSize = 21;
-
-  const terrain = GeometryFactory.create("ridge", 2, 16, {
-    columns,
-    rows,
-    elementSize
-  });
-  const heightData = new Float32Array(terrain.heightData.length);
-  // You can switch "ridge" to "rollingHills", "halfPipe", "bigHill", "valley", or "crater".
-  ground1 = raceGame.addProceduralMeshObj({
-    name: 'cannon-heightfield-visual',
-    position: {x: 0, y: 0, z: -10},
-    scale: [1, 1, 1],
-    geometryA: {
-      type: 'halfPipe',
-      options: {
+    const terrainMesh = raceGame.addProceduralMeshObj({
+      name: `brm-exported-heightfield-${terrain.id || i}`,
+      position,
+      rotation,
+      scale: [1, 1, 1],
+      geometryA: {
+        type: 'heightfield',
+        size: 1,
+        segments: columns - 1,
+        options: {heightData, columns, rows, elementSize}
+      },
+      texturesPaths: [terrain.texPath || './res/textures/blankgray2.webp'],
+      material: {type: 'standard'},
+      physics: {
+        enabled: terrain.physics?.enabled !== false,
+        geometry: 'Heightfield',
+        heightData,
         columns,
         rows,
         elementSize,
-        baseHeight: 0,
-        heightScale: 2.5 * 2
-      }
-    },
-    texturesPaths: ['res/icons/editor/chatgpt-gen-bg-inv.webp'],
-    material: {type: 'standard'},
-    physics: {enabled: true, geometry: 'Heightfield', friction: 0.9},
-    raycast: {enabled: true, radius: 1}
-  });
+        mass: Number(terrain.physics?.mass ?? 0),
+        friction: 0.9
+      },
+      raycast: {enabled: true, radius: 1}
+    });
 
-  await sleep(300);
-  const checker2 = ground1.createCheckerboardTexture(256, 128, [0, 50, 50, 255], [20, 200, 200, 255]);
-  let samplerTest = raceGame.device.createSampler({
-    magFilter: 'nearest',
-    minFilter: 'nearest',
-    addressModeU: 'repeat',
-    addressModeV: 'repeat',
-  });
-  ground1.changeTexture(checker2, samplerTest);
-  ground1.setUVScale(12, 12);
+    if(i === 0) {
+      ground1 = terrainMesh;
+      // Bilinear sample the exported surface at the car's initial X/Z.
+      const sampleX = Math.max(0, Math.min(columns - 1,
+        (spawnX - position.x) / elementSize + (columns - 1) * 0.5));
+      const sampleZ = Math.max(0, Math.min(rows - 1,
+        (spawnZ - position.z) / elementSize + (rows - 1) * 0.5));
+      const x0 = Math.floor(sampleX), z0 = Math.floor(sampleZ);
+      const x1 = Math.min(columns - 1, x0 + 1), z1 = Math.min(rows - 1, z0 + 1);
+      const tx = sampleX - x0, tz = sampleZ - z0;
+      const h00 = heightData[z0 * columns + x0], h10 = heightData[z0 * columns + x1];
+      const h01 = heightData[z1 * columns + x0], h11 = heightData[z1 * columns + x1];
+      const h0 = h00 + (h10 - h00) * tx;
+      const h1 = h01 + (h11 - h01) * tx;
+      spawnHeight = position.y + h0 + (h1 - h0) * tz;
+    }
 
+    await terrainMesh.ready;
+  }
+
+  // Preserve the existing BRM test texture on the first imported terrain.
+  if(ground1) {
+    const checker = ground1.createCheckerboardTexture(256, 128,
+      [0, 50, 50, 255], [20, 200, 200, 255]);
+    const sampler = raceGame.device.createSampler({
+      magFilter: 'nearest',
+      minFilter: 'nearest',
+      addressModeU: 'repeat',
+      addressModeV: 'repeat'
+    });
+    ground1.changeTexture(checker, sampler);
+    ground1.setUVScale(12, 12);
+  }
 
   raceGame.physicsBodiesGeneratorWall("standard",
-    {x: -4.5, y: 1, z: -10}, {x: 0, y: 0, z: 0},
-    ["./res/textures/rust.jpg",],
+    {x: -4.5, y: spawnHeight + 1, z: -10}, {x: 0, y: 0, z: 0},
+    ["./res/textures/rust.jpg"],
     'my_set_walls', "5x3", true, [1, 1, 1], 2.05, 1000, "ByZ");
 
+  return {spawnHeight, terrainCount: terrains.length};
 }
-
 
 export async function loadFlag(raceGame) {
 
