@@ -74,6 +74,9 @@ export default class Materials {
       {bytesPerRow: 4},
       [1, 1, 1]
     );
+    // Keep a valid fallback base-color texture available during pipeline rebuilds.
+    // Mesh textures can still be loading when post-processing (HZB/SSR) invalidates pipelines.
+    this.defaultBaseTexture = mrDummyTex;
     this.metallicRoughnessTextureView = mrDummyTex.createView();
     this.metallicRoughnessSampler = this.device.createSampler({
       magFilter: 'linear',
@@ -763,7 +766,8 @@ export default class Materials {
   }
 
   createBindGroupForRender(key, forceNew = false) {
-    let textureResource = this.texture0.createView();
+    const baseTexture = this.texture0 || this.defaultBaseTexture;
+    let textureResource = baseTexture.createView();
     if(this.material.useTextureFromGlb === true) {
       const material = this.skinnedNode.mesh.primitives[0].material;
       textureResource = material.baseColorTexture.imageView;
