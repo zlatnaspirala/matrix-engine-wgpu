@@ -628,7 +628,7 @@ export default class ProceduralMeshObj extends Materials {
       ? this.fragmentWGSL
       : this.isVideo == true
         ? fragmentVideoWGSL()
-        : this.vertexColors
+        : this.vertexColors && !this.vertexWGSL
           ? fragmentWGSLWithVertexColors()
           : this.getMaterial();
     const vertexId = this.vertexWGSL ? 'custom_proc' : 'proc_morph';
@@ -636,7 +636,7 @@ export default class ProceduralMeshObj extends Materials {
       ? 'custom_frag'
       : this.isVideo == true
         ? 'video'
-        : this.vertexColors
+        : this.vertexColors && !this.vertexWGSL
           ? `${this.material.type}_vertex_color`
           : this.material.type;
     const isMirror = this.material.type === 'mirror';
