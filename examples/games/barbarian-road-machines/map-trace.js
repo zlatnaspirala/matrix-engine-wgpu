@@ -68,6 +68,8 @@ export async function loadMapTrace(raceGame, meshes) {
     const position = {x: Number(positionArray[0]) || 0, y: Number(positionArray[1]) || 0, z: Number(positionArray[2]) || 0};
     const rotation = {x: Number(rotationArray[0]) || 0, y: Number(rotationArray[1]) || 0, z: Number(rotationArray[2]) || 0};
     const elementSize = elementSizeX;
+    const exportedMaterial = terrain.material?.materialParameters || {};
+    const exportedAmbient = exportedMaterial.ambientColor || {r: 0.5, g: 0.5, b: 0.5};
 
     const terrainMesh = raceGame.addProceduralMeshObj({
       name: `brm-exported-heightfield-${terrain.id || i}`,
@@ -82,7 +84,16 @@ export async function loadMapTrace(raceGame, meshes) {
       },
       // No albedo texture: the exported vertex colors are the terrain's base color.
       vertexColors,
-      material: {type: 'standard'},
+      material: {
+        type: 'standard',
+        metalness: Number(exportedMaterial.metalness ?? 0.5),
+        roughness: Number(exportedMaterial.roughness ?? 0.5),
+        ambientColor: [
+          Number(exportedAmbient.r ?? 0.5),
+          Number(exportedAmbient.g ?? 0.5),
+          Number(exportedAmbient.b ?? 0.5)
+        ]
+      },
       physics: {
         enabled: terrain.physics?.enabled !== false,
         geometry: 'Heightfield',
