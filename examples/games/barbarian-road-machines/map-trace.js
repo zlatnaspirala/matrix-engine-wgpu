@@ -2,7 +2,6 @@
 import BlockLoader from "../../../src/engine/block-loader";
 import {GeometryFactory} from "../../../src/engine/geometry-factory";
 import {MeshMorpher} from "../../../src/engine/procedural-mesh";
-import {sleep} from "../../../src/engine/utils";
 
 export let ground1;
 
