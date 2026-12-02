@@ -246,8 +246,8 @@ fn main(input: FragmentInput) -> FragOut {
 export const fragmentWGSLWithVertexColors = () => {
   let source = fragmentWGSL();
   source = source.replace(
-    '  @location(3) uv        : vec2f,\\n};',
-    '  @location(3) uv        : vec2f,\\n  @location(4) vertexColor: vec4f,\\n};'
+    '  @location(3) uv        : vec2f,\n};',
+    '  @location(3) uv        : vec2f,\n  @location(4) vertexColor: vec4f,\n};'
   );
   source = source.replace(
     '  var finalColor = texColor.rgb * ( material.ambientColor + scene.globalAmbient + lightContribution);',
