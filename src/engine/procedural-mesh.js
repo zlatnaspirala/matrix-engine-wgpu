@@ -333,6 +333,19 @@ export default class ProceduralMeshObj extends Materials {
     this.normalBufferB = createBuffer(this.meshB.normals);
     this.uvBuffer = createBuffer(this.meshA.uvs);
 
+    // Optional per-vertex RGBA colors (linear values from terrain exports).
+    // Non-colored procedural meshes use white so their existing appearance is unchanged.
+    const expectedColorLength = this.vertexCount * 4;
+    let vertexColors = this.vertexColors;
+    if(vertexColors && vertexColors.length !== expectedColorLength) {
+      throw new RangeError(`Procedural vertexColors must contain vertexCount * 4 values (expected ${expectedColorLength}, got ${vertexColors.length})`);
+    }
+    if(!vertexColors) {
+      vertexColors = new Float32Array(expectedColorLength);
+      vertexColors.fill(1);
+    }
+    this.vertexColorBuffer = createBuffer(vertexColors);
+
     this.indexCount = this.meshA.indices.length;
     this.indexBuffer = createBuffer(this.meshA.indices, GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST);
 
@@ -347,6 +360,7 @@ export default class ProceduralMeshObj extends Materials {
       {arrayStride: 3 * 4, attributes: [{shaderLocation: 0, offset: 0, format: 'float32x3'}]}, // posA
       {arrayStride: 3 * 4, attributes: [{shaderLocation: 1, offset: 0, format: 'float32x3'}]}, // normalA
       {arrayStride: 2 * 4, attributes: [{shaderLocation: 2, offset: 0, format: 'float32x2'}]}, // uv
+      {arrayStride: 4 * 4, attributes: [{shaderLocation: 3, offset: 0, format: 'float32x4'}]}, // vertex color
       {arrayStride: 3 * 4, attributes: [{shaderLocation: 6, offset: 0, format: 'float32x3'}]}, // posB
       {arrayStride: 3 * 4, attributes: [{shaderLocation: 7, offset: 0, format: 'float32x3'}]}, // normalB
     ];
