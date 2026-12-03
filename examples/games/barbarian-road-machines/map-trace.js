@@ -10,9 +10,23 @@ export async function loadMapTrace(raceGame, meshes) {
   // One parser loads the complete editor scene: blocking cubes + terrain.
   // The loader also accepts one combined scene JSON when the editor exports it.
   const mapLoader = new SceneMapLoader(raceGame, meshes);
+  // const mapInfo = await mapLoader.load({
+  //   blockingMap: new URL('./res/blocking-map/test-export.json', import.meta.url),
+  //   terrain: new URL('./res/blocking-map/terrain.json', import.meta.url),
+  //   blockingOptions: {
+  //     mode: 'physics',
+  //     mass: 0
+  //   },
+  //   terrainOptions: {
+  //     physics: {
+  //       friction: 0.9
+  //     }
+  //   },
+  //   spawn: {x: 0, z: -10}
+  // });
+
   const mapInfo = await mapLoader.load({
-    blockingMap: new URL('./res/blocking-map/test-export.json', import.meta.url),
-    terrain: new URL('./res/blocking-map/terrain.json', import.meta.url),
+    url: new URL('./res/blocking-map/scene.json', import.meta.url),
     blockingOptions: {
       mode: 'physics',
       mass: 0
