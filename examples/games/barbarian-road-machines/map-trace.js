@@ -24,7 +24,6 @@ export async function loadMapTrace(raceGame, meshes) {
   //   },
   //   spawn: {x: 0, z: -10}
   // });
-
   const mapInfo = await mapLoader.load({
     url: new URL('./res/blocking-map/scene.json', import.meta.url),
     blockingOptions: {

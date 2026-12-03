@@ -197,14 +197,14 @@ export class SceneMapLoader {
         },
         vertexColors,
         material: {
-          type: "standard",
+          type: "power",
           ...materialOptions,
-          metalness: Number(materialOptions.metalness ?? exportedMaterial.metalness ?? 0.5),
-          roughness: Number(materialOptions.roughness ?? exportedMaterial.roughness ?? 0.5),
+          metalness: Number(materialOptions.metalness ?? exportedMaterial.metalness ?? 1.5),
+          roughness: Number(materialOptions.roughness ?? exportedMaterial.roughness ?? 1.5),
           ambientColor: materialOptions.ambientColor || [
-            Number(exportedAmbient.r ?? 0.5),
-            Number(exportedAmbient.g ?? 0.5),
-            Number(exportedAmbient.b ?? 0.5)
+            Number(exportedAmbient.r ?? 1.5),
+            Number(exportedAmbient.g ?? 1.5),
+            Number(exportedAmbient.b ?? 1.5)
           ]
         },
         physics: {

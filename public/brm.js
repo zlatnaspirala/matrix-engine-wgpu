@@ -5183,9 +5183,6 @@ fn main(input: FragmentInput) -> FragOut {
   let norm = normalize(input.fragNorm);
   let viewDir = normalize(scene.cameraPos - input.fragPos);
   var materialData = getPBRMaterial(input.uv);
-  // Vertex color is terrain albedo: feed it into the PBR material before
-  // lighting, rather than multiplying the already-lit result.
-  materialData.baseColor = materialData.baseColor * input.vertexColor.rgb;
   // if (materialData.alpha < 0.01) {
   //     discard;
   // }
@@ -5232,8 +5229,12 @@ var fragmentWGSLWithVertexColors = () => {
     "  @location(3) uv        : vec2f,\n  @location(4) vertexColor: vec4f,\n};"
   );
   source = source.replace(
+    "  var materialData = getPBRMaterial(input.uv);",
+    "  var materialData = getPBRMaterial(input.uv);\n  materialData.baseColor = materialData.baseColor * input.vertexColor.rgb;"
+  );
+  source = source.replace(
     "  var finalColor = texColor.rgb * ( material.ambientColor + scene.globalAmbient + lightContribution);",
-    "  var finalColor = texColor.rgb * input.vertexColor.rgb * (material.ambientColor + scene.globalAmbient) + lightContribution;"
+    "  var finalColor = texColor.rgb * ( material.ambientColor + scene.globalAmbient + lightContribution);"
   );
   source = source.replace(
     "  let alpha = texColor.a * material.baseColorFactor.a;",
@@ -46464,14 +46465,14 @@ var SceneMapLoader = class {
         },
         vertexColors,
         material: {
-          type: "standard",
+          type: "power",
           ...materialOptions,
-          metalness: Number(materialOptions.metalness ?? exportedMaterial.metalness ?? 0.5),
-          roughness: Number(materialOptions.roughness ?? exportedMaterial.roughness ?? 0.5),
+          metalness: Number(materialOptions.metalness ?? exportedMaterial.metalness ?? 1.5),
+          roughness: Number(materialOptions.roughness ?? exportedMaterial.roughness ?? 1.5),
           ambientColor: materialOptions.ambientColor || [
-            Number(exportedAmbient.r ?? 0.5),
-            Number(exportedAmbient.g ?? 0.5),
-            Number(exportedAmbient.b ?? 0.5)
+            Number(exportedAmbient.r ?? 1.5),
+            Number(exportedAmbient.g ?? 1.5),
+            Number(exportedAmbient.b ?? 1.5)
           ]
         },
         physics: {
@@ -46703,7 +46704,7 @@ var racegame = function() {
       const NUM_LIGHTS = 6;
       const SNAKE_SPEED = 0.8;
       const SNAKE_SPACING = 10.35;
-      const LIGHT_HEIGHT = 200;
+      const LIGHT_HEIGHT = 100;
       const CENTER = { x: 0, z: -10 };
       const LIGHT_COLORS = [
         [111, 0.1, 0.05],
@@ -46746,46 +46747,6 @@ var racegame = function() {
         autoCycleIndex = (autoCycleIndex + 1) % pathNames.length;
         app.switchPath(pathNames[autoCycleIndex]);
       }, 6e3);
-      for (let i = 0; i < NUM_LIGHTS; i++) app.addLight();
-      for (let i = 0; i < NUM_LIGHTS; i++) {
-        const light = app.lightContainer[i + 1];
-        const phaseOffset = i * SNAKE_SPACING;
-        const fade = 1 - i / NUM_LIGHTS * 0.4;
-        light.color = LIGHT_COLORS[i];
-        light.innerCutoff = 0.97 - i / NUM_LIGHTS * 0.05;
-        light.outerCutoff = 0.92 - i / NUM_LIGHTS * 0.05;
-        light.setIntensity(20 * fade);
-        light.setRange(200);
-        light._phase = phaseOffset;
-        const initialPos = PATHS[currentPathKey](0, CENTER);
-        light.setPosition(initialPos.x, LIGHT_HEIGHT, initialPos.z);
-        light.setTarget(initialPos.x, 0, initialPos.z);
-        light.updater.push((light2) => {
-          const t = app.now * SNAKE_SPEED - light2._phase;
-          const cur = PATHS[currentPathKey](t, CENTER);
-          let x2, z;
-          if (nextPathKey && morphT < 1) {
-            const nxt = PATHS[nextPathKey](t, CENTER);
-            const ease = morphT * morphT * (3 - 2 * morphT);
-            x2 = cur.x + (nxt.x - cur.x) * ease;
-            z = cur.z + (nxt.z - cur.z) * ease;
-          } else {
-            if (nextPathKey && morphT >= 1) {
-              currentPathKey = nextPathKey;
-              nextPathKey = null;
-            }
-            x2 = cur.x;
-            z = cur.z;
-          }
-          light2.setPosition(x2, LIGHT_HEIGHT, z);
-          light2.setTarget(x2, 0, z);
-        });
-      }
-      app.lightContainer[1].updater.push(() => {
-        if (nextPathKey && morphT < 1) {
-          morphT = Math.min(1, morphT + 1 / 60 / MORPH_SPEED);
-        }
-      });
     }
   });
   window.app = raceGame;

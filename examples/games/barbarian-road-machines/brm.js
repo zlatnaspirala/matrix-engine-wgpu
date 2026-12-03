@@ -180,11 +180,10 @@ export var racegame = function() {
 
       // app.activateHZB()
 
-
       const NUM_LIGHTS = 6;
       const SNAKE_SPEED = 0.8;
       const SNAKE_SPACING = 10.35;
-      const LIGHT_HEIGHT = 200;
+      const LIGHT_HEIGHT = 100;
       const CENTER = {x: 0, z: -10};
 
       const LIGHT_COLORS = [
@@ -216,57 +215,59 @@ export var racegame = function() {
         app.switchPath(pathNames[autoCycleIndex]);
       }, 6000);
 
-      // ─── LIGHTS ─────────────────────────────────────────────────────────────
+      // // ─── LIGHTS ─────────────────────────────────────────────────────────────
 
-      for(let i = 0;i < NUM_LIGHTS;i++) app.addLight();
+      // for(let i = 0;i < NUM_LIGHTS;i++) app.addLight();
 
-      for(let i = 0;i < NUM_LIGHTS;i++) {
-        const light = app.lightContainer[i + 1];
-        const phaseOffset = i * SNAKE_SPACING;
-        const fade = 1.0 - (i / NUM_LIGHTS) * 0.4;
-        // const fade = 1.0 - (i / NUM_LIGHTS) * 0.6;
-        light.color = LIGHT_COLORS[i];
-        light.innerCutoff = 0.97 - (i / NUM_LIGHTS) * 0.05; // 0.97 → 0.92
-        light.outerCutoff = 0.92 - (i / NUM_LIGHTS) * 0.05; // 0.92 → 0.87
-        light.setIntensity(20 * fade);
-        light.setRange(200);
-        light._phase = phaseOffset;
-        const initialPos = PATHS[currentPathKey](0, CENTER);
-        light.setPosition(initialPos.x, LIGHT_HEIGHT, initialPos.z);
-        light.setTarget(initialPos.x, 0, initialPos.z);
+      // for(let i = 0;i < NUM_LIGHTS;i++) {
+      //   const light = app.lightContainer[i + 1];
+      //   const phaseOffset = i * SNAKE_SPACING;
+      //   const fade = 1.0 - (i / NUM_LIGHTS) * 0.4;
+      //   // const fade = 1.0 - (i / NUM_LIGHTS) * 0.6;
+      //   light.color = LIGHT_COLORS[i];
+      //   light.innerCutoff = 0.97 - (i / NUM_LIGHTS) * 0.05; // 0.97 → 0.92
+      //   light.outerCutoff = 0.92 - (i / NUM_LIGHTS) * 0.05; // 0.92 → 0.87
+      //   light.setIntensity(20 * fade);
+      //   light.setRange(200);
+      //   light._phase = phaseOffset;
+      //   const initialPos = PATHS[currentPathKey](0, CENTER);
+      //   light.setPosition(initialPos.x, LIGHT_HEIGHT, initialPos.z);
+      //   light.setTarget(initialPos.x, 0, initialPos.z);
 
-        light.updater.push((light) => {
-          const t = app.now * SNAKE_SPEED - light._phase;
-          const cur = PATHS[currentPathKey](t, CENTER);
+      //   light.updater.push((light) => {
+      //     const t = app.now * SNAKE_SPEED - light._phase;
+      //     const cur = PATHS[currentPathKey](t, CENTER);
 
-          let x, z;
-          if(nextPathKey && morphT < 1.0) {
-            const nxt = PATHS[nextPathKey](t, CENTER);
-            // Smooth ease in-out
-            const ease = morphT * morphT * (3 - 2 * morphT);
-            x = cur.x + (nxt.x - cur.x) * ease;
-            z = cur.z + (nxt.z - cur.z) * ease;
-          } else {
-            if(nextPathKey && morphT >= 1.0) {
-              currentPathKey = nextPathKey;
-              nextPathKey = null;
-            }
-            x = cur.x;
-            z = cur.z;
-          }
+      //     let x, z;
+      //     if(nextPathKey && morphT < 1.0) {
+      //       const nxt = PATHS[nextPathKey](t, CENTER);
+      //       // Smooth ease in-out
+      //       const ease = morphT * morphT * (3 - 2 * morphT);
+      //       x = cur.x + (nxt.x - cur.x) * ease;
+      //       z = cur.z + (nxt.z - cur.z) * ease;
+      //     } else {
+      //       if(nextPathKey && morphT >= 1.0) {
+      //         currentPathKey = nextPathKey;
+      //         nextPathKey = null;
+      //       }
+      //       x = cur.x;
+      //       z = cur.z;
+      //     }
 
-          light.setPosition(x, LIGHT_HEIGHT, z);
-          light.setTarget(x, 0, z);
-        });
-      }
+      //     light.setPosition(x, LIGHT_HEIGHT, z);
+      //     light.setTarget(x, 0, z);
+      //   });
+      // }
 
-      // Advance morph timer in a single updater on the first light
-      app.lightContainer[1].updater.push(() => {
-        if(nextPathKey && morphT < 1.0) {
-          morphT = Math.min(1.0, morphT + (1 / 60) / MORPH_SPEED);
-        }
-      });
+      // // Advance morph timer in a single updater on the first light
+      // app.lightContainer[1].updater.push(() => {
+      //   if(nextPathKey && morphT < 1.0) {
+      //     morphT = Math.min(1.0, morphT + (1 / 60) / MORPH_SPEED);
+      //   }
+      // });
 
+      // // ─── LIGHTS ─────────────────────────────────────────────────────────────
+      
     }
   });
   window.app = raceGame;
