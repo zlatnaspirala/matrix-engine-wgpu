@@ -13,6 +13,7 @@ import {
   X,
   Mountain,
   Paintbrush,
+  Maximize2,
 } from 'lucide-react';
 import {
   BlockingVolume,
@@ -51,9 +52,14 @@ import {
   flattenTerrainHeights,
   resampleHeights,
   smoothTerrainHeights,
+  TERRAIN_MAX_HEIGHT_SCALE,
+  TERRAIN_MAX_SEGMENTS,
+  TERRAIN_MAX_SIZE,
+  TERRAIN_MIN_SIZE,
   TERRAIN_PRESETS,
   TerrainPresetMeta,
 } from '../utils/terrainGenerators';
+import { ScaleWholeMapOptions } from './ScaleMapModal';
 
 type InspectorTab = 'config' | 'selected' | 'terrain' | 'history';
 
@@ -63,6 +69,7 @@ interface InspectorPanelProps {
   drawMode: DrawMode;
   placementConfig: PlacementConfig;
   selectedVolume: BlockingVolume | null;
+  volumeCount: number;
   terrains: TerrainMesh[];
   selectedTerrain: TerrainMesh | null;
   terrainBrush: TerrainBrushConfig;
@@ -74,6 +81,8 @@ interface InspectorPanelProps {
   onChangeTerrainBrush: (next: TerrainBrushConfig) => void;
   onSelectTerrain: (id: string) => void;
   onAddTerrainPreset: (preset: TerrainPresetMeta) => void;
+  onOpenAddTerrainModal: () => void;
+  onScaleWholeMap: (options: ScaleWholeMapOptions) => void;
   onUpdateTerrain: (id: string, before: TerrainMesh, after: TerrainMesh, label: string) => void;
   onDuplicateTerrain: (terrain: TerrainMesh) => void;
   onDeleteTerrain: (id: string) => void;
@@ -602,6 +611,7 @@ const MaterialAndAssetFields: React.FC<MaterialAndAssetFieldsProps> = ({
 
 interface TerrainEditorSectionProps {
   drawMode: DrawMode;
+  volumeCount: number;
   terrains: TerrainMesh[];
   selectedTerrain: TerrainMesh | null;
   terrainBrush: TerrainBrushConfig;
@@ -609,6 +619,8 @@ interface TerrainEditorSectionProps {
   onChangeTerrainBrush: (next: TerrainBrushConfig) => void;
   onSelectTerrain: (id: string) => void;
   onAddTerrainPreset: (preset: TerrainPresetMeta) => void;
+  onOpenAddTerrainModal: () => void;
+  onScaleWholeMap: (options: ScaleWholeMapOptions) => void;
   onUpdateTerrain: (id: string, before: TerrainMesh, after: TerrainMesh, label: string) => void;
   onDuplicateTerrain: (terrain: TerrainMesh) => void;
   onDeleteTerrain: (id: string) => void;
@@ -624,6 +636,7 @@ const SCULPT_TOOL_LIST: Array<{ id: TerrainSculptTool; label: string }> = [
 
 const TerrainEditorSection: React.FC<TerrainEditorSectionProps> = ({
   drawMode,
+  volumeCount,
   terrains,
   selectedTerrain,
   terrainBrush,
@@ -631,6 +644,8 @@ const TerrainEditorSection: React.FC<TerrainEditorSectionProps> = ({
   onChangeTerrainBrush,
   onSelectTerrain,
   onAddTerrainPreset,
+  onOpenAddTerrainModal,
+  onScaleWholeMap,
   onUpdateTerrain,
   onDuplicateTerrain,
   onDeleteTerrain,
@@ -641,6 +656,9 @@ const TerrainEditorSection: React.FC<TerrainEditorSectionProps> = ({
   const [segXDraft, setSegXDraft] = useState(String(selectedTerrain?.segmentsX ?? 48));
   const [segZDraft, setSegZDraft] = useState(String(selectedTerrain?.segmentsZ ?? 48));
   const [hScaleDraft, setHScaleDraft] = useState(String(selectedTerrain?.heightScale ?? 1));
+  const [scaleFactorDraft, setScaleFactorDraft] = useState('2');
+  const [scaleHeightsFlag, setScaleHeightsFlag] = useState(true);
+  const [scaleVolumesFlag, setScaleVolumesFlag] = useState(true);
 
   useEffect(() => {
     if (!selectedTerrain) return;
@@ -668,14 +686,64 @@ const TerrainEditorSection: React.FC<TerrainEditorSectionProps> = ({
     [selectedTerrain]
   );
 
+  const parsedMapScale = roundNum(
+    Math.min(100, Math.max(0.05, parseFloat(scaleFactorDraft) || 1)),
+    4
+  );
+
   if (terrains.length === 0 || !selectedTerrain) {
     return (
-      <div className="space-y-2 py-3 text-center">
+      <div className="space-y-2 py-2 text-center">
         <Mountain className="mx-auto h-6 w-6 text-[#00ff00]/45" />
         <p className="text-[11px] font-semibold text-[#00ff00]">No Heightfield Terrains</p>
         <p className="text-[10px] text-[#00ff00]/75">
-          Add an editable heightfield terrain from below or the top bar.
+          Create a custom flat plane terrain or pick a heightfield preset.
         </p>
+
+        <button
+          type="button"
+          onClick={onOpenAddTerrainModal}
+          className="flex w-full items-center justify-center gap-1.5 rounded bg-[#00ff00] px-2.5 py-1.5 text-[11px] font-bold text-black hover:bg-[#00ff00]/85 cursor-pointer"
+        >
+          <Plus className="h-3.5 w-3.5" />
+          <span>Add New Terrain (Custom Size)</span>
+        </button>
+
+        {volumeCount > 0 && (
+          <div className="space-y-1.5 rounded border border-[#00ff00]/20 bg-[#0e1015] p-1.5 text-left">
+            <div className="flex items-center gap-1 text-[10px] font-semibold text-[#00ff00]">
+              <Maximize2 className="h-3 w-3" />
+              <span>Scale size of whole map</span>
+            </div>
+            <div className="flex items-center gap-1">
+              <input
+                type="number"
+                inputMode="decimal"
+                min={0.05}
+                max={100}
+                step="any"
+                value={scaleFactorDraft}
+                onChange={(e) => setScaleFactorDraft(e.target.value)}
+                className="w-16 rounded border border-[#00ff00]/20 bg-[#151922] px-1.5 py-0.5 text-right text-[11px] font-mono-tabular text-[#00ff00] outline-none focus:border-[#00ff00]"
+              />
+              <button
+                type="button"
+                disabled={Math.abs(parsedMapScale - 1) < 1e-4}
+                onClick={() =>
+                  onScaleWholeMap({
+                    factor: parsedMapScale,
+                    scaleHeights: scaleHeightsFlag,
+                    scaleVolumes: true,
+                  })
+                }
+                className="flex-1 rounded bg-[#00ff00]/20 border border-[#00ff00]/40 py-0.5 text-[10px] font-bold text-[#00ff00] hover:bg-[#00ff00] hover:text-black disabled:opacity-40 cursor-pointer"
+              >
+                Scale {volumeCount} Volumes ×{parsedMapScale}
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 gap-1 text-left pt-1">
           {TERRAIN_PRESETS.map((preset) => (
             <button
@@ -704,8 +772,8 @@ const TerrainEditorSection: React.FC<TerrainEditorSectionProps> = ({
   };
 
   const commitSegments = (nextSegX: number, nextSegZ: number) => {
-    const cx = Math.min(128, Math.max(4, Math.round(nextSegX)));
-    const cz = Math.min(128, Math.max(4, Math.round(nextSegZ)));
+    const cx = Math.min(TERRAIN_MAX_SEGMENTS, Math.max(4, Math.round(nextSegX)));
+    const cz = Math.min(TERRAIN_MAX_SEGMENTS, Math.max(4, Math.round(nextSegZ)));
     setSegXDraft(String(cx));
     setSegZDraft(String(cz));
     if (cx === selectedTerrain.segmentsX && cz === selectedTerrain.segmentsZ) return;
@@ -722,6 +790,11 @@ const TerrainEditorSection: React.FC<TerrainEditorSectionProps> = ({
     }, `Resample Grid ${cx}×${cz}`);
   };
 
+  const maxBrushRadius = Math.max(
+    40,
+    Math.min(2500, Math.round(Math.max(selectedTerrain.width, selectedTerrain.depth) * 0.25))
+  );
+
   return (
     <div className="space-y-2">
       {/* Terrain Selector Bar */}
@@ -737,6 +810,15 @@ const TerrainEditorSection: React.FC<TerrainEditorSectionProps> = ({
             </option>
           ))}
         </select>
+
+        <button
+          type="button"
+          onClick={onOpenAddTerrainModal}
+          title="Add new flat terrain with custom size"
+          className="rounded border border-[#00ff00]/35 bg-[#00ff00]/15 p-1 text-[#00ff00] hover:bg-[#00ff00] hover:text-black cursor-pointer"
+        >
+          <Plus className="h-3.5 w-3.5" />
+        </button>
 
         <button
           type="button"
@@ -801,15 +883,15 @@ const TerrainEditorSection: React.FC<TerrainEditorSectionProps> = ({
             <input
               type="range"
               min={2}
-              max={40}
+              max={maxBrushRadius}
               step={1}
-              value={terrainBrush.radius}
+              value={Math.min(maxBrushRadius, terrainBrush.radius)}
               onChange={(e) =>
                 onChangeTerrainBrush({ ...terrainBrush, radius: Number(e.target.value) })
               }
               className="flex-1 accent-[#00ff00] cursor-pointer"
             />
-            <span className="w-9 text-right text-[10px] font-mono-tabular text-[#00ff00]">
+            <span className="w-10 text-right text-[10px] font-mono-tabular text-[#00ff00]">
               {terrainBrush.radius}
             </span>
           </div>
@@ -912,6 +994,84 @@ const TerrainEditorSection: React.FC<TerrainEditorSectionProps> = ({
         )}
       </div>
 
+      {/* Scale size of whole map */}
+      <div className="space-y-1.5 rounded border border-[#00ff00]/25 bg-[#0e1015] p-1.5">
+        <div className="flex items-center justify-between gap-1">
+          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#00ff00]">
+            <Maximize2 className="h-3 w-3" />
+            <span>Scale size of whole map</span>
+          </span>
+          <span className="text-[10px] font-mono-tabular text-[#00ff00]/75">
+            {roundNum(Math.min(TERRAIN_MAX_SIZE, Math.max(TERRAIN_MIN_SIZE, selectedTerrain.width * parsedMapScale)), 1)}×
+            {roundNum(Math.min(TERRAIN_MAX_SIZE, Math.max(TERRAIN_MIN_SIZE, selectedTerrain.depth * parsedMapScale)), 1)}
+          </span>
+        </div>
+
+        <div className="flex items-center gap-1">
+          {[0.5, 2, 4, 8].map((f) => (
+            <button
+              key={f}
+              type="button"
+              onClick={() => setScaleFactorDraft(String(f))}
+              className={`rounded border px-1.5 py-0.5 text-[10px] font-mono-tabular cursor-pointer ${
+                Math.abs(parsedMapScale - f) < 1e-4
+                  ? 'border-[#00ff00] bg-[#00ff00] text-black font-bold'
+                  : 'border-[#00ff00]/20 bg-[#151922] text-[#00ff00]/85 hover:border-[#00ff00]/55'
+              }`}
+            >
+              {f}×
+            </button>
+          ))}
+          <input
+            type="number"
+            inputMode="decimal"
+            min={0.05}
+            max={100}
+            step="any"
+            value={scaleFactorDraft}
+            onChange={(e) => setScaleFactorDraft(e.target.value)}
+            aria-label="Whole map scale multiplier"
+            className="flex-1 min-w-0 rounded border border-[#00ff00]/20 bg-[#151922] px-1.5 py-0.5 text-right text-[11px] font-mono-tabular text-[#00ff00] outline-none focus:border-[#00ff00]"
+          />
+          <button
+            type="button"
+            disabled={Math.abs(parsedMapScale - 1) < 1e-4}
+            onClick={() =>
+              onScaleWholeMap({
+                factor: parsedMapScale,
+                scaleHeights: scaleHeightsFlag,
+                scaleVolumes: scaleVolumesFlag,
+              })
+            }
+            className="rounded bg-[#00ff00] px-2 py-0.5 text-[10px] font-bold text-black hover:bg-[#00ff00]/85 disabled:opacity-40 cursor-pointer"
+          >
+            Scale
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between gap-2 text-[10px] text-[#00ff00]/80">
+          <label className="inline-flex items-center gap-1 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={scaleHeightsFlag}
+              onChange={(e) => setScaleHeightsFlag(e.target.checked)}
+              className="accent-[#00ff00] cursor-pointer"
+            />
+            <span>Scale Y height</span>
+          </label>
+          <label className="inline-flex items-center gap-1 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={scaleVolumesFlag}
+              disabled={volumeCount === 0}
+              onChange={(e) => setScaleVolumesFlag(e.target.checked)}
+              className="accent-[#00ff00] cursor-pointer disabled:opacity-40"
+            />
+            <span>Scale volumes ({volumeCount})</span>
+          </label>
+        </div>
+      </div>
+
       {/* Name, Dimensions & Grid Resolution */}
       <div className="space-y-1.5 border-t border-[#00ff00]/20 pt-2">
         <label className="flex items-center gap-1.5">
@@ -942,13 +1102,16 @@ const TerrainEditorSection: React.FC<TerrainEditorSectionProps> = ({
             <span className="text-[10px] text-[#00ff00]/80">W</span>
             <input
               type="number"
-              min={8}
-              max={500}
-              step={4}
+              min={TERRAIN_MIN_SIZE}
+              max={TERRAIN_MAX_SIZE}
+              step="any"
               value={widthDraft}
               onChange={(e) => setWidthDraft(e.target.value)}
               onBlur={() => {
-                const v = roundNum(Math.min(500, Math.max(8, parseFloat(widthDraft) || 120)), 2);
+                const v = roundNum(
+                  Math.min(TERRAIN_MAX_SIZE, Math.max(TERRAIN_MIN_SIZE, parseFloat(widthDraft) || 120)),
+                  2
+                );
                 setWidthDraft(String(v));
                 if (v !== selectedTerrain.width) {
                   commitField((a) => {
@@ -967,13 +1130,16 @@ const TerrainEditorSection: React.FC<TerrainEditorSectionProps> = ({
             <span className="text-[10px] text-[#00ff00]/80">D</span>
             <input
               type="number"
-              min={8}
-              max={500}
-              step={4}
+              min={TERRAIN_MIN_SIZE}
+              max={TERRAIN_MAX_SIZE}
+              step="any"
               value={depthDraft}
               onChange={(e) => setDepthDraft(e.target.value)}
               onBlur={() => {
-                const v = roundNum(Math.min(500, Math.max(8, parseFloat(depthDraft) || 120)), 2);
+                const v = roundNum(
+                  Math.min(TERRAIN_MAX_SIZE, Math.max(TERRAIN_MIN_SIZE, parseFloat(depthDraft) || 120)),
+                  2
+                );
                 setDepthDraft(String(v));
                 if (v !== selectedTerrain.depth) {
                   commitField((a) => {
@@ -993,7 +1159,7 @@ const TerrainEditorSection: React.FC<TerrainEditorSectionProps> = ({
             <input
               type="number"
               min={4}
-              max={128}
+              max={TERRAIN_MAX_SEGMENTS}
               step={4}
               value={segXDraft}
               onChange={(e) => setSegXDraft(e.target.value)}
@@ -1010,7 +1176,7 @@ const TerrainEditorSection: React.FC<TerrainEditorSectionProps> = ({
             <input
               type="number"
               min={4}
-              max={128}
+              max={TERRAIN_MAX_SEGMENTS}
               step={4}
               value={segZDraft}
               onChange={(e) => setSegZDraft(e.target.value)}
@@ -1028,12 +1194,15 @@ const TerrainEditorSection: React.FC<TerrainEditorSectionProps> = ({
           <input
             type="number"
             min={0.05}
-            max={10}
+            max={TERRAIN_MAX_HEIGHT_SCALE}
             step={0.1}
             value={hScaleDraft}
             onChange={(e) => setHScaleDraft(e.target.value)}
             onBlur={() => {
-              const v = roundNum(Math.min(10, Math.max(0.05, parseFloat(hScaleDraft) || 1)), 3);
+              const v = roundNum(
+                Math.min(TERRAIN_MAX_HEIGHT_SCALE, Math.max(0.05, parseFloat(hScaleDraft) || 1)),
+                3
+              );
               setHScaleDraft(String(v));
               if (v !== selectedTerrain.heightScale) {
                 commitField((a) => {
@@ -1147,6 +1316,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   drawMode,
   placementConfig,
   selectedVolume,
+  volumeCount,
   terrains,
   selectedTerrain,
   terrainBrush,
@@ -1158,6 +1328,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onChangeTerrainBrush,
   onSelectTerrain,
   onAddTerrainPreset,
+  onOpenAddTerrainModal,
+  onScaleWholeMap,
   onUpdateTerrain,
   onDuplicateTerrain,
   onDeleteTerrain,
@@ -1634,6 +1806,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         {activeTab === 'terrain' && (
           <TerrainEditorSection
             drawMode={drawMode}
+            volumeCount={volumeCount}
             terrains={terrains}
             selectedTerrain={selectedTerrain}
             terrainBrush={terrainBrush}
@@ -1641,6 +1814,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             onChangeTerrainBrush={onChangeTerrainBrush}
             onSelectTerrain={onSelectTerrain}
             onAddTerrainPreset={onAddTerrainPreset}
+            onOpenAddTerrainModal={onOpenAddTerrainModal}
+            onScaleWholeMap={onScaleWholeMap}
             onUpdateTerrain={onUpdateTerrain}
             onDuplicateTerrain={onDuplicateTerrain}
             onDeleteTerrain={onDeleteTerrain}

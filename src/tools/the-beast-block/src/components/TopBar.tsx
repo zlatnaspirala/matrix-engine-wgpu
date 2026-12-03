@@ -8,6 +8,8 @@ import {
   PanelRight,
   ChevronDown,
   Mountain,
+  Plus,
+  Maximize2,
 } from 'lucide-react';
 import { ARENA_PRESETS, ArenaPresetMeta } from '../utils/mapGenerators';
 import { TERRAIN_PRESETS, TerrainPresetMeta } from '../utils/terrainGenerators';
@@ -26,6 +28,8 @@ interface TopBarProps {
   onClearMap: () => void;
   onLoadPreset: (preset: ArenaPresetMeta) => void;
   onAddTerrainPreset: (preset: TerrainPresetMeta) => void;
+  onOpenAddTerrainModal: () => void;
+  onOpenScaleMapModal: () => void;
   onToggleInspector: () => void;
   onToggleHud: () => void;
   onOpenJsonModal: () => void;
@@ -45,6 +49,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onClearMap,
   onLoadPreset,
   onAddTerrainPreset,
+  onOpenAddTerrainModal,
+  onOpenScaleMapModal,
   onToggleInspector,
   onToggleHud,
   onOpenJsonModal,
@@ -200,7 +206,44 @@ export const TopBar: React.FC<TopBarProps> = ({
           </button>
 
           {terrainMenuOpen && (
-            <div className="absolute right-0 sm:left-0 sm:right-auto top-full mt-1 w-[min(17rem,calc(100vw-0.75rem))] rounded-md border border-[#00ff00]/25 bg-[#161a24] p-1 shadow-2xl z-50">
+            <div className="absolute right-0 sm:left-0 sm:right-auto top-full mt-1 w-[min(17.5rem,calc(100vw-0.75rem))] rounded-md border border-[#00ff00]/25 bg-[#161a24] p-1 shadow-2xl z-50">
+              <button
+                type="button"
+                onClick={() => {
+                  setTerrainMenuOpen(false);
+                  onOpenAddTerrainModal();
+                }}
+                className="flex w-full items-center gap-1.5 rounded bg-[#00ff00]/15 border border-[#00ff00]/35 px-2 py-1.5 text-left transition-colors hover:bg-[#00ff00]/25 cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5 text-[#00ff00] shrink-0" />
+                <div className="flex flex-col">
+                  <span className="text-[11px] font-bold text-[#00ff00]">Add new terrain...</span>
+                  <span className="text-[10px] text-[#00ff00]/80 leading-tight">
+                    Choose custom width & depth for flat plane
+                  </span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                disabled={totalItems === 0}
+                onClick={() => {
+                  setTerrainMenuOpen(false);
+                  onOpenScaleMapModal();
+                }}
+                className="mt-1 flex w-full items-center gap-1.5 rounded border border-[#00ff00]/20 bg-[#0e1015] px-2 py-1.5 text-left transition-colors hover:bg-[#00ff00]/15 disabled:opacity-35 disabled:pointer-events-none cursor-pointer"
+              >
+                <Maximize2 className="h-3.5 w-3.5 text-[#00ff00] shrink-0" />
+                <div className="flex flex-col">
+                  <span className="text-[11px] font-semibold text-[#00ff00]">Scale size of whole map...</span>
+                  <span className="text-[10px] text-[#00ff00]/75 leading-tight">
+                    Scale terrains, elevations & placed volumes
+                  </span>
+                </div>
+              </button>
+
+              <div className="my-1 border-t border-[#00ff00]/20" />
+
               {TERRAIN_PRESETS.map((preset) => (
                 <button
                   key={preset.id}

@@ -260,12 +260,12 @@ export function cloneTerrain(t: TerrainMesh): TerrainMesh {
 }
 
 export function normalizeTerrain(raw: Partial<TerrainMesh> & Record<string, unknown>, idx = 0): TerrainMesh {
-  const segmentsX = Math.min(128, Math.max(4, Math.round(Number(raw.segmentsX) || 48)));
-  const segmentsZ = Math.min(128, Math.max(4, Math.round(Number(raw.segmentsZ) || 48)));
-  const width = roundNum(Math.min(500, Math.max(4, Number(raw.width) || 120)), 2);
-  const depth = roundNum(Math.min(500, Math.max(4, Number(raw.depth) || 120)), 2);
+  const segmentsX = Math.min(192, Math.max(4, Math.round(Number(raw.segmentsX) || 48)));
+  const segmentsZ = Math.min(192, Math.max(4, Math.round(Number(raw.segmentsZ) || 48)));
+  const width = roundNum(Math.min(50000, Math.max(4, Number(raw.width) || 120)), 2);
+  const depth = roundNum(Math.min(50000, Math.max(4, Number(raw.depth) || 120)), 2);
   const heightScale = roundNum(
-    Math.max(0.05, Number.isFinite(Number(raw.heightScale)) ? Number(raw.heightScale) : 1),
+    Math.min(100, Math.max(0.05, Number.isFinite(Number(raw.heightScale)) ? Number(raw.heightScale) : 1)),
     3
   );
 

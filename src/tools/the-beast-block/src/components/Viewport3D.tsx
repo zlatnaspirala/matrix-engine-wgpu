@@ -404,11 +404,13 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     });
     const groundMesh = new THREE.Mesh(groundGeo, groundMat);
     groundMesh.rotation.x = -Math.PI / 2;
+    groundMesh.position.y = -0.25;
     groundMesh.receiveShadow = true;
     groundMesh.name = 'ground-plane';
     scene.add(groundMesh);
 
     const gridGroup = new THREE.Group();
+    gridGroup.position.y = 0;
     scene.add(gridGroup);
 
     const axisGroup = new THREE.Group();
@@ -419,7 +421,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     };
     axisGroup.add(createAxisLine(new THREE.Vector3(-120, 0.01, 0), new THREE.Vector3(120, 0.01, 0), '#ef4444'));
     axisGroup.add(createAxisLine(new THREE.Vector3(0, 0.01, -120), new THREE.Vector3(0, 0.01, 120), '#3b82f6'));
-    axisGroup.add(createAxisLine(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 8, 0), '#22c55e'));
+    axisGroup.add(createAxisLine(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 10, 0), '#22c55e'));
     scene.add(axisGroup);
 
     const unitCubeGeo = new THREE.BoxGeometry(2, 2, 2);
@@ -579,6 +581,87 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       camTransitionActive = false;
     });
 
+    let currentSceneHalfExtent = 110;
+
+    function updateSceneBounds() {
+      let halfExtent = 110;
+      let minTerrainWorldY = 0;
+      const hasTerrains = terrainsRef.current.length > 0;
+      if (hasTerrains) {
+        minTerrainWorldY = Infinity;
+      }
+
+      for (const t of terrainsRef.current) {
+        const ex = Math.abs(t.position[0]) + t.width * 0.5;
+        const ez = Math.abs(t.position[2]) + t.depth * 0.5;
+        if (ex > halfExtent) halfExtent = ex;
+        if (ez > halfExtent) halfExtent = ez;
+
+        const hScale = t.heightScale || 1;
+        let localMin = 0;
+        if (t.heights.length > 0) {
+          localMin = Infinity;
+          for (let i = 0; i < t.heights.length; i++) {
+            const h = (t.heights[i] ?? 0) * hScale;
+            if (h < localMin) localMin = h;
+          }
+        }
+        const worldMinY = t.position[1] + localMin;
+        if (worldMinY < minTerrainWorldY) minTerrainWorldY = worldMinY;
+      }
+
+      for (const v of volumesRef.current) {
+        const ex = Math.abs(v.position[0]) + Math.max(1, v.scale[0]);
+        const ez = Math.abs(v.position[2]) + Math.max(1, v.scale[2]);
+        if (ex > halfExtent) halfExtent = ex;
+        if (ez > halfExtent) halfExtent = ez;
+      }
+
+      const prevExtent = currentSceneHalfExtent;
+      currentSceneHalfExtent = halfExtent;
+
+      const gridY = hasTerrains ? Math.min(-2, minTerrainWorldY - 2) : 0;
+      gridGroup.position.y = gridY;
+      axisGroup.position.y = gridY;
+      groundMesh.position.y = gridY - 0.25;
+
+      const targetNear = Math.max(0.25, Math.min(4, halfExtent / 250));
+      const targetFar = Math.max(1000, halfExtent * 16);
+      if (
+        Math.abs(camera.far - targetFar) > 10 ||
+        Math.abs(camera.near - targetNear) > 0.05
+      ) {
+        camera.near = targetNear;
+        camera.far = targetFar;
+        camera.updateProjectionMatrix();
+      }
+      orbitControls.maxDistance = Math.max(360, halfExtent * 4.5);
+
+      const groundScale = Math.max(1, (halfExtent * 2.6) / 520);
+      groundMesh.scale.set(groundScale, groundScale, 1);
+
+      if (scene.fog instanceof THREE.FogExp2) {
+        scene.fog.density =
+          halfExtent > 130 ? Math.max(0.00003, 0.0022 * (130 / halfExtent)) : 0.0022;
+      }
+
+      if (!isSoftwareGl) {
+        const shadowExtent = Math.min(420, Math.max(92, halfExtent * 1.1));
+        if (Math.abs(keyLight.shadow.camera.right - shadowExtent) > 5) {
+          keyLight.shadow.camera.left = -shadowExtent;
+          keyLight.shadow.camera.right = shadowExtent;
+          keyLight.shadow.camera.top = shadowExtent;
+          keyLight.shadow.camera.bottom = -shadowExtent;
+          keyLight.shadow.camera.far = Math.max(260, shadowExtent * 3.2);
+          keyLight.shadow.camera.updateProjectionMatrix();
+        }
+      }
+
+      if (Math.abs(prevExtent - halfExtent) > 20) {
+        updateGrid();
+      }
+    }
+
     function updateGrid() {
       while (gridGroup.children.length > 0) {
         const child = gridGroup.children[0] as THREE.GridHelper;
@@ -600,18 +683,14 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       }
 
       const step = snapStepRef.current;
-      const gridSize = 220;
-
-      const majorDivs = gridSize / 4;
+      const gridSize = Math.max(220, Math.ceil((currentSceneHalfExtent * 2.2) / 40) * 40);
+      const majorStep = Math.max(4, Math.ceil(gridSize / 80 / 4) * 4);
+      const majorDivs = Math.max(10, Math.round(gridSize / majorStep));
       const majorGrid = new THREE.GridHelper(gridSize, majorDivs, '#3c485e', '#2a3344');
       majorGrid.position.y = 0.004;
-      const majorMat = majorGrid.material as THREE.Material;
-      majorMat.polygonOffset = true;
-      majorMat.polygonOffsetFactor = -1;
-      majorMat.polygonOffsetUnits = -1;
       gridGroup.add(majorGrid);
 
-      if (step > 0 && step < 4) {
+      if (step > 0 && step < 4 && gridSize <= 600) {
         const fineSpan = step <= 0.5 ? 64 : 160;
         const minorDivs = Math.min(Math.round(fineSpan / step), 160);
         const minorGrid = new THREE.GridHelper(fineSpan, minorDivs, '#202736', '#191f2b');
@@ -619,9 +698,6 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
         const minorMat = minorGrid.material as THREE.Material;
         minorMat.transparent = true;
         minorMat.opacity = 0.65;
-        minorMat.polygonOffset = true;
-        minorMat.polygonOffsetFactor = -1;
-        minorMat.polygonOffsetUnits = -1;
         gridGroup.add(minorGrid);
       }
 
@@ -738,6 +814,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       }
 
       attachGizmoIfSelected();
+      updateSceneBounds();
       requestRender();
     }
 
@@ -850,6 +927,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
       }
 
       attachGizmoIfSelected();
+      updateSceneBounds();
       requestRender();
     }
 
@@ -1067,6 +1145,7 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
           lastBrushHit.point.z
         );
         brushRingMesh.scale.set(radius, 1, radius);
+        brushCenterMesh.scale.setScalar(Math.max(1, radius * 0.08));
       } else {
         sculptBrushGroup.visible = false;
       }
@@ -1198,12 +1277,16 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
 
       const first = hits[0];
       if (first.object === groundMesh || first.object.userData.terrainId) {
-        const pos = computeGroundPlacementPosition(first.point, cfg, step);
+        const hitPt =
+          first.object === groundMesh
+            ? _vec3.set(first.point.x, 0, first.point.z)
+            : first.point;
+        const pos = computeGroundPlacementPosition(hitPt, cfg, step);
         return {
           placementPos: pos,
           hitVolumeId: null,
           hitTerrainId: (first.object.userData.terrainId as string) || null,
-          hitYPlane: first.point.y,
+          hitYPlane: hitPt.y,
         };
       }
 
@@ -1527,16 +1610,17 @@ export const Viewport3D: React.FC<Viewport3DProps> = ({
     window.addEventListener('resize', onResize);
 
     function animateToPreset(preset: CameraPreset) {
+      const camScale = Math.max(1, currentSceneHalfExtent / 110);
       _targetCtrlPos.set(0, 2, 0);
       if (preset === 'perspective') {
-        _targetCamPos.set(74, 58, 86);
+        _targetCamPos.set(74 * camScale, 58 * camScale, 86 * camScale);
       } else if (preset === 'top') {
-        _targetCamPos.set(0, 155, 0.01);
+        _targetCamPos.set(0, 155 * camScale, 0.01 * camScale);
         _targetCtrlPos.set(0, 0, 0);
       } else if (preset === 'front') {
-        _targetCamPos.set(0, 32, 118);
+        _targetCamPos.set(0, 32 * camScale, 118 * camScale);
       } else if (preset === 'iso') {
-        _targetCamPos.set(-86, 68, 86);
+        _targetCamPos.set(-86 * camScale, 68 * camScale, 86 * camScale);
       }
       camTransitionActive = true;
       lastTime = performance.now();

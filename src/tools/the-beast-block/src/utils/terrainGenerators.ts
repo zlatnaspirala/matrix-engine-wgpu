@@ -9,6 +9,21 @@ import {
   roundNum,
 } from './snap';
 
+export const TERRAIN_MIN_SIZE = 4;
+export const TERRAIN_MAX_SIZE = 50000;
+export const TERRAIN_MAX_SEGMENTS = 192;
+export const TERRAIN_MAX_HEIGHT_SCALE = 100;
+
+export interface CustomFlatTerrainInput {
+  name?: string;
+  width: number;
+  depth: number;
+  segmentsX?: number;
+  segmentsZ?: number;
+  baseHeight?: number;
+  idx?: number;
+}
+
 export interface TerrainPresetMeta {
   id: 'flat' | 'rolling-hills' | 'canyon-basin' | 'terraced-steps' | 'mountain-ridge';
   name: string;
@@ -90,6 +105,34 @@ function makeBaseTerrain(
     wireframe: false,
     physics: { ...DEFAULT_TERRAIN_PHYSICS },
   };
+}
+
+export function createCustomFlatTerrain(input: CustomFlatTerrainInput): TerrainMesh {
+  const idx = input.idx ?? 1;
+  const width = roundNum(
+    Math.min(TERRAIN_MAX_SIZE, Math.max(TERRAIN_MIN_SIZE, Number(input.width) || 120)),
+    2
+  );
+  const depth = roundNum(
+    Math.min(TERRAIN_MAX_SIZE, Math.max(TERRAIN_MIN_SIZE, Number(input.depth) || 120)),
+    2
+  );
+  const segmentsX = Math.min(
+    TERRAIN_MAX_SEGMENTS,
+    Math.max(4, Math.round(Number(input.segmentsX) || 48))
+  );
+  const segmentsZ = Math.min(
+    TERRAIN_MAX_SEGMENTS,
+    Math.max(4, Math.round(Number(input.segmentsZ) || 48))
+  );
+  const baseHeight = roundNum(
+    Number.isFinite(Number(input.baseHeight)) ? Number(input.baseHeight) : 0,
+    4
+  );
+  const trimmedName = input.name?.trim();
+  const name = trimmedName || `Flat Terrain ${idx}`;
+
+  return makeBaseTerrain('terr_flat', name, width, depth, segmentsX, segmentsZ, () => baseHeight);
 }
 
 export const TERRAIN_PRESETS: TerrainPresetMeta[] = [
@@ -378,7 +421,7 @@ export function applyTerrainBrushStroke(
         nextH = prevH + (jitter * strength * falloff) / hScale;
       }
 
-      nextH = Math.max(-64, Math.min(128, roundNum(nextH, 4)));
+      nextH = Math.max(-500, Math.min(1000, roundNum(nextH, 4)));
       if (Math.abs(nextH - prevH) > 1e-5) {
         heights[idx] = nextH;
         modified = true;

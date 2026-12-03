@@ -5234,7 +5234,7 @@ var fragmentWGSLWithVertexColors = () => {
   );
   source = source.replace(
     "  var finalColor = texColor.rgb * ( material.ambientColor + scene.globalAmbient + lightContribution);",
-    "  var finalColor = texColor.rgb * ( material.ambientColor + scene.globalAmbient + lightContribution);"
+    "  var finalColor = texColor.rgb * input.vertexColor.rgb * (material.ambientColor + scene.globalAmbient) + lightContribution;"
   );
   source = source.replace(
     "  let alpha = texColor.a * material.baseColorFactor.a;",
