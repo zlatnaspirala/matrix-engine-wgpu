@@ -7,13 +7,17 @@ export let ground1;
 
 
 export async function loadMapTrace(raceGame, meshes) {
-  // const loader = new BlockLoader(raceGame, meshes.cube);
-  // const blockMapUrl = new URL('./res/blocking-map/test-export.json', window.location.href);
-  // const blockMapResponse = await fetch(blockMapUrl);
-  // if(!blockMapResponse.ok) {
-  //   throw new Error(`Unable to load BRM block map: ${blockMapResponse.status}`);
-  // }
-  // loader.load(await blockMapResponse.json(), {mode: 'physics', mass: 0});
+  // Load both editor exports through this single map-loading entry point.
+  // BlockLoader owns cube parsing; the terrain section below owns heightfields.
+  const blockLoader = new BlockLoader(raceGame, meshes.cube);
+  const blockMapUrl = new URL('./res/blocking-map/test-export.json', import.meta.url);
+  const blockMapResponse = await fetch(blockMapUrl);
+  if(!blockMapResponse.ok) {
+    throw new Error(`Unable to load BRM block map: ${blockMapResponse.status}`);
+  }
+  const blockMapData = await blockMapResponse.json();
+  const blockMapResult = blockLoader.load(blockMapData, {mode: 'physics', mass: 0});
+  await Promise.all(blockMapResult.objects.map(object => object.ready));
 
   // The Beast Block exports height samples in row-major order (z * cols + x).
   // Keep the exact same Float32Array for render geometry and native physics.
@@ -133,7 +137,7 @@ export async function loadMapTrace(raceGame, meshes) {
     ["./res/textures/rust.jpg"],
     'my_set_walls', "5x3", true, [1, 1, 1], 2.05, 1000, "ByZ");
 
-  return {spawnHeight, terrainCount: terrains.length};
+  return {spawnHeight, terrainCount: terrains.length, blockCount: blockMapResult.count};
 }
 
 export async function loadFlag(raceGame) {
