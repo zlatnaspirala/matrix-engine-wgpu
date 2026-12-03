@@ -200,7 +200,7 @@ struct FragOut {
 fn main(input: FragmentInput) -> FragOut {
   let norm = normalize(input.fragNorm);
   let viewDir = normalize(scene.cameraPos - input.fragPos);
-  var materialData = getPBRMaterial(input.uv);
+  let materialData = getPBRMaterial(input.uv);
   // if (materialData.alpha < 0.01) {
   //     discard;
   // }
@@ -240,26 +240,3 @@ fn main(input: FragmentInput) -> FragOut {
       vec4f(input.fragPos, 1.0)
   );
 }`;
-
-// Procedural terrain variant: consumes the per-vertex RGBA color attribute.
-// Keep the shared fragmentWGSL unchanged for regular mesh pipelines.
-export const fragmentWGSLWithVertexColors = () => {
-  let source = fragmentWGSL();
-  source = source.replace(
-    '  @location(3) uv        : vec2f,\n};',
-    '  @location(3) uv        : vec2f,\n  @location(4) vertexColor: vec4f,\n};'
-  );
-  source = source.replace(
-    '  var materialData = getPBRMaterial(input.uv);',
-    '  var materialData = getPBRMaterial(input.uv);\n  materialData.baseColor = materialData.baseColor * input.vertexColor.rgb;'
-  );
-  source = source.replace(
-    '  var finalColor = texColor.rgb * ( material.ambientColor + scene.globalAmbient + lightContribution);',
-    '  var finalColor = texColor.rgb * input.vertexColor.rgb * (material.ambientColor + scene.globalAmbient) + lightContribution;'
-  );
-  source = source.replace(
-    '  let alpha = texColor.a * material.baseColorFactor.a;',
-    '  let alpha = texColor.a * input.vertexColor.a * material.baseColorFactor.a;'
-  );
-  return source;
-};
