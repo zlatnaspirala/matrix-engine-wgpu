@@ -4,6 +4,7 @@ import {GeometryFactory} from "../../../src/engine/geometry-factory.js";
 import {addRaycastsListener} from "../../../src/engine/raycast.js";
 import {isMobile, PATHS, sleep} from "../../../src/engine/utils.js";
 import {loadMapTrace} from "./map-trace.js";
+import {MobileDOM} from "../../../src/engine/cameras.js";
 
 // https://heyheythere.itch.io/vehicle-sfx
 
@@ -22,7 +23,11 @@ export var racegame = function() {
     clearColor: {r: 0, g: 0, b: 0, a: 1}
   }, () => {
 
-    // raceGame.matrixSounds.createAudio('music', 'res/audios/hyperball_pursuit.mp3', 1);
+        MobileDOM.addButton("RESTART", async () => {
+         
+        }, () => {}, {left: '80', bottom: '50'});
+
+    raceGame.matrixSounds.createAudio('music', 'res/audios/hyperball_pursuit.mp3', 1);
     //  raceGame.matrixSounds.createAudio('music', 'res/audios/rpg/wizard-rider.mp3', 1)
     raceGame.matrixSounds.createAudio('push', 'res/audios/push.mp3', 1);
     // raceGame.matrixSounds.createAudio('click1', './res/audios/kenney/mp3/click1.mp3', 4);
@@ -145,13 +150,13 @@ export var racegame = function() {
 
       // Spotlight 0 follows the car; keep the six animated road lights separate.
       const carFollowLight = raceGame.lightContainer[0];
-      carFollowLight.setIntensity(123);
+      carFollowLight.setIntensity(100);
       carFollowLight.setRange(50);
       carFollowLight.innerCutoff = 0.88;
       carFollowLight.outerCutoff = 0.72;
       carFollowLight.updater.push(() => {
         const p = chassis.position;
-        carFollowLight.setPosition(p.x, p.y + 22, p.z);
+        carFollowLight.setPosition(p.x, p.y + 42, p.z);
         carFollowLight.setTarget(p.x, p.y, p.z);
       });
 

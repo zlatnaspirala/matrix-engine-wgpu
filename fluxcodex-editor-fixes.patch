@@ -1,0 +1,353 @@
+diff --git a/src/tools/editor/backend/matrix-editor.js b/src/tools/editor/backend/matrix-editor.js
+index 8d7602d..ab7da19 100644
+--- a/src/tools/editor/backend/matrix-editor.js
++++ b/src/tools/editor/backend/matrix-editor.js
+@@ -516,7 +516,7 @@ async function addCube(msg, ws) {
+   content.addLine(` }, {scale: [1, 1, 1]});  `);
+   content.addLine(` // ME END ${msg.options.index} ${msg.action}`);
+ 
+-  const objScript = path.join(PROJECTS_DIR, msg.projectName + "\\app-gen.js");
++  const objScript = path.join(PROJECTS_DIR, msg.projectName, "app-gen.js");
+   fs.readFile(objScript).then((b) => {
+     let text = b.toString("utf8");
+     text = text.replace('// [MAIN_REPLACE2]',
+@@ -722,7 +722,7 @@ async function addGlb(msg, ws) {
+   content.addLine(`   }, null, glbFile01);`);
+   content.addLine(` // ME END ${getNameFromPath(msg.options.path)}`);
+ 
+-  const objScript = path.join(PROJECTS_DIR, PROJECT_NAME + "\\app-gen.js");
++  const objScript = path.join(PROJECTS_DIR, PROJECT_NAME, "app-gen.js");
+   fs.readFile(objScript).then((b) => {
+     let text = b.toString("utf8");
+     text = text.replace('// [MAIN_REPLACE2]',
+@@ -779,7 +779,7 @@ async function addSphere(msg, ws) {
+   content.addLine(` }, {scale: [1, 1, 1]});  `);
+   content.addLine(` // ME END ${msg.options.index} ${msg.action}`);
+ 
+-  const objScript = path.join(PROJECTS_DIR, msg.projectName + "\\app-gen.js");
++  const objScript = path.join(PROJECTS_DIR, msg.projectName, "app-gen.js");
+   fs.readFile(objScript).then((b) => {
+     let text = b.toString("utf8");
+     text = text.replace('// [MAIN_REPLACE2]',
+@@ -799,7 +799,7 @@ async function updatePos(msg, ws) {
+   content.addLine(` app.getSceneObjectByName(${JSON.stringify(msg.data.inputFor)}).position.Set${msg.data.property.toUpperCase()}(${msg.data.value});`);
+   content.addLine(` // ME END ${msg.data.inputFor} ${msg.action + msg.data.property}`);
+ 
+-  const objScript = path.join(PROJECTS_DIR, msg.projectName + "\\app-gen.js");
++  const objScript = path.join(PROJECTS_DIR, msg.projectName, "app-gen.js");
+   fs.readFile(objScript).then((b) => {
+     let text = b.toString("utf8");
+     text = removeSceneBlock(text, (msg.action + msg.data.property), msg.data.inputFor);
+@@ -816,7 +816,7 @@ async function updateRot(msg, ws) {
+   content.addLine(` app.getSceneObjectByName(${JSON.stringify(msg.data.inputFor)}).rotation.${msg.data.property} = ${msg.data.value};`);
+   content.addLine(` // ME END ${msg.data.inputFor} ${msg.action + msg.data.property}`);
+ 
+-  const objScript = path.join(PROJECTS_DIR, msg.projectName + "\\app-gen.js");
++  const objScript = path.join(PROJECTS_DIR, msg.projectName, "app-gen.js");
+   fs.readFile(objScript).then((b) => {
+     let text = b.toString("utf8");
+     text = removeSceneBlock(text, (msg.action + msg.data.property), msg.data.inputFor);
+@@ -833,7 +833,7 @@ async function updateScale(msg, ws) {
+   content.addLine(` app.getSceneObjectByName(${JSON.stringify(msg.data.inputFor)}).scale[${msg.data.property}] = ${msg.data.value};`);
+   content.addLine(` // ME END ${msg.data.inputFor} ${msg.action + msg.data.property}`);
+ 
+-  const objScript = path.join(PROJECTS_DIR, msg.projectName + "\\app-gen.js");
++  const objScript = path.join(PROJECTS_DIR, msg.projectName, "app-gen.js");
+   fs.readFile(objScript).then((b) => {
+     let text = b.toString("utf8");
+     text = removeSceneBlock(text, (msg.action + msg.data.property), msg.data.inputFor);
+@@ -850,7 +850,7 @@ async function useScale(msg, ws) {
+   content.addLine(` app.getSceneObjectByName(${JSON.stringify(msg.data.inputFor)}).useScale = ${msg.data.value};`);
+   content.addLine(` // ME END ${msg.data.inputFor} ${msg.action + msg.data.property}`);
+ 
+-  const objScript = path.join(PROJECTS_DIR, msg.projectName + "\\app-gen.js");
++  const objScript = path.join(PROJECTS_DIR, msg.projectName, "app-gen.js");
+   fs.readFile(objScript).then((b) => {
+     let text = b.toString("utf8");
+     text = removeSceneBlock(text, (msg.action + msg.data.property), msg.data.inputFor);
+@@ -922,7 +922,7 @@ async function aiGenGraphCall(msg, ws) {
+           aiGenGraph: 'OK',
+           aiGenNodes: r
+         }));
+-      })
++      }).catch((err) => ws.send(JSON.stringify({ok: true, aiGenGraph: 'ERR', aiGenNodes: "AI ERROR: " + (err?.message || err)})));
+     } else if(msg.prompt.provider === 'google') {
+       // 
+       msg.prompt.finalSysPrompt = AvailableResources.injectResManifest(
+@@ -933,7 +933,7 @@ async function aiGenGraphCall(msg, ws) {
+           aiGenGraph: 'OK',
+           aiGenNodes: r
+         }));
+-      })
++      }).catch((err) => ws.send(JSON.stringify({ok: true, aiGenGraph: 'ERR', aiGenNodes: "AI ERROR: " + (err?.message || err)})));
+     } else if(msg.prompt.provider === 'anthropic') {
+       // no free quota
+       msg.prompt.finalSysPrompt = AvailableResources.injectResManifest(
+@@ -944,7 +944,7 @@ async function aiGenGraphCall(msg, ws) {
+           aiGenGraph: 'OK',
+           aiGenNodes: r
+         }));
+-      })
++      }).catch((err) => ws.send(JSON.stringify({ok: true, aiGenGraph: 'ERR', aiGenNodes: "AI ERROR: " + (err?.message || err)})));
+     } else {
+ 
+       msg.prompt.finalSysPrompt = AvailableResources.injectResManifest(
+@@ -957,7 +957,7 @@ async function aiGenGraphCall(msg, ws) {
+           aiGenGraph: 'OK',
+           aiGenNodes: r
+         }));
+-      })
++      }).catch((err) => ws.send(JSON.stringify({ok: true, aiGenGraph: 'ERR', aiGenNodes: "AI ERROR: " + (err?.message || err)})));
+     }
+   });
+ }
+@@ -979,7 +979,7 @@ async function internal_navFolder(data, ws) {
+     let listOfPngs = await getAllFilenamesFrom(folderTex, ".png");
+     let listOfJpgs = await getAllFilenamesFrom(folderTex, ".jpg");
+     let listOfwebp = await getAllFilenamesFrom(folderTex, ".webp");
+-    let listOfTexures = [...listOfJpgs, ...listOfPngs, ...listOfwebp, ...listOfPngs2, ...listOfjpeg2, listOfwebp2];
++    let listOfTexures = [...listOfJpgs, ...listOfPngs, ...listOfwebp, ...listOfPngs2, ...listOfjpeg2, ...listOfwebp2];
+ 
+     let listOfObjs = await getAllFilenamesFrom(folderObjs, ".obj")
+     let listOfGlbs = await getAllFilenamesFrom(folderObjs, ".glb")
+diff --git a/src/tools/editor/editor.js b/src/tools/editor/editor.js
+index e1584d7..5dff01e 100644
+--- a/src/tools/editor/editor.js
++++ b/src/tools/editor/editor.js
+@@ -92,7 +92,6 @@ export class Editor {
+       <button class="btn4 btnLeftBox themeAgnostic" onclick="app.editor.fluxCodexVertex.addNode('onTargetPositionReach')">onTarget PositionReach</button>
+       <button class="btn4 btnLeftBox themeAgnostic" onclick="app.editor.fluxCodexVertex.addNode('rayHitEvent')">Ray Hit Event</button>
+       <button class="btn4 btnLeftBox themeAgnostic" onclick="app.editor.fluxCodexVertex.addNode('setWaterParams')">Set Water Material Params</button>
+-      <button class="btn4 btnLeftBox themeAgnostic" onclick="app.editor.fluxCodexVertex.addNode('setVertexAnim')">Set VertexAnim Intesity</button>
+       <button class="btn4 btnLeftBox themeAgnostic" onclick="app.editor.fluxCodexVertex.addNode('setVertexWave')">Set Vertex Wave</button>
+       <button class="btn4 btnLeftBox themeAgnostic" onclick="app.editor.fluxCodexVertex.addNode('setVertexWind')">Set Vertex Wind</button>
+       <button class="btn4 btnLeftBox themeAgnostic" onclick="app.editor.fluxCodexVertex.addNode('setVertexPulse')">Set Vertex Pulse</button>
+@@ -123,7 +122,6 @@ export class Editor {
+       <button class="btn4 btnLeftBox themePhysics" onclick="app.editor.fluxCodexVertex.addNode('setForceOnHit')">Set Force On Hit</button>
+       <span>String Operations</span>
+       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('startsWith')">Starts With</button>
+-      <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('startsWith')">Starts With</button>
+       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('endsWith')">Ends With</button>
+       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('includes')">includes</button>
+       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('toUpperCase')">toUpperCase</button>
+@@ -131,8 +129,8 @@ export class Editor {
+       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('trim')">Trim</button>
+       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('length')">Length</button>
+       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('substring')">Substring</button>
+-      <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('startsWith')">Replace</button>
+-      <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('startsWith')">Split</button>
++      <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('replace')">Replace</button>
++      <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('split')">Split</button>
+       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('concat')">Concat</button>
+       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('isEmpty')">isEmpty</button>
+ 
+diff --git a/src/tools/editor/fluxCodexVertex.js b/src/tools/editor/fluxCodexVertex.js
+index 647a318..3dc41c7 100644
+--- a/src/tools/editor/fluxCodexVertex.js
++++ b/src/tools/editor/fluxCodexVertex.js
+@@ -120,13 +120,22 @@ export default class FluxCodexVertex {
+ 
+     this.setZoom = (z) => {
+       this.state.zoom = Math.max(0.2, Math.min(2.5, z));
+-      this.board.style.transform = `scale(${this.state.zoom})`;
++      this.applyTransform();
+     }
+ 
+     this.onWheel = (e) => {
+       e.preventDefault();
+-      const delta = e.deltaY > 0 ? -0.1 : 0.1;
+-      this.setZoom(this.state.zoom + delta);
++      const oldZoom = this.state.zoom;
++      const newZoom = Math.max(0.2, Math.min(2.5, oldZoom + (e.deltaY > 0 ? -0.1 : 0.1)));
++      if(newZoom === oldZoom) return;
++      // zoom around the cursor: keep the board point under the mouse fixed
++      const b = this.board.getBoundingClientRect();
++      const px = (e.clientX - b.left) / oldZoom;
++      const py = (e.clientY - b.top) / oldZoom;
++      this.state.zoom = newZoom;
++      this.state.pan[0] += (e.clientX - px * newZoom) - b.left;
++      this.state.pan[1] += (e.clientY - py * newZoom) - b.top;
++      this.applyTransform();
+     }
+ 
+     this.boardWrap.addEventListener("wheel", this.onWheel.bind(this), {
+@@ -343,6 +352,14 @@ export default class FluxCodexVertex {
+ 
+   log(...args) {this.logEl.textContent = args.join(" ")}
+ 
++  // Single place that writes the board transform (pan + zoom together).
++  applyTransform() {
++    if(!Array.isArray(this.state.pan)) this.state.pan = [0, 0];
++    this.board.style.transformOrigin = "0 0";
++    this.board.style.transform =
++      `translate(${this.state.pan[0]}px,${this.state.pan[1]}px) scale(${this.state.zoom})`;
++  }
++
+   createGetNumberNode(varName) {
+     return this.addNode("getNumber", {var: varName});
+   }
+@@ -1807,8 +1824,9 @@ export default class FluxCodexVertex {
+ 
+   addNode(type, options = {}) {
+     const id = "node_" + this.nodeCounter++;
+-    const x = Math.abs(this.state.pan[0]) + 100 + Math.random() * 200;
+-    const y = Math.abs(this.state.pan[1]) + 100 + Math.random() * 200;
++    const zoom = this.state.zoom || 1;
++    const x = (-this.state.pan[0] / zoom) + 100 + Math.random() * 200;
++    const y = (-this.state.pan[1] / zoom) + 100 + Math.random() * 200;
+ 
+     // Node factory map
+     const nodeFactories = {
+@@ -3714,17 +3732,12 @@ LIST OF INTEREST OBJECT:
+     }
+ 
+     if(node.title === "On Ray Hit") {
+-      if(pinName === "hitObjectName") {
+-        return node._returnCache['hitObject']['name'];
+-      } else if(pinName === "position") {
+-        if(!node._returnCache) return {};
+-        return node._returnCache['hitObject']['position'];
+-      } else if(pinName === "rotation") {
+-        if(!node._returnCache) return {};
+-        return node._returnCache['hitObject']['rotation'];
+-      } else {
+-        return node._returnCache[pinName];
+-      }
++      const c = node._returnCache;
++      if(!c) return (pinName === "position" || pinName === "rotation") ? {} : undefined;
++      if(pinName === "hitObjectName") return c.hitObject?.name;
++      if(pinName === "position") return c.hitObject?.position ?? {};
++      if(pinName === "rotation") return c.hitObject?.rotation ?? {};
++      return c[pinName];
+     }
+ 
+     if(node.title === "if" && pinName === "condition") {
+@@ -3944,7 +3957,7 @@ LIST OF INTEREST OBJECT:
+             const r = this.deepEqual(varA, varB);
+             result = r;
+           } else {
+-            result = this.getValue(nodeId, "A") != this.getValue(nodeId, "B");
++            result = varA == varB;
+           }
+           break;
+         case "A != B":
+@@ -4095,7 +4108,7 @@ LIST OF INTEREST OBJECT:
+       return;
+     } else if(n.type === "forEach") {
+       let arr;
+-      const link = this.links.find(l => l.to.node === n.id);
++      const link = this.links.find(l => l.to.node === n.id && l.to.pin === "array");
+       if(link) arr = this.getValue(link.from.node, link.from.pin);
+       // Fallback to literal
+       if(arr === undefined) {
+@@ -4181,7 +4194,7 @@ LIST OF INTEREST OBJECT:
+         this.enqueueOutputs(n, "exec");
+       };
+       console.log('**eventName**', eventName)
+-      window.removeEventListener(eventName, handler);
++      if(n._eventHandler) window.removeEventListener(eventName, n._eventHandler);
+       window.addEventListener(eventName, handler);
+       n._eventHandler = handler;
+       n._listenerAttached = true;
+@@ -4949,10 +4962,9 @@ LIST OF INTEREST OBJECT:
+       let waveAmplitude = this.getValue(nodeId, "Wave Amplitude");
+       let waveFrequency = this.getValue(nodeId, "Wave Frequency");
+       if(sceneObjectName) {
++        let obj = app.getSceneObjectByName(sceneObjectName);
+         if(enableWave == true || enableWave == "true") {
+-          let obj = app.getSceneObjectByName(sceneObjectName);
+           obj.vertexAnim.enableWave();
+-          console.log('XXXXXXXXXXXXXXX')
+           obj.vertexAnim.setWaveParams(waveSpeed, waveAmplitude, waveFrequency);
+         } else {
+           obj.vertexAnim.disableWave();
+@@ -5142,14 +5154,14 @@ LIST OF INTEREST OBJECT:
+     } else if(n.title === "Translate By Y") {
+       const pos = this.getValue(nodeId, "position");
+       if(pos?.translateByY) {
+-        pos.translateByX(this.getValue(nodeId, "y"));
++        pos.translateByY(this.getValue(nodeId, "y"));
+       }
+       this.enqueueOutputs(n, "execOut");
+       return;
+     } else if(n.title === "Translate By Z") {
+       const pos = this.getValue(nodeId, "position");
+       if(pos?.translateByZ) {
+-        pos.translateByX(this.getValue(nodeId, "z"));
++        pos.translateByZ(this.getValue(nodeId, "z"));
+       }
+       this.enqueueOutputs(n, "execOut");
+       return;
+@@ -5202,7 +5214,7 @@ LIST OF INTEREST OBJECT:
+             const r = this.deepEqual(varA, varB);
+             result = r;
+           } else {
+-            result = this.getValue(nodeId, "A") != this.getValue(nodeId, "B");
++            result = varA == varB;
+           }
+           break;
+         case "A != B":
+@@ -5326,8 +5338,10 @@ LIST OF INTEREST OBJECT:
+       const newX = e.clientX - this.state.dragOffset[0];
+       const newY = e.clientY - this.state.dragOffset[1];
+ 
+-      const dx = newX - this.state.dragPrimaryStart.x;
+-      const dy = newY - this.state.dragPrimaryStart.y;
++      // screen delta -> board units (board is scaled by zoom)
++      const zoom = this.state.zoom || 1;
++      const dx = (newX - this.state.dragPrimaryStart.x) / zoom;
++      const dy = (newY - this.state.dragPrimaryStart.y) / zoom;
+ 
+       // Move ALL selected nodes by the same delta
+       this.state.selectedNodes.forEach(nid => {
+@@ -5354,7 +5368,7 @@ LIST OF INTEREST OBJECT:
+       const dy = e.clientY - this.state.panStart[1];
+       this.state.pan[0] += dx;
+       this.state.pan[1] += dy;
+-      this.board.style.transform = `translate(${this.state.pan[0]}px,${this.state.pan[1]}px)`;
++      this.applyTransform();
+       this.state.panStart = [e.clientX, e.clientY];
+       this.updateLinks();
+     }
+@@ -5402,10 +5416,11 @@ LIST OF INTEREST OBJECT:
+       if(!fromDot || !toDot) return;
+       const fRect = fromDot.getBoundingClientRect(),
+         tRect = toDot.getBoundingClientRect();
+-      const x1 = fRect.left - bRect.left + 6,
+-        y1 = fRect.top - bRect.top + 6;
+-      const x2 = tRect.left - bRect.left + 6,
+-        y2 = tRect.top - bRect.top + 6;
++      const z = this.state.zoom || 1;
++      const x1 = (fRect.left - bRect.left) / z + 6,
++        y1 = (fRect.top - bRect.top) / z + 6;
++      const x2 = (tRect.left - bRect.left) / z + 6,
++        y2 = (tRect.top - bRect.top) / z + 6;
+       const d = `M${x1},${y1} C${x1 + 50},${y1} ${x2 - 50},${y2} ${x2},${y2}`;
+ 
+       const hit = document.createElementNS("http://www.w3.org/2000/svg", "path");
+@@ -5519,11 +5534,14 @@ LIST OF INTEREST OBJECT:
+   }
+ 
+   _loadFromBundle(data) {
++    // drop old DOM nodes first, otherwise import duplicates them
++    this.board.querySelectorAll(".node").forEach(el => el.remove());
+     this.nodes = data.nodes || {};
+-    this.links = data.links || {};
++    this.links = data.links || [];
+     this.nodeCounter = data.nodeCounter || 0;
+     this.linkCounter = data.linkCounter || 0;
+-    this.state.pan = data.pan || {x: 0, y: 0};
++    this.state.pan = Array.isArray(data.pan) ? data.pan : [0, 0];
++    this.applyTransform();
+ 
+     this.variables = data.variables || {
+       number: {},
+@@ -5620,7 +5638,7 @@ LIST OF INTEREST OBJECT:
+         this.nodeCounter = data.nodeCounter || 1;
+         this.linkCounter = data.linkCounter || 1;
+         this.state.pan = data.pan || [0, 0];
+-        this.board.style.transform = `translate(${this.state.pan[0]}px,${this.state.pan[1]}px)`;
++        this.applyTransform();
+         Object.values(this.nodes).forEach(spec => {
+           const domEl = this.createNodeDOM(spec);
+           this.board.appendChild(domEl);

@@ -46270,6 +46270,10 @@ var racegame = function() {
     mainCameraParams: { type: "WASD", responseCoef: 1e3 },
     clearColor: { r: 0, g: 0, b: 0, a: 1 }
   }, () => {
+    MobileDOM.addButton("RESTART", async () => {
+    }, () => {
+    }, { left: "80", bottom: "50" });
+    raceGame.matrixSounds.createAudio("music", "res/audios/hyperball_pursuit.mp3", 1);
     raceGame.matrixSounds.createAudio("push", "res/audios/push.mp3", 1);
     raceGame.matrixSounds.audios.music.volume = 0.05;
     raceGame.matrixSounds.audios.music.loop = true;
@@ -46367,13 +46371,13 @@ var racegame = function() {
         }
       });
       const carFollowLight = raceGame.lightContainer[0];
-      carFollowLight.setIntensity(123);
+      carFollowLight.setIntensity(100);
       carFollowLight.setRange(50);
       carFollowLight.innerCutoff = 0.88;
       carFollowLight.outerCutoff = 0.72;
       carFollowLight.updater.push(() => {
         const p = chassis.position;
-        carFollowLight.setPosition(p.x, p.y + 22, p.z);
+        carFollowLight.setPosition(p.x, p.y + 42, p.z);
         carFollowLight.setTarget(p.x, p.y, p.z);
       });
       raceGame.canvas.addEventListener("ray.hit.event", (e) => {
