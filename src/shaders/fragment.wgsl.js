@@ -251,7 +251,7 @@ export const fragmentWGSLWithVertexColors = () => {
   );
   source = source.replace(
     '  var materialData = getPBRMaterial(input.uv);',
-    '  materialData.baseColor = materialData.baseColor * input.vertexColor.rgb;\n  var materialData = getPBRMaterial(input.uv);'
+    '  var materialData = getPBRMaterial(input.uv);\n  materialData.baseColor = materialData.baseColor * input.vertexColor.rgb;'
   );
   source = source.replace(
     '  var finalColor = texColor.rgb * ( material.ambientColor + scene.globalAmbient + lightContribution);',
