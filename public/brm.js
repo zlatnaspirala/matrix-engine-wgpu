@@ -46465,7 +46465,7 @@ var SceneMapLoader = class {
         },
         vertexColors,
         material: {
-          type: "power",
+          type: "standard",
           ...materialOptions,
           metalness: Number(materialOptions.metalness ?? exportedMaterial.metalness ?? 1.5),
           roughness: Number(materialOptions.roughness ?? exportedMaterial.roughness ?? 1.5),
@@ -46681,13 +46681,13 @@ var racegame = function() {
         }
       });
       const carFollowLight = raceGame.lightContainer[0];
-      carFollowLight.setIntensity(100);
-      carFollowLight.setRange(50);
+      carFollowLight.setIntensity(200);
+      carFollowLight.setRange(250);
       carFollowLight.innerCutoff = 0.88;
       carFollowLight.outerCutoff = 0.72;
       carFollowLight.updater.push(() => {
         const p = chassis.position;
-        carFollowLight.setPosition(p.x, p.y + 42, p.z);
+        carFollowLight.setPosition(p.x, p.y + 142, p.z);
         carFollowLight.setTarget(p.x, p.y, p.z);
       });
       raceGame.canvas.addEventListener("ray.hit.event", (e) => {

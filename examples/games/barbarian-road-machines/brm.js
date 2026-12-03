@@ -23,9 +23,9 @@ export var racegame = function() {
     clearColor: {r: 0, g: 0, b: 0, a: 1}
   }, () => {
 
-        MobileDOM.addButton("RESTART", async () => {
-         
-        }, () => {}, {left: '80', bottom: '50'});
+    MobileDOM.addButton("RESTART", async () => {
+
+    }, () => {}, {left: '80', bottom: '50'});
 
     raceGame.matrixSounds.createAudio('music', 'res/audios/hyperball_pursuit.mp3', 1);
     //  raceGame.matrixSounds.createAudio('music', 'res/audios/rpg/wizard-rider.mp3', 1)
@@ -150,13 +150,13 @@ export var racegame = function() {
 
       // Spotlight 0 follows the car; keep the six animated road lights separate.
       const carFollowLight = raceGame.lightContainer[0];
-      carFollowLight.setIntensity(100);
-      carFollowLight.setRange(50);
+      carFollowLight.setIntensity(200);
+      carFollowLight.setRange(250);
       carFollowLight.innerCutoff = 0.88;
       carFollowLight.outerCutoff = 0.72;
       carFollowLight.updater.push(() => {
         const p = chassis.position;
-        carFollowLight.setPosition(p.x, p.y + 42, p.z);
+        carFollowLight.setPosition(p.x, p.y + 142, p.z);
         carFollowLight.setTarget(p.x, p.y, p.z);
       });
 
@@ -197,8 +197,8 @@ export var racegame = function() {
       const pathNames = Object.keys(PATHS);
       let currentPathKey = 'snake';
       let nextPathKey = null;
-      let morphT = 1.0;        // 1.0 = fully on currentPath
-      const MORPH_SPEED = 1.2;        // how fast we blend (seconds)
+      let morphT = 1.0;
+      const MORPH_SPEED = 1.2;
 
       // Call this to switch path with smooth morph
       app.switchPath = (name) => {
@@ -267,7 +267,7 @@ export var racegame = function() {
       // });
 
       // // ─── LIGHTS ─────────────────────────────────────────────────────────────
-      
+
     }
   });
   window.app = raceGame;

@@ -197,7 +197,7 @@ export class SceneMapLoader {
         },
         vertexColors,
         material: {
-          type: "power",
+          type: "standard",
           ...materialOptions,
           metalness: Number(materialOptions.metalness ?? exportedMaterial.metalness ?? 1.5),
           roughness: Number(materialOptions.roughness ?? exportedMaterial.roughness ?? 1.5),
