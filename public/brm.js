@@ -46270,6 +46270,11 @@ var racegame = function() {
     mainCameraParams: { type: "WASD", responseCoef: 1e3 },
     clearColor: { r: 0, g: 0, b: 0, a: 1 }
   }, () => {
+    raceGame.matrixSounds.createAudio("push", "res/audios/push.mp3", 1);
+    raceGame.matrixSounds.audios.music.volume = 0.25;
+    raceGame.matrixSounds.audios.music.loop = true;
+    raceGame.matrixSounds.audios.push.volume = 1;
+    raceGame.matrixSounds.play("music");
     addRaycastsListener();
     raceGame.addLight();
     addEventListener("PhysicsReady", () => {
