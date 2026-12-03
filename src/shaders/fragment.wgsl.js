@@ -200,7 +200,10 @@ struct FragOut {
 fn main(input: FragmentInput) -> FragOut {
   let norm = normalize(input.fragNorm);
   let viewDir = normalize(scene.cameraPos - input.fragPos);
-  let materialData = getPBRMaterial(input.uv);
+  var materialData = getPBRMaterial(input.uv);
+  // Vertex color is terrain albedo: feed it into the PBR material before
+  // lighting, rather than multiplying the already-lit result.
+  materialData.baseColor = materialData.baseColor * input.vertexColor.rgb;
   // if (materialData.alpha < 0.01) {
   //     discard;
   // }
@@ -251,7 +254,7 @@ export const fragmentWGSLWithVertexColors = () => {
   );
   source = source.replace(
     '  var finalColor = texColor.rgb * ( material.ambientColor + scene.globalAmbient + lightContribution);',
-    '  var finalColor = texColor.rgb * input.vertexColor.rgb * (material.ambientColor + scene.globalAmbient + lightContribution);'
+    '  var finalColor = texColor.rgb * input.vertexColor.rgb * (material.ambientColor + scene.globalAmbient) + lightContribution;'
   );
   source = source.replace(
     '  let alpha = texColor.a * material.baseColorFactor.a;',
