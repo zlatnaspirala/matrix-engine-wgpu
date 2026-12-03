@@ -27,7 +27,7 @@ export var racegame = function() {
     raceGame.matrixSounds.createAudio('push', 'res/audios/push.mp3', 1);
     // raceGame.matrixSounds.createAudio('click1', './res/audios/kenney/mp3/click1.mp3', 4);
     // raceGame.matrixSounds.createAudio('click3', './res/audios/kenney/mp3/click3.mp3', 4);
-    raceGame.matrixSounds.audios.music.volume = 0.25;
+    raceGame.matrixSounds.audios.music.volume = 0.05;
     raceGame.matrixSounds.audios.music.loop = true;
     raceGame.matrixSounds.audios.push.volume = 1;
     raceGame.matrixSounds.play('music');

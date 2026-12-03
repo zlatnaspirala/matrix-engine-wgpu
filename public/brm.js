@@ -46271,7 +46271,7 @@ var racegame = function() {
     clearColor: { r: 0, g: 0, b: 0, a: 1 }
   }, () => {
     raceGame.matrixSounds.createAudio("push", "res/audios/push.mp3", 1);
-    raceGame.matrixSounds.audios.music.volume = 0.25;
+    raceGame.matrixSounds.audios.music.volume = 0.05;
     raceGame.matrixSounds.audios.music.loop = true;
     raceGame.matrixSounds.audios.push.volume = 1;
     raceGame.matrixSounds.play("music");
