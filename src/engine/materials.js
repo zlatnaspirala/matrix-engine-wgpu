@@ -74,6 +74,9 @@ export default class Materials {
       {bytesPerRow: 4},
       [1, 1, 1]
     );
+    // Keep a valid fallback base-color texture available during pipeline rebuilds.
+    // Mesh textures can still be loading when post-processing (HZB/SSR) invalidates pipelines.
+    this.defaultBaseTexture = mrDummyTex;
     this.metallicRoughnessTextureView = mrDummyTex.createView();
     this.metallicRoughnessSampler = this.device.createSampler({
       magFilter: 'linear',
@@ -85,12 +88,21 @@ export default class Materials {
       size: materialPBRSize,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
-    const baseColorFactor = [1.0, 1.0, 1.0, 1.0];
-    const metallicFactor = 0.5;
-    const roughnessFactor = 0.5;
-    const effectMix = 0.0;            // NEW: 0.0 = normal PBR, 1.0 = full effect
-    const lightingEnabled = 1.0;      // NEW: 1.0 = lighting on, 0.0 = effect only
-    const ambientColor = [0.5, 0.5, 0.5];
+    const baseColorFactor = Array.isArray(material?.baseColorFactor)
+      ? material.baseColorFactor.slice(0, 4)
+      : [1.0, 1.0, 1.0, 1.0];
+    const metallicValue = Number(material?.metallicFactor ?? material?.metalness);
+    const roughnessValue = Number(material?.roughnessFactor ?? material?.roughness);
+    const metallicFactor = Number.isFinite(metallicValue) ? metallicValue : 0.5;
+    const roughnessFactor = Number.isFinite(roughnessValue) ? roughnessValue : 0.5;
+    const effectMix = 0.0;            // 0.0 = normal PBR, 1.0 = full effect
+    const lightingEnabled = 1.0;      // 1.0 = lighting on, 0.0 = effect only
+    const ambientSource = material?.ambientColor;
+    const ambientColor = Array.isArray(ambientSource)
+      ? ambientSource.slice(0, 3)
+      : ambientSource && typeof ambientSource === 'object'
+        ? [Number(ambientSource.r ?? 0.5), Number(ambientSource.g ?? 0.5), Number(ambientSource.b ?? 0.5)]
+        : [0.5, 0.5, 0.5];
     const materialArray = new Float32Array([
       ...baseColorFactor,
       metallicFactor,
@@ -763,7 +775,8 @@ export default class Materials {
   }
 
   createBindGroupForRender(key, forceNew = false) {
-    let textureResource = this.texture0.createView();
+    const baseTexture = this.texture0 || this.defaultBaseTexture;
+    let textureResource = baseTexture.createView();
     if(this.material.useTextureFromGlb === true) {
       const material = this.skinnedNode.mesh.primitives[0].material;
       textureResource = material.baseColorTexture.imageView;

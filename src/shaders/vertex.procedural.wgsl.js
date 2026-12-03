@@ -68,6 +68,7 @@ struct VertexInput {
   @location(0) position:  vec3f,
   @location(1) normal:    vec3f,
   @location(2) uv:        vec2f,
+  @location(3) color:      vec4f,
   @location(6) positionB: vec3f,
   @location(7) normalB:   vec3f,
 };
@@ -77,6 +78,7 @@ struct VertexOutput {
   @location(1) fragPos:   vec3f,
   @location(2) fragNorm:  vec3f,
   @location(3) uv:        vec2f,
+  @location(4) vertexColor: vec4f,
   @builtin(position) Position: vec4f,
 }
 
@@ -166,6 +168,7 @@ fn main(@builtin(vertex_index) vertexIndex: u32, input: VertexInput) -> VertexOu
     // output.fragNorm  = norm;
     output.fragNorm  = normalize(normalMatrix*blendedNormal);
     output.uv        = input.uv * uvScale;
+    output.vertexColor = input.color;
     return output;
   }
 
@@ -192,6 +195,7 @@ fn main(@builtin(vertex_index) vertexIndex: u32, input: VertexInput) -> VertexOu
   output.shadowPos = scene.lightViewProjMatrix * worldPos;
   output.fragNorm  = normalize(normalMatrix * blendedNormal);
   output.uv        = input.uv * uvScale;
+  output.vertexColor = input.color;
 
   return output;
 }

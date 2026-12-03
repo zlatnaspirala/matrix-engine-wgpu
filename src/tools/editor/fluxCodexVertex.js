@@ -5142,14 +5142,14 @@ LIST OF INTEREST OBJECT:
     } else if(n.title === "Translate By Y") {
       const pos = this.getValue(nodeId, "position");
       if(pos?.translateByY) {
-        pos.translateByX(this.getValue(nodeId, "y"));
+        pos.translateByY(this.getValue(nodeId, "y"));
       }
       this.enqueueOutputs(n, "execOut");
       return;
     } else if(n.title === "Translate By Z") {
       const pos = this.getValue(nodeId, "position");
       if(pos?.translateByZ) {
-        pos.translateByX(this.getValue(nodeId, "z"));
+        pos.translateByZ(this.getValue(nodeId, "z"));
       }
       this.enqueueOutputs(n, "execOut");
       return;

@@ -30,7 +30,7 @@ export interface VolumeMaterialProps {
   blendAlpha: number;
   /** Asset file path for obj / glb items */
   filePath?: string;
-  /** Texture path for obj / glb items */
+  /** Texture path for obj / glb / terrain items */
   texPath?: string;
   /** Engine physics attributes */
   physics: VolumePhysics;
@@ -59,7 +59,47 @@ export interface PlacementConfig extends VolumeMaterialProps {
   category: VolumeCategory;
 }
 
-export type DrawMode = 'click' | 'drag' | 'hover' | 'select' | 'erase';
+export type TerrainSculptTool = 'raise' | 'lower' | 'smooth' | 'flatten' | 'noise';
+
+export interface TerrainBrushConfig {
+  tool: TerrainSculptTool;
+  /** World-space brush radius */
+  radius: number;
+  /** Sculpt strength per dab (0.05..3) */
+  strength: number;
+  /** Target elevation when using Flatten tool */
+  flattenTarget: number;
+}
+
+export interface TerrainMesh {
+  id: string;
+  name: string;
+  /** World center position [x, y, z] */
+  position: Vec3;
+  /** Euler rotation in degrees [rx, ry, rz] (XYZ order) */
+  rotation: Vec3;
+  /** World width along local X axis */
+  width: number;
+  /** World depth along local Z axis */
+  depth: number;
+  /** Grid subdivisions along X (columns = segmentsX + 1) */
+  segmentsX: number;
+  /** Grid subdivisions along Z (rows = segmentsZ + 1) */
+  segmentsZ: number;
+  /** Elevation multiplier applied to height samples */
+  heightScale: number;
+  /** Row-major elevation samples of length (segmentsZ + 1) * (segmentsX + 1) */
+  heights: number[];
+  /** Ambient RGB tint [r, g, b] in 0..1 range */
+  ambientColor: Vec3;
+  isBlend: boolean;
+  blendAlpha: number;
+  texPath: string;
+  wireframe: boolean;
+  physics: VolumePhysics;
+}
+
+export type DrawMode = 'click' | 'drag' | 'hover' | 'select' | 'erase' | 'sculpt';
 
 export type GizmoMode = 'translate' | 'rotate' | 'scale';
 
@@ -122,7 +162,162 @@ export type HistoryAction =
       timestamp: number;
       before: BlockingVolume[];
       after: BlockingVolume[];
+    }
+  | {
+      id: string;
+      type: 'terrainAdd';
+      label: string;
+      timestamp: number;
+      terrain: TerrainMesh;
+    }
+  | {
+      id: string;
+      type: 'terrainDelete';
+      label: string;
+      timestamp: number;
+      terrain: TerrainMesh;
+    }
+  | {
+      id: string;
+      type: 'terrainSculpt';
+      label: string;
+      timestamp: number;
+      terrainId: string;
+      beforeHeights: number[];
+      afterHeights: number[];
+    }
+  | {
+      id: string;
+      type: 'terrainUpdate';
+      label: string;
+      timestamp: number;
+      terrainId: string;
+      before: TerrainMesh;
+      after: TerrainMesh;
+    }
+  | {
+      id: string;
+      type: 'replaceScene';
+      label: string;
+      timestamp: number;
+      beforeVolumes: BlockingVolume[];
+      afterVolumes: BlockingVolume[];
+      beforeTerrains: TerrainMesh[];
+      afterTerrains: TerrainMesh[];
     };
+
+export interface TerrainHeightStop {
+  t: number;
+  elevationY: number;
+  colorHex: string;
+  colorSrgb: Vec3;
+  colorLinear: Vec3;
+}
+
+export interface TerrainMaterialExport {
+  version: 'terrain-material-v1';
+  colorMode: 'height-gradient-vertex-colors';
+  colorSpace: 'linear-srgb';
+  lightingModel: 'pbr-standard';
+  vertexColors: {
+    format: 'rgba-normalized';
+    colorSpace: 'linear-srgb';
+    order: 'row-major-z-by-x';
+    alphaChannelSource: 'constant-1.0 (use blendSettings.opacity for transparency)';
+    count: number;
+    data: number[];
+  };
+  colorMap: null;
+  splatMap: null;
+  heightGradient: {
+    formula: 't = clamp((localY + offsetY) / rangeY, 0, 1)';
+    interpolationSpace: 'linear-srgb';
+    offsetY: number;
+    rangeY: number;
+    stops: TerrainHeightStop[];
+  };
+  heightThresholds: Array<{
+    name: string;
+    minElevationY: number;
+    maxElevationY: number;
+    normalizedStart: number;
+    normalizedEnd: number;
+    colorHex: string;
+  }>;
+  slopeThresholds: null;
+  layers: Array<{
+    name: string;
+    elevationRangeY: [number, number];
+    normalizedRange: [number, number];
+    colorHex: string;
+    textureRef: string | null;
+    weightMode: 'height-lerp';
+  }>;
+  textures: Array<{
+    role: 'albedo-metadata';
+    path: string;
+    usedInEditorPreview: boolean;
+    uvScale: [number, number];
+    uvOffset: [number, number];
+    uvFormula: string;
+    wrapS: 'repeat';
+    wrapT: 'repeat';
+    dimensions: null;
+    format: string;
+  }>;
+  blendSettings: {
+    isBlend: boolean;
+    blendAlpha: number;
+    opacity: number;
+    transparent: boolean;
+    depthWrite: boolean;
+    blendMode: 'normal';
+  };
+  materialParameters: {
+    roughness: number;
+    metalness: number;
+    side: 'double';
+    vertexColorsEnabled: boolean;
+    ambientColor: { r: number; g: number; b: number };
+    ambientMultiplier: { r: number; g: number; b: number };
+    wireframe: boolean;
+    wireframeOverlayColor: string;
+    environmentLighting: {
+      toneMapping: 'ACESFilmic';
+      toneMappingExposure: number;
+      hemisphereLight: { skyColor: string; groundColor: string; intensity: number };
+      keyLight: { color: string; intensity: number; position: Vec3 };
+      rimLight: { color: string; intensity: number; position: Vec3 };
+    };
+  };
+}
+
+export interface ExportedTerrainPayload {
+  id: string;
+  name: string;
+  position: Vec3;
+  rotationDeg: Vec3;
+  rotationRad: Vec3;
+  width: number;
+  depth: number;
+  segmentsX: number;
+  segmentsZ: number;
+  rows: number;
+  cols: number;
+  cellSizeX: number;
+  cellSizeZ: number;
+  minHeight: number;
+  maxHeight: number;
+  heightScale: number;
+  heights: number[];
+  ambientColor: { r: number; g: number; b: number };
+  isBlend: boolean;
+  blendAlpha: number;
+  texPath: string;
+  wireframe: boolean;
+  physics: VolumePhysics;
+  material: TerrainMaterialExport;
+}
 
 export interface EngineExportPayload {
   format: 'blocking-volumes-v1';
@@ -135,6 +330,7 @@ export interface EngineExportPayload {
     rotationOrder: 'XYZ';
   };
   count: number;
+  terrainCount: number;
   volumes: Array<{
     id: string;
     name: string;
@@ -153,4 +349,5 @@ export interface EngineExportPayload {
     texPath?: string;
     physics: VolumePhysics;
   }>;
+  terrains: ExportedTerrainPayload[];
 }

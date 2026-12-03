@@ -2,21 +2,40 @@ import MatrixEngineWGPU from "../../../src/world.js";
 import {downloadMeshes} from '../../../src/engine/loader-obj.js';
 import {GeometryFactory} from "../../../src/engine/geometry-factory.js";
 import {addRaycastsListener} from "../../../src/engine/raycast.js";
-import {isMobile, sleep} from "../../../src/engine/utils.js";
+import {isMobile, PATHS, sleep} from "../../../src/engine/utils.js";
 import {loadMapTrace} from "./map-trace.js";
+import {MobileDOM} from "../../../src/engine/cameras.js";
+
+// https://heyheythere.itch.io/vehicle-sfx
 
 let ground1;
 
 export var racegame = function() {
+
+  console.log('RACE ');
   const raceGame = new MatrixEngineWGPU({
     canvasSize: 'fullscreen',
     useCannon: true,
     fastRender: 0.9,
-    MAX_SPOTLIGHTS: 7,
+    MAX_SPOTLIGHTS: 14,
     MAX_BONES: 0,
     mainCameraParams: {type: 'WASD', responseCoef: 1000},
     clearColor: {r: 0, g: 0, b: 0, a: 1}
   }, () => {
+
+    MobileDOM.addButton("RESTART", async () => {
+
+    }, () => {}, {left: '80', bottom: '50'});
+
+    raceGame.matrixSounds.createAudio('music', 'res/audios/hyperball_pursuit.mp3', 1);
+    //  raceGame.matrixSounds.createAudio('music', 'res/audios/rpg/wizard-rider.mp3', 1)
+    raceGame.matrixSounds.createAudio('push', 'res/audios/push.mp3', 1);
+    // raceGame.matrixSounds.createAudio('click1', './res/audios/kenney/mp3/click1.mp3', 4);
+    // raceGame.matrixSounds.createAudio('click3', './res/audios/kenney/mp3/click3.mp3', 4);
+    raceGame.matrixSounds.audios.music.volume = 0.05;
+    raceGame.matrixSounds.audios.music.loop = true;
+    raceGame.matrixSounds.audios.push.volume = 1;
+    raceGame.matrixSounds.play('music');
 
     addRaycastsListener();
     raceGame.addLight();
@@ -32,10 +51,12 @@ export var racegame = function() {
 
     async function onMeshesLoaded(meshes) {
 
-      loadMapTrace(raceGame, meshes);
+      const mapInfo = await loadMapTrace(raceGame, meshes);
+      // Spawn the car above the imported heightfield at its starting X/Z.
+      const vehicleSpawnY = mapInfo.spawnHeight + 5.2;
 
       const chassis = raceGame.addMeshObj({
-        position: {x: 0, y: 4.2, z: -10},
+        position: {x: 0, y: vehicleSpawnY - 1.0, z: -10},
         scale: [2, 2, 2],
         texturesPaths: ['./res/textures/rust.jpg'],
         name: 'cannon-car-chassis',
@@ -44,7 +65,7 @@ export var racegame = function() {
       });
 
       const wheelMeshes = [0, 1, 2, 3].map(i => raceGame.addMeshObj({
-        position: {x: 0, y: 4.5, z: -10},
+        position: {x: 0, y: vehicleSpawnY - 0.7, z: -10},
         scale: [0.2, 0.2, 0.2],
         texturesPaths: ['./res/textures/gold-1.webp'],
         name: 'cannon-car-wheel-' + i,
@@ -54,7 +75,7 @@ export var racegame = function() {
 
       const vehicleId = await raceGame.matrixPhysics.addVehicle(chassis, wheelMeshes, {
         name: 'cannon-heightfield-car',
-        position: {x: 0, y: 5.2, z: -10},
+        position: {x: 0, y: vehicleSpawnY, z: -10},
         rotation: {x: 0, y: 180, z: 0},
         scale: [2, 1, 3],
         mass: 180,
@@ -70,8 +91,10 @@ export var racegame = function() {
       });
 
       const camera = raceGame.cameras.WASD;
-      const CAMERA_DISTANCE = 18;
-      const CAMERA_HEIGHT = 7;
+      // BRM uses uneven heightfield terrain, so keep the chase camera
+      // close to the car with a low chase angle.
+      const CAMERA_DISTANCE = 6;
+      const CAMERA_HEIGHT = 3;
       const CAMERA_LOOK_HEIGHT = 2.5;
       const CAMERA_SMOOTH = 0.14;
       camera.setPitch(-0.22);
@@ -127,12 +150,13 @@ export var racegame = function() {
 
       // Spotlight 0 follows the car; keep the six animated road lights separate.
       const carFollowLight = raceGame.lightContainer[0];
-      carFollowLight.setIntensity(40);
+      carFollowLight.setIntensity(200);
+      carFollowLight.setRange(250);
       carFollowLight.innerCutoff = 0.88;
       carFollowLight.outerCutoff = 0.72;
       carFollowLight.updater.push(() => {
         const p = chassis.position;
-        carFollowLight.setPosition(p.x, p.y + 12, p.z);
+        carFollowLight.setPosition(p.x, p.y + 142, p.z);
         carFollowLight.setTarget(p.x, p.y, p.z);
       });
 
@@ -154,13 +178,12 @@ export var racegame = function() {
       raceGame.activateBloomEffect();
       raceGame.bloomPass.setBlurRadius(1.2);
 
-      app.activateHZB()
-
+      // app.activateHZB()
 
       const NUM_LIGHTS = 6;
       const SNAKE_SPEED = 0.8;
-      const SNAKE_SPACING = 0.35;
-      const LIGHT_HEIGHT = 55;
+      const SNAKE_SPACING = 10.35;
+      const LIGHT_HEIGHT = 100;
       const CENTER = {x: 0, z: -10};
 
       const LIGHT_COLORS = [
@@ -171,78 +194,11 @@ export var racegame = function() {
         [1.0, 0.05, 0.3], [0.9, 0.1, 0.1], [0.7, 0.1, 0.1], [0.5, 0.05, 0.05],
       ];
 
-      // ─── PATH DEFINITIONS ───────────────────────────────────────────────────
-      // Each path is a function(t) -> {x, z} in local space, then shifted by CENTER
-
-      const PATHS = {
-        snake: (t) => ({
-          x: CENTER.x + Math.sin(t) * 20,      // was 12
-          z: CENTER.z + Math.sin(t * 2) * 12,  // was 7
-        }),
-        circle: (t) => ({
-          x: CENTER.x + Math.cos(t) * 18,      // was 10
-          z: CENTER.z + Math.sin(t) * 18,      // was 10
-        }),
-        star: (t) => {
-          const r = 14 + 7 * Math.cos(t * 5);  // was 8 + 4
-          return {
-            x: CENTER.x + r * Math.cos(t),
-            z: CENTER.z + r * Math.sin(t),
-          };
-        },
-        infinity: (t) => ({
-          x: CENTER.x + 18 * Math.cos(t),      // was 11
-          z: CENTER.z + 10 * Math.sin(t * 2),  // was 6
-        }),
-        heart: (t) => ({
-          x: CENTER.x + 13 * Math.pow(Math.sin(t), 3),         // was 8
-          z: CENTER.z - 10 * (Math.cos(t) - 0.5 * Math.cos(2 * t) - 0.25 * Math.cos(3 * t) - 0.1 * Math.cos(4 * t)), // was 6
-        }),
-        rose: (t) => {
-          const r = 16 * Math.cos(t * 3);      // was 10
-          return {
-            x: CENTER.x + r * Math.cos(t),
-            z: CENTER.z + r * Math.sin(t),
-          };
-        },
-        spiral: (t) => {
-          const r = 3 + (t % (Math.PI * 2)) * 1.2;
-          return {
-            x: CENTER.x + r * Math.cos(t * 3),
-            z: CENTER.z + r * Math.sin(t * 3),
-          };
-        },
-        letterS: (t) => {
-          // S shape via two arcs joined
-          const phase = ((t % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-          if(phase < Math.PI) {
-            return {
-              x: CENTER.x + 4 * Math.cos(phase + Math.PI) + 2,
-              z: CENTER.z + 4 * Math.sin(phase) - 3,
-            };
-          } else {
-            return {
-              x: CENTER.x + 4 * Math.cos(phase) - 2,
-              z: CENTER.z + 4 * Math.sin(phase) + 3,
-            };
-          }
-        },
-        letterO: (t) => ({
-          x: CENTER.x + 8 * Math.cos(t),
-          z: CENTER.z + 11 * Math.sin(t),
-        }),
-        wave: (t) => ({
-          x: CENTER.x + t * 3,
-          z: CENTER.z + 7 * Math.sin(t * 2.5),
-        }),
-      };
-      // ─── PATH SWITCHER ───────────────────────────────────────────────────────
-
       const pathNames = Object.keys(PATHS);
       let currentPathKey = 'snake';
       let nextPathKey = null;
-      let morphT = 1.0;        // 1.0 = fully on currentPath
-      const MORPH_SPEED = 1.2;        // how fast we blend (seconds)
+      let morphT = 1.0;
+      const MORPH_SPEED = 1.2;
 
       // Call this to switch path with smooth morph
       app.switchPath = (name) => {
@@ -259,55 +215,58 @@ export var racegame = function() {
         app.switchPath(pathNames[autoCycleIndex]);
       }, 6000);
 
-      // ─── LIGHTS ─────────────────────────────────────────────────────────────
+      // // ─── LIGHTS ─────────────────────────────────────────────────────────────
 
-      for(let i = 0;i < NUM_LIGHTS;i++) app.addLight();
+      // for(let i = 0;i < NUM_LIGHTS;i++) app.addLight();
 
-      for(let i = 0;i < NUM_LIGHTS;i++) {
-        const light = app.lightContainer[i + 1];
-        const phaseOffset = i * SNAKE_SPACING;
-        const fade = 1.0 - (i / NUM_LIGHTS) * 0.4;
-        // const fade = 1.0 - (i / NUM_LIGHTS) * 0.6;
-        light.color = LIGHT_COLORS[i];
-        light.innerCutoff = 0.97 - (i / NUM_LIGHTS) * 0.05; // 0.97 → 0.92
-        light.outerCutoff = 0.92 - (i / NUM_LIGHTS) * 0.05; // 0.92 → 0.87
-        light.setIntensity(168 * fade);
-        light._phase = phaseOffset;
-        const initialPos = PATHS[currentPathKey](0);
-        light.setPosition(initialPos.x, LIGHT_HEIGHT, initialPos.z);
-        light.setTarget(initialPos.x, 0, initialPos.z);
+      // for(let i = 0;i < NUM_LIGHTS;i++) {
+      //   const light = app.lightContainer[i + 1];
+      //   const phaseOffset = i * SNAKE_SPACING;
+      //   const fade = 1.0 - (i / NUM_LIGHTS) * 0.4;
+      //   // const fade = 1.0 - (i / NUM_LIGHTS) * 0.6;
+      //   light.color = LIGHT_COLORS[i];
+      //   light.innerCutoff = 0.97 - (i / NUM_LIGHTS) * 0.05; // 0.97 → 0.92
+      //   light.outerCutoff = 0.92 - (i / NUM_LIGHTS) * 0.05; // 0.92 → 0.87
+      //   light.setIntensity(20 * fade);
+      //   light.setRange(200);
+      //   light._phase = phaseOffset;
+      //   const initialPos = PATHS[currentPathKey](0, CENTER);
+      //   light.setPosition(initialPos.x, LIGHT_HEIGHT, initialPos.z);
+      //   light.setTarget(initialPos.x, 0, initialPos.z);
 
-        light.updater.push((light) => {
-          const t = app.now * SNAKE_SPEED - light._phase;
-          const cur = PATHS[currentPathKey](t);
+      //   light.updater.push((light) => {
+      //     const t = app.now * SNAKE_SPEED - light._phase;
+      //     const cur = PATHS[currentPathKey](t, CENTER);
 
-          let x, z;
-          if(nextPathKey && morphT < 1.0) {
-            const nxt = PATHS[nextPathKey](t);
-            // Smooth ease in-out
-            const ease = morphT * morphT * (3 - 2 * morphT);
-            x = cur.x + (nxt.x - cur.x) * ease;
-            z = cur.z + (nxt.z - cur.z) * ease;
-          } else {
-            if(nextPathKey && morphT >= 1.0) {
-              currentPathKey = nextPathKey;
-              nextPathKey = null;
-            }
-            x = cur.x;
-            z = cur.z;
-          }
+      //     let x, z;
+      //     if(nextPathKey && morphT < 1.0) {
+      //       const nxt = PATHS[nextPathKey](t, CENTER);
+      //       // Smooth ease in-out
+      //       const ease = morphT * morphT * (3 - 2 * morphT);
+      //       x = cur.x + (nxt.x - cur.x) * ease;
+      //       z = cur.z + (nxt.z - cur.z) * ease;
+      //     } else {
+      //       if(nextPathKey && morphT >= 1.0) {
+      //         currentPathKey = nextPathKey;
+      //         nextPathKey = null;
+      //       }
+      //       x = cur.x;
+      //       z = cur.z;
+      //     }
 
-          light.setPosition(x, LIGHT_HEIGHT, z);
-          light.setTarget(x, 0, z);
-        });
-      }
+      //     light.setPosition(x, LIGHT_HEIGHT, z);
+      //     light.setTarget(x, 0, z);
+      //   });
+      // }
 
-      // Advance morph timer in a single updater on the first light
-      app.lightContainer[1].updater.push(() => {
-        if(nextPathKey && morphT < 1.0) {
-          morphT = Math.min(1.0, morphT + (1 / 60) / MORPH_SPEED);
-        }
-      });
+      // // Advance morph timer in a single updater on the first light
+      // app.lightContainer[1].updater.push(() => {
+      //   if(nextPathKey && morphT < 1.0) {
+      //     morphT = Math.min(1.0, morphT + (1 / 60) / MORPH_SPEED);
+      //   }
+      // });
+
+      // // ─── LIGHTS ─────────────────────────────────────────────────────────────
 
     }
   });

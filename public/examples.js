@@ -16814,6 +16814,22 @@ fn main(input: FragmentInput) -> FragOut {
       vec4f(input.fragPos, 1.0)
   );
 }`;
+var fragmentWGSLWithVertexColors = () => {
+  let source = fragmentWGSL();
+  source = source.replace(
+    "  @location(3) uv        : vec2f,\n};",
+    "  @location(3) uv        : vec2f,\n  @location(4) vertexColor: vec4f,\n};"
+  );
+  source = source.replace(
+    "  var finalColor = texColor.rgb * ( material.ambientColor + scene.globalAmbient + lightContribution);",
+    "  var finalColor = texColor.rgb * input.vertexColor.rgb * (material.ambientColor + scene.globalAmbient + lightContribution);"
+  );
+  source = source.replace(
+    "  let alpha = texColor.a * material.baseColorFactor.a;",
+    "  let alpha = texColor.a * input.vertexColor.a * material.baseColorFactor.a;"
+  );
+  return source;
+};
 
 // src/shaders/fragment.wgsl.metal.js
 var fragmentWGSLMetal = () => `override shadowDepthTextureSize: f32 = ${MEConfig.SHADOW_RES};
@@ -20301,6 +20317,7 @@ var Materials = class {
       { bytesPerRow: 4 },
       [1, 1, 1]
     );
+    this.defaultBaseTexture = mrDummyTex;
     this.metallicRoughnessTextureView = mrDummyTex.createView();
     this.metallicRoughnessSampler = this.device.createSampler({
       magFilter: "linear",
@@ -20311,12 +20328,15 @@ var Materials = class {
       size: materialPBRSize,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
     });
-    const baseColorFactor = [1, 1, 1, 1];
-    const metallicFactor = 0.5;
-    const roughnessFactor = 0.5;
+    const baseColorFactor = Array.isArray(material?.baseColorFactor) ? material.baseColorFactor.slice(0, 4) : [1, 1, 1, 1];
+    const metallicValue = Number(material?.metallicFactor ?? material?.metalness);
+    const roughnessValue = Number(material?.roughnessFactor ?? material?.roughness);
+    const metallicFactor = Number.isFinite(metallicValue) ? metallicValue : 0.5;
+    const roughnessFactor = Number.isFinite(roughnessValue) ? roughnessValue : 0.5;
     const effectMix = 0;
     const lightingEnabled = 1;
-    const ambientColor = [0.5, 0.5, 0.5];
+    const ambientSource = material?.ambientColor;
+    const ambientColor = Array.isArray(ambientSource) ? ambientSource.slice(0, 3) : ambientSource && typeof ambientSource === "object" ? [Number(ambientSource.r ?? 0.5), Number(ambientSource.g ?? 0.5), Number(ambientSource.b ?? 0.5)] : [0.5, 0.5, 0.5];
     const materialArray = new Float32Array([
       ...baseColorFactor,
       metallicFactor,
@@ -20922,7 +20942,8 @@ var Materials = class {
     return this.glb.glbTextures[texIndex].createView();
   }
   createBindGroupForRender(key, forceNew = false) {
-    let textureResource = this.texture0.createView();
+    const baseTexture = this.texture0 || this.defaultBaseTexture;
+    let textureResource = baseTexture.createView();
     if (this.material.useTextureFromGlb === true) {
       const material = this.skinnedNode.mesh.primitives[0].material;
       textureResource = material.baseColorTexture.imageView;
@@ -28124,6 +28145,7 @@ struct VertexInput {
   @location(0) position:  vec3f,
   @location(1) normal:    vec3f,
   @location(2) uv:        vec2f,
+  @location(3) color:      vec4f,
   @location(6) positionB: vec3f,
   @location(7) normalB:   vec3f,
 };
@@ -28133,6 +28155,7 @@ struct VertexOutput {
   @location(1) fragPos:   vec3f,
   @location(2) fragNorm:  vec3f,
   @location(3) uv:        vec2f,
+  @location(4) vertexColor: vec4f,
   @builtin(position) Position: vec4f,
 }
 
@@ -28222,6 +28245,7 @@ fn main(@builtin(vertex_index) vertexIndex: u32, input: VertexInput) -> VertexOu
     // output.fragNorm  = norm;
     output.fragNorm  = normalize(normalMatrix*blendedNormal);
     output.uv        = input.uv * uvScale;
+    output.vertexColor = input.color;
     return output;
   }
 
@@ -28248,6 +28272,7 @@ fn main(@builtin(vertex_index) vertexIndex: u32, input: VertexInput) -> VertexOu
   output.shadowPos = scene.lightViewProjMatrix * worldPos;
   output.fragNorm  = normalize(normalMatrix * blendedNormal);
   output.uv        = input.uv * uvScale;
+  output.vertexColor = input.color;
 
   return output;
 }
@@ -48233,6 +48258,7 @@ var ProceduralMeshObj = class extends Materials {
       this.dummyClothBuffer = o3.dummyClothBuffer;
     }
     this._o = o3;
+    this.vertexColors = Array.isArray(o3.vertexColors) || ArrayBuffer.isView(o3.vertexColors) ? Float32Array.from(o3.vertexColors) : null;
     if (o3.meshA && o3.meshB) {
       const pair = MeshMorpher.createMatchedPair(o3.meshA, o3.meshB, o3.resolutionU || 32, o3.resolutionV || 32);
       this.meshA = pair.meshA;
@@ -48244,6 +48270,9 @@ var ProceduralMeshObj = class extends Materials {
       this.meshA = this._loadGeometry(o3.geometryA);
       this.meshB = o3.geometryB ? this._loadGeometry(o3.geometryB) : this._loadGeometry(o3.geometryA);
       this._validateMorphCompatibility();
+    }
+    if (!Number.isInteger(this.vertexCount) && this.meshA) {
+      this.vertexCount = this.meshA.vertexCount;
     }
     this.morphBlend = o3.morphBlend ?? 0;
     this.morphAnimation = {
@@ -48456,6 +48485,16 @@ var ProceduralMeshObj = class extends Materials {
     this.normalBufferA = createBuffer(this.meshA.normals);
     this.normalBufferB = createBuffer(this.meshB.normals);
     this.uvBuffer = createBuffer(this.meshA.uvs);
+    const expectedColorLength = this.vertexCount * 4;
+    let vertexColors = this.vertexColors;
+    if (vertexColors && vertexColors.length !== expectedColorLength) {
+      throw new RangeError(`Procedural vertexColors must contain vertexCount * 4 values (expected ${expectedColorLength}, got ${vertexColors.length})`);
+    }
+    if (!vertexColors) {
+      vertexColors = new Float32Array(expectedColorLength);
+      vertexColors.fill(1);
+    }
+    this.vertexColorBuffer = createBuffer(vertexColors);
     this.indexCount = this.meshA.indices.length;
     this.indexBuffer = createBuffer(this.meshA.indices, GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST);
     const dummyJoints = new Uint32Array(this.vertexCount * 4).fill(0);
@@ -48472,8 +48511,10 @@ var ProceduralMeshObj = class extends Materials {
       // uv
       { arrayStride: 3 * 4, attributes: [{ shaderLocation: 6, offset: 0, format: "float32x3" }] },
       // posB
-      { arrayStride: 3 * 4, attributes: [{ shaderLocation: 7, offset: 0, format: "float32x3" }] }
+      { arrayStride: 3 * 4, attributes: [{ shaderLocation: 7, offset: 0, format: "float32x3" }] },
       // normalB
+      { arrayStride: 4 * 4, attributes: [{ shaderLocation: 3, offset: 0, format: "float32x4" }] }
+      // vertex color
     ];
   }
   _setupUniforms() {
@@ -48746,9 +48787,9 @@ var ProceduralMeshObj = class extends Materials {
   setupPipeline() {
     const pm = PipelineManager.get();
     const vertexCode = this.vertexWGSL ? this.vertexWGSL : vertexMorphWGSL();
-    const fragmentCode = this.fragmentWGSL ? this.fragmentWGSL : this.isVideo == true ? fragmentVideoWGSL() : this.getMaterial();
+    const fragmentCode = this.fragmentWGSL ? this.fragmentWGSL : this.isVideo == true ? fragmentVideoWGSL() : this.vertexColors && !this.vertexWGSL ? fragmentWGSLWithVertexColors() : this.getMaterial();
     const vertexId = this.vertexWGSL ? "custom_proc" : "proc_morph";
-    const fragmentId = this.fragmentWGSL ? "custom_frag" : this.isVideo == true ? "video" : this.material.type;
+    const fragmentId = this.fragmentWGSL ? "custom_frag" : this.isVideo == true ? "video" : this.vertexColors && !this.vertexWGSL ? `${this.material.type}_vertex_color` : this.material.type;
     const isMirror = this.material.type === "mirror";
     const isWater = this.material.type === "water";
     const isNormalMap = this.material.type === "normalmap";
@@ -48935,6 +48976,7 @@ var ProceduralMeshObj = class extends Materials {
     this.normalBufferA?.destroy();
     this.normalBufferB?.destroy();
     this.uvBuffer?.destroy();
+    this.vertexColorBuffer?.destroy();
     this.indexBuffer?.destroy();
     this._setupBuffers();
     this.setMorphBlend(0);
@@ -48991,6 +49033,7 @@ var ProceduralMeshObj = class extends Materials {
     pass.setVertexBuffer(2, this.uvBuffer);
     pass.setVertexBuffer(3, this.vertexBufferB);
     pass.setVertexBuffer(4, this.normalBufferB);
+    pass.setVertexBuffer(5, this.vertexColorBuffer);
     pass.setIndexBuffer(this.indexBuffer, "uint16");
     pass.drawIndexed(this.indexCount);
   }
@@ -49000,6 +49043,7 @@ var ProceduralMeshObj = class extends Materials {
     pass.setVertexBuffer(2, this.uvBuffer);
     pass.setVertexBuffer(3, this.vertexBufferB);
     pass.setVertexBuffer(4, this.normalBufferB);
+    pass.setVertexBuffer(5, this.vertexColorBuffer);
     pass.setIndexBuffer(this.indexBuffer, "uint16");
     pass.drawIndexedIndirect(indirectBuffer, indirectOffset);
   };
@@ -49009,6 +49053,7 @@ var ProceduralMeshObj = class extends Materials {
     shadowPass.setVertexBuffer(2, this.uvBuffer);
     shadowPass.setVertexBuffer(3, this.vertexBufferB);
     shadowPass.setVertexBuffer(4, this.normalBufferB);
+    shadowPass.setVertexBuffer(5, this.vertexColorBuffer);
     shadowPass.setIndexBuffer(this.indexBuffer, "uint16");
     shadowPass.drawIndexed(this.indexCount);
   }
@@ -51469,14 +51514,13 @@ var PhysicsBridge = class {
     }
     this._queue = [];
     setTimeout(() => {
+      console.log("DISPATC");
       dispatchEvent(new CustomEvent("PhysicsReady", {}));
       setTimeout(() => {
         if (app.mainRenderBundle.length == 0) {
-          setTimeout(() => {
-            dispatchEvent(new CustomEvent("PhysicsReady", {}));
-          }, 750);
+          dispatchEvent(new CustomEvent("PhysicsReady", {}));
         }
-      }, 200);
+      }, 600);
     }, 450);
   }
   addPhysics(MEObject, pOptions) {
@@ -57900,10 +57944,6 @@ var MatrixEngineWGPU = class {
         ]
       });
       this._activeBindGroup = this.bloomPass.enabled ? this.bloomBindGroup : this.noBloomBindGroup;
-      PipelineManager.invalidateAll();
-      for (const mesh of this.mainRenderBundle) {
-        mesh.setupPipeline();
-      }
     }
   };
   activateVolumetricEffect = (arg) => {
