@@ -5182,7 +5182,7 @@ struct FragOut {
 fn main(input: FragmentInput) -> FragOut {
   let norm = normalize(input.fragNorm);
   let viewDir = normalize(scene.cameraPos - input.fragPos);
-  var materialData = getPBRMaterial(input.uv);
+  let materialData = getPBRMaterial(input.uv);
   // if (materialData.alpha < 0.01) {
   //     discard;
   // }
@@ -5225,16 +5225,12 @@ fn main(input: FragmentInput) -> FragOut {
 var fragmentWGSLWithVertexColors = () => {
   let source = fragmentWGSL();
   source = source.replace(
-    "  @location(3) uv        : vec2f,\n};",
-    "  @location(3) uv        : vec2f,\n  @location(4) vertexColor: vec4f,\n};"
-  );
-  source = source.replace(
-    "  var materialData = getPBRMaterial(input.uv);",
-    "  var materialData = getPBRMaterial(input.uv);\n  materialData.baseColor = materialData.baseColor * input.vertexColor.rgb;"
+    "  @location(3) uv        : vec2f,\\n};",
+    "  @location(3) uv        : vec2f,\\n  @location(4) vertexColor: vec4f,\\n};"
   );
   source = source.replace(
     "  var finalColor = texColor.rgb * ( material.ambientColor + scene.globalAmbient + lightContribution);",
-    "  var finalColor = texColor.rgb * input.vertexColor.rgb * (material.ambientColor + scene.globalAmbient) + lightContribution;"
+    "  var finalColor = texColor.rgb * input.vertexColor.rgb * (material.ambientColor + scene.globalAmbient + lightContribution);"
   );
   source = source.replace(
     "  let alpha = texColor.a * material.baseColorFactor.a;",
@@ -46452,42 +46448,108 @@ var SceneMapLoader = class {
       const materialOptions = terrainOptions.material || {};
       const physicsOptions = terrainOptions.physics || {};
       const elementSize = elementSizeX;
-      const terrainMesh = this.engine.addProceduralMeshObj({
-        name: `scene-heightfield-${terrain.id || i}`,
-        position,
-        rotation: rotation3,
-        scale: terrainOptions.scale || [1, 1, 1],
-        geometryA: {
-          type: "heightfield",
-          size: 1,
-          segments: columns - 1,
-          options: { heightData, columns, rows, elementSize }
-        },
-        vertexColors,
-        material: {
-          type: "standard",
-          ...materialOptions,
-          metalness: Number(materialOptions.metalness ?? exportedMaterial.metalness ?? 1.5),
-          roughness: Number(materialOptions.roughness ?? exportedMaterial.roughness ?? 1.5),
-          ambientColor: materialOptions.ambientColor || [
-            Number(exportedAmbient.r ?? 1.5),
-            Number(exportedAmbient.g ?? 1.5),
-            Number(exportedAmbient.b ?? 1.5)
-          ]
-        },
-        physics: {
-          enabled: physicsOptions.enabled ?? terrain.physics?.enabled !== false,
-          geometry: "Heightfield",
-          heightData,
-          columns,
-          rows,
-          elementSize,
-          mass: Number(physicsOptions.mass ?? terrain.physics?.mass ?? 0),
-          friction: Number(physicsOptions.friction ?? 0.9)
-        },
-        raycast: terrainOptions.raycast || { enabled: true, radius: 1 }
-      });
-      this.terrainObjects.push(terrainMesh);
+      const terrainChunks = terrain.chunking?.enabled === true && Array.isArray(terrain.chunks) ? terrain.chunks : null;
+      if (terrainChunks?.length) {
+        for (const chunk of terrainChunks) {
+          const geometry = chunk.geometry;
+          const chunkColumns = Number(chunk.vertexDimensions?.cols ?? Number(chunk.gridCells?.x) + 1);
+          const chunkRows = Number(chunk.vertexDimensions?.rows ?? Number(chunk.gridCells?.z) + 1);
+          const chunkVertexCount = chunkColumns * chunkRows;
+          if (!geometry || !Array.isArray(geometry.positions) || geometry.positions.length !== chunkVertexCount * 3 || !Array.isArray(geometry.normals) || geometry.normals.length !== chunkVertexCount * 3 || !Array.isArray(geometry.uvs) || geometry.uvs.length !== chunkVertexCount * 2 || !Array.isArray(geometry.indices) || !Number.isInteger(chunkColumns) || !Number.isInteger(chunkRows) || chunkColumns < 2 || chunkRows < 2) {
+            throw new Error(`Invalid exported terrain chunk: ${chunk.id || terrainName}`);
+          }
+          const bounds = chunk.boundingBox;
+          const center = bounds?.center;
+          if (!Array.isArray(center) || center.length < 3) {
+            throw new Error(`Terrain chunk is missing world-space bounds: ${chunk.id || terrainName}`);
+          }
+          const chunkPosition = { x: Number(center[0]), y: 0, z: Number(center[2]) };
+          const chunkHeightData = new Float32Array(chunkVertexCount);
+          for (let vertex = 0; vertex < chunkVertexCount; vertex++) {
+            chunkHeightData[vertex] = Number(geometry.positions[vertex * 3 + 1]);
+          }
+          const rawChunkColors = chunk.vertexColors?.data ?? geometry.vertexColors?.data;
+          const chunkColors = rawChunkColors?.length === chunkVertexCount * 4 ? Float32Array.from(rawChunkColors) : null;
+          const chunkMesh = this.engine.addProceduralMeshObj({
+            name: `scene-terrain-chunk-${chunk.id || this.terrainObjects.length}`,
+            position: chunkPosition,
+            rotation: { x: 0, y: 0, z: 0 },
+            scale: [1, 1, 1],
+            geometryA: {
+              type: "heightfield",
+              size: 1,
+              segments: chunkColumns - 1,
+              options: {
+                heightData: chunkHeightData,
+                columns: chunkColumns,
+                rows: chunkRows,
+                elementSize
+              }
+            },
+            vertexColors: chunkColors,
+            material: {
+              type: "standard",
+              ...materialOptions,
+              metalness: Number(materialOptions.metalness ?? exportedMaterial.metalness ?? 1.5),
+              roughness: Number(materialOptions.roughness ?? exportedMaterial.roughness ?? 1.5),
+              ambientColor: materialOptions.ambientColor || [
+                Number(exportedAmbient.r ?? 1.5),
+                Number(exportedAmbient.g ?? 1.5),
+                Number(exportedAmbient.b ?? 1.5)
+              ]
+            },
+            physics: {
+              enabled: physicsOptions.enabled ?? terrain.physics?.enabled !== false,
+              geometry: "Heightfield",
+              heightData: chunkHeightData,
+              columns: chunkColumns,
+              rows: chunkRows,
+              elementSize,
+              mass: 0,
+              friction: Number(physicsOptions.friction ?? 0.9)
+            },
+            raycast: terrainOptions.raycast || { enabled: true, radius: 1 }
+          });
+          this.terrainObjects.push(chunkMesh);
+        }
+      } else {
+        const terrainMesh = this.engine.addProceduralMeshObj({
+          name: `scene-heightfield-${terrain.id || i}`,
+          position,
+          rotation: rotation3,
+          scale: terrainOptions.scale || [1, 1, 1],
+          geometryA: {
+            type: "heightfield",
+            size: 1,
+            segments: columns - 1,
+            options: { heightData, columns, rows, elementSize }
+          },
+          vertexColors,
+          material: {
+            type: "standard",
+            ...materialOptions,
+            metalness: Number(materialOptions.metalness ?? exportedMaterial.metalness ?? 1.5),
+            roughness: Number(materialOptions.roughness ?? exportedMaterial.roughness ?? 1.5),
+            ambientColor: materialOptions.ambientColor || [
+              Number(exportedAmbient.r ?? 1.5),
+              Number(exportedAmbient.g ?? 1.5),
+              Number(exportedAmbient.b ?? 1.5)
+            ]
+          },
+          physics: {
+            enabled: physicsOptions.enabled ?? terrain.physics?.enabled !== false,
+            geometry: "Heightfield",
+            heightData,
+            columns,
+            rows,
+            elementSize,
+            mass: Number(physicsOptions.mass ?? terrain.physics?.mass ?? 0),
+            friction: Number(physicsOptions.friction ?? 0.9)
+          },
+          raycast: terrainOptions.raycast || { enabled: true, radius: 1 }
+        });
+        this.terrainObjects.push(terrainMesh);
+      }
       if (i === 0) {
         const spawnX = Number(spawn.x) || 0;
         const spawnZ = Number(spawn.z) || 0;
@@ -46539,7 +46601,7 @@ var ground1;
 async function loadMapTrace(raceGame, meshes) {
   const mapLoader = new scene_map_loader_default(raceGame, meshes);
   const mapInfo = await mapLoader.load({
-    url: new URL("./res/blocking-map/scene.json", import.meta.url),
+    url: new URL("./res/blocking-map/big-map.json", import.meta.url),
     blockingOptions: {
       mode: "physics",
       mass: 0
