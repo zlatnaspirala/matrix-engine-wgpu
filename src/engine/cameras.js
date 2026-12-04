@@ -912,10 +912,6 @@ export class RPGCamera {
       this.followMeOffset = this.scrollY;
       this.position[0] = this.followMe.x;
       this.position[2] = this.followMe.z + this.followMeOffset;
-      app.lightContainer[0].setPosX(this.followMe.x);
-      app.lightContainer[0].setPosZ(this.followMe.z);
-      app.lightContainer[0].setTargetX(this.followMe.x);
-      app.lightContainer[0].setTargetZ(this.followMe.z);
       this.mousRollInAction = false;
       this._dirty = true;
     }
