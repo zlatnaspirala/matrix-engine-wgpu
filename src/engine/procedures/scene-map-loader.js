@@ -243,6 +243,7 @@ export class SceneMapLoader {
                 elementSize
               }
             },
+            vertexColorsEnabled,
             vertexColors: chunkColors,
             material: {
               type: "standard",
@@ -281,6 +282,7 @@ export class SceneMapLoader {
             segments: columns - 1,
             options: {heightData, columns, rows, elementSize}
           },
+          vertexColorsEnabled,
           vertexColors,
           material: {
             type: "standard",
