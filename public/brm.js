@@ -3070,10 +3070,6 @@ var RPGCamera = class _RPGCamera {
       this.followMeOffset = this.scrollY;
       this.position[0] = this.followMe.x;
       this.position[2] = this.followMe.z + this.followMeOffset;
-      app.lightContainer[0].setPosX(this.followMe.x);
-      app.lightContainer[0].setPosZ(this.followMe.z);
-      app.lightContainer[0].setTargetX(this.followMe.x);
-      app.lightContainer[0].setTargetZ(this.followMe.z);
       this.mousRollInAction = false;
       this._dirty = true;
     }
@@ -46653,8 +46649,9 @@ var racegame = function() {
     useCannon: true,
     fastRender: 0.9,
     MAX_SPOTLIGHTS: 14,
+    render: "GPUIndirectDraw",
     MAX_BONES: 0,
-    mainCameraParams: { type: "WASD", responseCoef: 1e3 },
+    mainCameraParams: { type: "WASD", responseCoef: 1e3, usePointerEvents: false },
     clearColor: { r: 0, g: 0, b: 0, a: 1 }
   }, () => {
     MobileDOM.addButton("RESTART", async () => {
@@ -46668,7 +46665,10 @@ var racegame = function() {
     raceGame.matrixSounds.play("music");
     addRaycastsListener();
     raceGame.addLight();
+    let prevent = false;
     addEventListener("PhysicsReady", () => {
+      if (prevent == true) return;
+      prevent = true;
       downloadMeshes({
         cube: "./res/meshes/blender/cube.obj",
         ball: "./res/meshes/shapes/sphere.obj",
@@ -46744,7 +46744,11 @@ var racegame = function() {
               p[1] + (desiredY - p[1]) * CAMERA_SMOOTH,
               p[2] + (desiredZ - p[2]) * CAMERA_SMOOTH
             );
-            camera.setYaw(Math.atan2(-forwardX, -forwardZ));
+            let yaw = Math.atan2(-forwardX, -forwardZ);
+            let d = yaw - app.getCamera().yaw;
+            d = Math.atan2(Math.sin(d), Math.cos(d));
+            app.getCamera().yaw += d * 0.12;
+            camera.setYaw(app.getCamera().yaw);
           }
           const digital = camera._digital;
           const engine = digital & 2 ? 1500 : digital & 1 ? -800 : 0;

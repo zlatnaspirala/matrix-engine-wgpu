@@ -18,8 +18,9 @@ export var racegame = function() {
     useCannon: true,
     fastRender: 0.9,
     MAX_SPOTLIGHTS: 14,
+    render: 'GPUIndirectDraw',
     MAX_BONES: 0,
-    mainCameraParams: {type: 'WASD', responseCoef: 1000},
+    mainCameraParams: {type: 'WASD', responseCoef: 1000, usePointerEvents: false, },
     clearColor: {r: 0, g: 0, b: 0, a: 1}
   }, () => {
 
@@ -39,7 +40,11 @@ export var racegame = function() {
 
     addRaycastsListener();
     raceGame.addLight();
+
+    let prevent = false;
     addEventListener('PhysicsReady', () => {
+      if(prevent == true) return;
+      prevent = true;
       downloadMeshes({
         cube: "./res/meshes/blender/cube.obj",
         ball: "./res/meshes/shapes/sphere.obj",
@@ -133,7 +138,13 @@ export var racegame = function() {
             );
             // Camera's back vector points from the look direction toward
             // the eye, so use the opposite of the car's forward heading.
-            camera.setYaw(Math.atan2(-forwardX, -forwardZ));
+            // camera.setYaw(Math.atan2(-forwardX, -forwardZ));
+
+            let yaw = Math.atan2(-forwardX, -forwardZ);
+            let d = yaw - app.getCamera().yaw;
+            d = Math.atan2(Math.sin(d), Math.cos(d)); // shortest path
+            app.getCamera().yaw += d * 0.12;
+            camera.setYaw(app.getCamera().yaw);
           }
 
           const digital = camera._digital;

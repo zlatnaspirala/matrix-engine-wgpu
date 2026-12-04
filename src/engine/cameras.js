@@ -336,40 +336,24 @@ export class WASDCamera {
   _setupMouseEvents(canvas) {
     canvas.onmousedown = (e) => {
       if(e.button !== 0) return;
-
       this._mouseDown = true;
     };
 
     canvas.onmousemove = (e) => {
-
       // KEEP THIS FOR GIZMO EDITOR MODE
       if(window.__isDragging === true) return;
-
       if(!this._mouseDown) return;
-
       if(this._lookDisabled) return;
-
       const dx = e.movementX;
       const dy = e.movementY;
-
-      this.yaw -=
-        dx *
-        this.MOUSE_SENS *
-        this.rotationSpeed;
-
-      this.pitch -=
-        dy *
-        this.MOUSE_SENS *
-        this.rotationSpeed;
-
+      this.yaw -= dx * this.MOUSE_SENS * this.rotationSpeed;
+      this.pitch -= dy * this.MOUSE_SENS * this.rotationSpeed;
       const HALF_PI = WASDCamera.HALF_PI;
-
       if(this.pitch > HALF_PI) {
         this.pitch = HALF_PI;
       } else if(this.pitch < -HALF_PI) {
         this.pitch = -HALF_PI;
       }
-
       this._dirtyAngle = true;
     };
 
