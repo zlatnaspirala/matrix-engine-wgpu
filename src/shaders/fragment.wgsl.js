@@ -246,8 +246,8 @@ fn main(input: FragmentInput) -> FragOut {
 export const fragmentWGSLWithVertexColors = () => {
   let source = fragmentWGSL();
   source = source.replace(
-    /(@location\\(3\\)\\s+uv\\s*:\\s*vec2f,\\s*)};/,
-    '$1  @location(4) vertexColor: vec4f,\\n};'
+    /(@location\(3\)\s+uv\s*:\s*vec2f,\s*)};/,
+    '$1  @location(4) vertexColor: vec4f,\n};'
   );
   if(!source.includes('@location(4) vertexColor: vec4f')) {
     throw new Error('Unable to add vertexColor to FragmentInput');
