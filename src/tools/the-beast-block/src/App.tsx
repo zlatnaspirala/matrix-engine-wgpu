@@ -4,6 +4,8 @@ import { TopBar } from './components/TopBar';
 import { ToolDock } from './components/ToolDock';
 import { InspectorPanel } from './components/InspectorPanel';
 import { JsonModal } from './components/JsonModal';
+import { AddTerrainModal } from './components/AddTerrainModal';
+import { ScaleMapModal, ScaleWholeMapOptions } from './components/ScaleMapModal';
 import { useHistory } from './hooks/useHistory';
 import {
   BlockingVolume,
@@ -12,17 +14,22 @@ import {
   GizmoMode,
   PlacementConfig,
   SnapStep,
+  TerrainBrushConfig,
+  TerrainMesh,
+  Vec3,
   VolumeCategory,
   VolumeTransform,
 } from './types/volume';
 import {
   clamp01,
+  cloneTerrain,
   DEFAULT_AMBIENT_COLOR,
   DEFAULT_BLEND_ALPHA,
   DEFAULT_IS_BLEND,
   DEFAULT_PHYSICS,
   isAssetCategory,
   normalizePhysics,
+  normalizeTerrain,
   normalizeVolume,
   resolveAssetPathsOnCategoryChange,
   roundNum,
@@ -32,8 +39,16 @@ import {
   ArenaPresetMeta,
   createQuakeIronCitadel,
 } from './utils/mapGenerators';
+import {
+  createCustomFlatTerrain,
+  TERRAIN_MAX_HEIGHT_SCALE,
+  TERRAIN_MAX_SIZE,
+  TERRAIN_MIN_SIZE,
+  TerrainPresetMeta,
+} from './utils/terrainGenerators';
 
 const STORAGE_KEY = 'volumeforge_map_v2';
+const TERRAINS_STORAGE_KEY = 'thebeastblock_terrains_v1';
 
 function loadInitialVolumes(): BlockingVolume[] {
   try {
@@ -50,9 +65,39 @@ function loadInitialVolumes(): BlockingVolume[] {
   return createQuakeIronCitadel();
 }
 
+function loadInitialTerrains(): TerrainMesh[] {
+  try {
+    const raw = localStorage.getItem(TERRAINS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.map((t, i) => normalizeTerrain(t, i));
+      }
+    }
+  } catch {
+    // Ignore parse error
+  }
+  return [];
+}
+
+function snapshotVolumes(list: BlockingVolume[]): BlockingVolume[] {
+  return list.map((v) => ({
+    ...v,
+    position: [...v.position] as Vec3,
+    rotation: [...v.rotation] as Vec3,
+    scale: [...v.scale] as Vec3,
+    ambientColor: [...v.ambientColor] as Vec3,
+    physics: { ...v.physics },
+  }));
+}
+
 export default function App() {
   const [volumes, setVolumes] = useState<BlockingVolume[]>(loadInitialVolumes);
+  const [terrains, setTerrains] = useState<TerrainMesh[]>(loadInitialTerrains);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedTerrainId, setSelectedTerrainId] = useState<string | null>(() =>
+    loadInitialTerrains()[0]?.id ?? null
+  );
   const [drawMode, setDrawMode] = useState<DrawMode>('click');
   const [gizmoMode, setGizmoMode] = useState<GizmoMode>('translate');
   const [snapStep, setSnapStep] = useState<SnapStep>(1);
@@ -72,18 +117,30 @@ export default function App() {
     physics: { ...DEFAULT_PHYSICS },
   });
 
+  const [terrainBrush, setTerrainBrush] = useState<TerrainBrushConfig>({
+    tool: 'raise',
+    radius: 12,
+    strength: 0.75,
+    flattenTarget: 0,
+  });
+
   const [hudCollapsed, setHudCollapsed] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 768 : true
   );
-  const [inspectorTab, setInspectorTab] = useState<'config' | 'selected' | 'history'>('config');
+  const [inspectorTab, setInspectorTab] = useState<'config' | 'selected' | 'terrain' | 'history'>(
+    'config'
+  );
   const [jsonModalOpen, setJsonModalOpen] = useState(false);
+  const [addTerrainModalOpen, setAddTerrainModalOpen] = useState(false);
+  const [scaleMapModalOpen, setScaleMapModalOpen] = useState(false);
   const [cameraPresetRequest, setCameraPresetRequest] = useState<{
     preset: CameraPreset;
     seq: number;
   } | null>(null);
 
   const nextIndexRef = useRef(volumes.length + 1);
+  const nextTerrainIndexRef = useRef(terrains.length + 1);
   const { undoStack, redoStack, canUndo, canRedo, pushAction, undo, redo } = useHistory();
 
   useEffect(() => {
@@ -94,15 +151,37 @@ export default function App() {
     }
   }, [volumes]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(TERRAINS_STORAGE_KEY, JSON.stringify(terrains));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [terrains]);
+
   const selectedVolume = useMemo(
     () => volumes.find((v) => v.id === selectedId) ?? null,
     [volumes, selectedId]
   );
 
+  const selectedTerrain = useMemo(
+    () => terrains.find((t) => t.id === selectedTerrainId) ?? terrains[0] ?? null,
+    [terrains, selectedTerrainId]
+  );
+
   const handleSelectVolume = useCallback((id: string | null) => {
     setSelectedId(id);
     if (id) {
+      setSelectedTerrainId(null);
       setInspectorTab('selected');
+    }
+  }, []);
+
+  const handleSelectTerrain = useCallback((id: string | null) => {
+    setSelectedTerrainId(id);
+    if (id) {
+      setSelectedId(null);
+      setInspectorTab('terrain');
     }
   }, []);
 
@@ -331,56 +410,298 @@ export default function App() {
     [handlePlaceBatch, snapStep]
   );
 
+  // Terrain Actions
+  const handleAddTerrainPreset = useCallback(
+    (preset: TerrainPresetMeta) => {
+      const idx = nextTerrainIndexRef.current++;
+      const terrain = preset.build(idx);
+      setTerrains((prev) => [...prev, terrain]);
+      setSelectedId(null);
+      setSelectedTerrainId(terrain.id);
+      setInspectorTab('terrain');
+      setInspectorOpen(true);
+      setDrawMode('sculpt');
+      pushAction({
+        id: `act_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        type: 'terrainAdd',
+        label: `Add ${terrain.name}`,
+        timestamp: Date.now(),
+        terrain: cloneTerrain(terrain),
+      });
+    },
+    [pushAction]
+  );
+
+  const handleAddCustomFlatTerrain = useCallback(
+    (params: {
+      name: string;
+      width: number;
+      depth: number;
+      segmentsX: number;
+      segmentsZ: number;
+      baseHeight: number;
+    }) => {
+      const idx = nextTerrainIndexRef.current++;
+      const terrain = createCustomFlatTerrain({
+        ...params,
+        idx,
+      });
+      setTerrains((prev) => [...prev, terrain]);
+      setSelectedId(null);
+      setSelectedTerrainId(terrain.id);
+      setInspectorTab('terrain');
+      setInspectorOpen(true);
+      setDrawMode('sculpt');
+      pushAction({
+        id: `act_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        type: 'terrainAdd',
+        label: `Add ${terrain.name} (${terrain.width}×${terrain.depth})`,
+        timestamp: Date.now(),
+        terrain: cloneTerrain(terrain),
+      });
+      if (Math.max(terrain.width, terrain.depth) >= 180) {
+        setCameraPresetRequest((prev) => ({
+          preset: 'perspective',
+          seq: (prev?.seq ?? 0) + 1,
+        }));
+      }
+    },
+    [pushAction]
+  );
+
+  const handleScaleWholeMap = useCallback(
+    ({ factor, scaleHeights, scaleVolumes }: ScaleWholeMapOptions) => {
+      const k = Math.min(100, Math.max(0.05, Number(factor) || 1));
+      if (Math.abs(k - 1) < 1e-4) return;
+      if (terrains.length === 0 && (!scaleVolumes || volumes.length === 0)) return;
+
+      const beforeVolumes = snapshotVolumes(volumes);
+      const beforeTerrains = terrains.map(cloneTerrain);
+
+      const afterTerrains = terrains.map((t) => {
+        const next = cloneTerrain(t);
+        next.width = roundNum(Math.min(TERRAIN_MAX_SIZE, Math.max(TERRAIN_MIN_SIZE, t.width * k)), 2);
+        next.depth = roundNum(Math.min(TERRAIN_MAX_SIZE, Math.max(TERRAIN_MIN_SIZE, t.depth * k)), 2);
+        next.position = [
+          roundNum(t.position[0] * k, 3),
+          scaleHeights ? roundNum(t.position[1] * k, 3) : t.position[1],
+          roundNum(t.position[2] * k, 3),
+        ];
+        if (scaleHeights) {
+          next.heightScale = roundNum(
+            Math.min(TERRAIN_MAX_HEIGHT_SCALE, Math.max(0.05, t.heightScale * k)),
+            3
+          );
+        }
+        return next;
+      });
+
+      const afterVolumes = scaleVolumes
+        ? volumes.map((v) => ({
+            ...v,
+            position: [
+              roundNum(v.position[0] * k, 3),
+              scaleHeights ? roundNum(v.position[1] * k, 3) : v.position[1],
+              roundNum(v.position[2] * k, 3),
+            ] as Vec3,
+            rotation: [...v.rotation] as Vec3,
+            scale: [
+              roundNum(Math.max(0.05, v.scale[0] * k), 3),
+              scaleHeights ? roundNum(Math.max(0.05, v.scale[1] * k), 3) : v.scale[1],
+              roundNum(Math.max(0.05, v.scale[2] * k), 3),
+            ] as Vec3,
+            ambientColor: [...v.ambientColor] as Vec3,
+            physics: { ...v.physics },
+          }))
+        : beforeVolumes;
+
+      setTerrains(afterTerrains);
+      if (scaleVolumes) {
+        setVolumes(afterVolumes);
+      }
+
+      setTerrainBrush((b) => ({
+        ...b,
+        radius: Math.max(2, Math.min(2500, Math.round(b.radius * k))),
+      }));
+
+      pushAction({
+        id: `act_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        type: 'replaceScene',
+        label: `Scale Whole Map ×${roundNum(k, 3)}`,
+        timestamp: Date.now(),
+        beforeVolumes,
+        afterVolumes: snapshotVolumes(afterVolumes),
+        beforeTerrains,
+        afterTerrains: afterTerrains.map(cloneTerrain),
+      });
+
+      if (k > 1.25 || k < 0.75) {
+        setCameraPresetRequest((prev) => ({
+          preset: 'perspective',
+          seq: (prev?.seq ?? 0) + 1,
+        }));
+      }
+    },
+    [volumes, terrains, pushAction]
+  );
+
+  const handleUpdateTerrain = useCallback(
+    (id: string, before: TerrainMesh, after: TerrainMesh, label: string) => {
+      const clonedAfter = cloneTerrain(after);
+      setTerrains((prev) => prev.map((t) => (t.id === id ? clonedAfter : t)));
+      pushAction({
+        id: `act_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        type: 'terrainUpdate',
+        label,
+        timestamp: Date.now(),
+        terrainId: id,
+        before: cloneTerrain(before),
+        after: cloneTerrain(clonedAfter),
+      });
+    },
+    [pushAction]
+  );
+
+  const handleDuplicateTerrain = useCallback(
+    (terrain: TerrainMesh) => {
+      const idx = nextTerrainIndexRef.current++;
+      const copy = cloneTerrain(terrain);
+      copy.id = `terr_copy_${Date.now().toString(36)}_${idx}`;
+      copy.name = `${terrain.name} Copy`;
+      copy.position = [terrain.position[0] + 20, terrain.position[1], terrain.position[2]];
+      setTerrains((prev) => [...prev, copy]);
+      setSelectedTerrainId(copy.id);
+      pushAction({
+        id: `act_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        type: 'terrainAdd',
+        label: `Duplicate ${terrain.name}`,
+        timestamp: Date.now(),
+        terrain: cloneTerrain(copy),
+      });
+    },
+    [pushAction]
+  );
+
+  const handleDeleteTerrain = useCallback(
+    (id: string) => {
+      const target = terrains.find((t) => t.id === id);
+      if (!target) return;
+      const remaining = terrains.filter((t) => t.id !== id);
+      setTerrains(remaining);
+      if (selectedTerrainId === id) {
+        setSelectedTerrainId(remaining[0]?.id ?? null);
+      }
+      pushAction({
+        id: `act_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        type: 'terrainDelete',
+        label: `Delete ${target.name}`,
+        timestamp: Date.now(),
+        terrain: cloneTerrain(target),
+      });
+    },
+    [terrains, selectedTerrainId, pushAction]
+  );
+
+  const handleLiveTerrainTransform = useCallback((id: string, position: Vec3, rotation: Vec3) => {
+    setTerrains((prev) =>
+      prev.map((t) => (t.id === id ? { ...t, position, rotation } : t))
+    );
+  }, []);
+
+  const handleCommitTerrainTransform = useCallback(
+    (id: string, beforePos: Vec3, beforeRot: Vec3, afterPos: Vec3, afterRot: Vec3) => {
+      const target = terrains.find((t) => t.id === id);
+      if (!target) return;
+      const before = cloneTerrain(target);
+      before.position = [...beforePos];
+      before.rotation = [...beforeRot];
+      const after = cloneTerrain(target);
+      after.position = [...afterPos];
+      after.rotation = [...afterRot];
+
+      setTerrains((prev) => prev.map((t) => (t.id === id ? after : t)));
+      pushAction({
+        id: `act_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        type: 'terrainUpdate',
+        label: `Transform ${target.name}`,
+        timestamp: Date.now(),
+        terrainId: id,
+        before,
+        after: cloneTerrain(after),
+      });
+    },
+    [terrains, pushAction]
+  );
+
+  const handleCommitTerrainSculpt = useCallback(
+    (id: string, beforeHeights: number[], afterHeights: number[], label: string) => {
+      const nextHeights = [...afterHeights];
+      setTerrains((prev) =>
+        prev.map((t) => (t.id === id ? { ...t, heights: nextHeights } : t))
+      );
+      pushAction({
+        id: `act_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        type: 'terrainSculpt',
+        label,
+        timestamp: Date.now(),
+        terrainId: id,
+        beforeHeights: [...beforeHeights],
+        afterHeights: [...nextHeights],
+      });
+    },
+    [pushAction]
+  );
+
   const handleUndo = useCallback(() => {
-    const result = undo(volumes);
+    const result = undo(volumes, terrains);
     if (!result) return;
     setVolumes(result.volumes);
+    setTerrains(result.terrains);
     if (selectedId && !result.volumes.some((v) => v.id === selectedId)) {
       setSelectedId(null);
     }
-  }, [undo, volumes, selectedId]);
+    if (selectedTerrainId && !result.terrains.some((t) => t.id === selectedTerrainId)) {
+      setSelectedTerrainId(result.terrains[0]?.id ?? null);
+    }
+  }, [undo, volumes, terrains, selectedId, selectedTerrainId]);
 
   const handleRedo = useCallback(() => {
-    const result = redo(volumes);
+    const result = redo(volumes, terrains);
     if (!result) return;
     setVolumes(result.volumes);
+    setTerrains(result.terrains);
     if (selectedId && !result.volumes.some((v) => v.id === selectedId)) {
       setSelectedId(null);
     }
-  }, [redo, volumes, selectedId]);
+    if (selectedTerrainId && !result.terrains.some((t) => t.id === selectedTerrainId)) {
+      setSelectedTerrainId(result.terrains[0]?.id ?? null);
+    }
+  }, [redo, volumes, terrains, selectedId, selectedTerrainId]);
 
   const handleClearMap = useCallback(() => {
-    if (volumes.length === 0) return;
-    const snapshot = volumes.map((v) => ({
-      ...v,
-      position: [...v.position] as [number, number, number],
-      rotation: [...v.rotation] as [number, number, number],
-      scale: [...v.scale] as [number, number, number],
-      ambientColor: [...v.ambientColor] as [number, number, number],
-      physics: { ...v.physics },
-    }));
+    if (volumes.length === 0 && terrains.length === 0) return;
+    const beforeVolumes = snapshotVolumes(volumes);
+    const beforeTerrains = terrains.map(cloneTerrain);
     setVolumes([]);
+    setTerrains([]);
     setSelectedId(null);
+    setSelectedTerrainId(null);
     pushAction({
       id: `act_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-      type: 'replaceAll',
-      label: `Clear ${snapshot.length} Blocks`,
+      type: 'replaceScene',
+      label: `Clear Scene (${beforeVolumes.length}v, ${beforeTerrains.length}t)`,
       timestamp: Date.now(),
-      before: snapshot,
-      after: [],
+      beforeVolumes,
+      afterVolumes: [],
+      beforeTerrains,
+      afterTerrains: [],
     });
-  }, [volumes, pushAction]);
+  }, [volumes, terrains, pushAction]);
 
   const replaceMapWithHistory = useCallback(
     (nextVolumes: BlockingVolume[], label: string) => {
-      const snapshot = volumes.map((v) => ({
-        ...v,
-        position: [...v.position] as [number, number, number],
-        rotation: [...v.rotation] as [number, number, number],
-        scale: [...v.scale] as [number, number, number],
-        ambientColor: [...v.ambientColor] as [number, number, number],
-        physics: { ...v.physics },
-      }));
+      const snapshot = snapshotVolumes(volumes);
       setVolumes(nextVolumes);
       setSelectedId(null);
       pushAction({
@@ -402,28 +723,35 @@ export default function App() {
     [replaceMapWithHistory]
   );
 
-  const handleImportVolumes = useCallback(
-    (imported: BlockingVolume[]) => {
-      const snapshot = volumes.map((v) => ({
-        ...v,
-        position: [...v.position] as [number, number, number],
-        rotation: [...v.rotation] as [number, number, number],
-        scale: [...v.scale] as [number, number, number],
-        ambientColor: [...v.ambientColor] as [number, number, number],
-        physics: { ...v.physics },
-      }));
-      setVolumes(imported);
+  const handleImportScene = useCallback(
+    (imported: {
+      volumes: BlockingVolume[];
+      terrains: TerrainMesh[];
+      hasVolumes: boolean;
+      hasTerrains: boolean;
+    }) => {
+      const beforeVolumes = snapshotVolumes(volumes);
+      const beforeTerrains = terrains.map(cloneTerrain);
+      const nextVolumes = imported.hasVolumes ? imported.volumes : beforeVolumes;
+      const nextTerrains = imported.hasTerrains ? imported.terrains : beforeTerrains;
+
+      setVolumes(nextVolumes);
+      setTerrains(nextTerrains);
       setSelectedId(null);
+      setSelectedTerrainId(nextTerrains[0]?.id ?? null);
+
       pushAction({
         id: `act_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
-        type: 'replaceAll',
-        label: `Import ${imported.length} Blocks`,
+        type: 'replaceScene',
+        label: `Import (${nextVolumes.length}v, ${nextTerrains.length}t)`,
         timestamp: Date.now(),
-        before: snapshot,
-        after: imported,
+        beforeVolumes,
+        afterVolumes: snapshotVolumes(nextVolumes),
+        beforeTerrains,
+        afterTerrains: nextTerrains.map(cloneTerrain),
       });
     },
-    [volumes, pushAction]
+    [volumes, terrains, pushAction]
   );
 
   // Keyboard shortcuts
@@ -434,6 +762,7 @@ export default function App() {
         target &&
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
           target.isContentEditable);
 
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
@@ -454,8 +783,13 @@ export default function App() {
       if (isInput) return;
 
       if (e.key === 'Escape') {
-        if (jsonModalOpen) setJsonModalOpen(false);
-        else setSelectedId(null);
+        if (addTerrainModalOpen) setAddTerrainModalOpen(false);
+        else if (scaleMapModalOpen) setScaleMapModalOpen(false);
+        else if (jsonModalOpen) setJsonModalOpen(false);
+        else {
+          setSelectedId(null);
+          setSelectedTerrainId(null);
+        }
         return;
       }
 
@@ -494,6 +828,9 @@ export default function App() {
         setDrawMode('select');
       } else if (e.key === '5') {
         setDrawMode('erase');
+      } else if (e.key === '6') {
+        setDrawMode('sculpt');
+        setInspectorTab('terrain');
       }
     };
 
@@ -506,6 +843,8 @@ export default function App() {
     selectedId,
     drawMode,
     jsonModalOpen,
+    addTerrainModalOpen,
+    scaleMapModalOpen,
   ]);
 
   const interactionHint = useMemo(() => {
@@ -521,10 +860,15 @@ export default function App() {
         : 'Move cursor: Paint cubes continuously · Space: Pause · Drag: Orbit';
     }
     if (drawMode === 'select') {
-      return 'Click cube: Select · G/R/S: Move/Rotate/Scale · Del: Delete cube';
+      return 'Click cube or terrain: Select · G/R/S: Move/Rotate/Scale · Del: Delete';
+    }
+    if (drawMode === 'sculpt') {
+      return terrains.length === 0
+        ? 'Add a terrain from "Add terrains" in the header to begin sculpting'
+        : `Sculpt (${terrainBrush.tool}): Left-drag terrain · Right-drag: Orbit · Scroll: Zoom`;
     }
     return 'Click cube: Delete volume · Drag: Orbit · Ctrl+Z: Undo';
-  }, [drawMode, hoverDrawPaused]);
+  }, [drawMode, hoverDrawPaused, terrains.length, terrainBrush.tool]);
 
   const lastUndoLabel = undoStack[undoStack.length - 1]?.label;
   const lastRedoLabel = redoStack[redoStack.length - 1]?.label;
@@ -533,6 +877,7 @@ export default function App() {
     <div className="relative flex h-dvh w-screen flex-col overflow-hidden bg-[#0e1015] text-[#00ff00]">
       <TopBar
         volumeCount={volumes.length}
+        terrainCount={terrains.length}
         canUndo={canUndo}
         canRedo={canRedo}
         lastUndoLabel={lastUndoLabel}
@@ -543,6 +888,9 @@ export default function App() {
         onRedo={handleRedo}
         onClearMap={handleClearMap}
         onLoadPreset={handleLoadPreset}
+        onAddTerrainPreset={handleAddTerrainPreset}
+        onOpenAddTerrainModal={() => setAddTerrainModalOpen(true)}
+        onOpenScaleMapModal={() => setScaleMapModalOpen(true)}
         onToggleInspector={() => setInspectorOpen((o) => !o)}
         onToggleHud={() => setHudCollapsed((c) => !c)}
         onOpenJsonModal={() => setJsonModalOpen(true)}
@@ -551,8 +899,11 @@ export default function App() {
       <main className="relative flex-1 w-full overflow-hidden">
         <Viewport3D
           volumes={volumes}
+          terrains={terrains}
           selectedId={selectedId}
+          selectedTerrainId={selectedTerrain?.id ?? null}
           placementConfig={placementConfig}
+          terrainBrush={terrainBrush}
           drawMode={drawMode}
           gizmoMode={gizmoMode}
           snapStep={snapStep}
@@ -560,10 +911,14 @@ export default function App() {
           cameraPresetRequest={cameraPresetRequest}
           hoverDrawPaused={hoverDrawPaused}
           onSelectVolume={handleSelectVolume}
+          onSelectTerrain={handleSelectTerrain}
           onPlaceBatch={handlePlaceBatch}
           onDeleteVolume={handleDeleteVolume}
           onLiveTransform={handleLiveTransform}
           onCommitTransform={handleCommitTransform}
+          onLiveTerrainTransform={handleLiveTerrainTransform}
+          onCommitTerrainTransform={handleCommitTerrainTransform}
+          onCommitTerrainSculpt={handleCommitTerrainSculpt}
         />
 
         {/* Subtle 1-line control hint */}
@@ -574,12 +929,29 @@ export default function App() {
         <InspectorPanel
           open={inspectorOpen}
           activeTab={inspectorTab}
+          drawMode={drawMode}
           placementConfig={placementConfig}
           selectedVolume={selectedVolume}
+          volumeCount={volumes.length}
+          terrains={terrains}
+          selectedTerrain={selectedTerrain}
+          terrainBrush={terrainBrush}
           undoStack={undoStack}
           redoStack={redoStack}
           onChangeTab={setInspectorTab}
+          onChangeDrawMode={(mode) => {
+            setDrawMode(mode);
+            if (mode === 'sculpt') setSelectedId(null);
+          }}
           onChangeConfig={setPlacementConfig}
+          onChangeTerrainBrush={setTerrainBrush}
+          onSelectTerrain={(id) => handleSelectTerrain(id)}
+          onAddTerrainPreset={handleAddTerrainPreset}
+          onOpenAddTerrainModal={() => setAddTerrainModalOpen(true)}
+          onScaleWholeMap={handleScaleWholeMap}
+          onUpdateTerrain={handleUpdateTerrain}
+          onDuplicateTerrain={handleDuplicateTerrain}
+          onDeleteTerrain={handleDeleteTerrain}
           onUpdateSelectedTransform={handleCommitTransform}
           onUpdateSelectedCategory={handleUpdateSelectedCategory}
           onUpdateSelectedProperties={handleUpdateSelectedProperties}
@@ -597,12 +969,19 @@ export default function App() {
           showGrid={showGrid}
           collapsed={hudCollapsed}
           hoverDrawPaused={hoverDrawPaused}
+          sculptTool={terrainBrush.tool}
           onChangeDrawMode={(mode) => {
             setDrawMode(mode);
             if (mode === 'hover') setHoverDrawPaused(false);
-            if (mode !== 'select') setSelectedId(null);
+            if (mode === 'sculpt') {
+              setSelectedId(null);
+              setInspectorTab('terrain');
+            } else if (mode !== 'select') {
+              setSelectedId(null);
+            }
           }}
           onChangeGizmoMode={setGizmoMode}
+          onChangeSculptTool={(tool) => setTerrainBrush((b) => ({ ...b, tool }))}
           onChangeSnapStep={setSnapStep}
           onToggleGrid={() => setShowGrid((g) => !g)}
           onSelectCameraPreset={(preset) =>
@@ -616,8 +995,24 @@ export default function App() {
       <JsonModal
         open={jsonModalOpen}
         volumes={volumes}
+        terrains={terrains}
         onClose={() => setJsonModalOpen(false)}
-        onImportVolumes={handleImportVolumes}
+        onImportScene={handleImportScene}
+      />
+
+      <AddTerrainModal
+        open={addTerrainModalOpen}
+        defaultIndex={terrains.length + 1}
+        onClose={() => setAddTerrainModalOpen(false)}
+        onCreateTerrain={handleAddCustomFlatTerrain}
+      />
+
+      <ScaleMapModal
+        open={scaleMapModalOpen}
+        terrains={terrains}
+        volumeCount={volumes.length}
+        onClose={() => setScaleMapModalOpen(false)}
+        onApplyScale={handleScaleWholeMap}
       />
     </div>
   );

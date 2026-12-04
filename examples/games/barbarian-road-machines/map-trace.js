@@ -1,77 +1,53 @@
 
-import BlockLoader from "../../../src/engine/block-loader";
+import SceneMapLoader from "../../../src/engine/procedures/scene-map-loader.js";
 import {GeometryFactory} from "../../../src/engine/geometry-factory";
 import {MeshMorpher} from "../../../src/engine/procedural-mesh";
-import {sleep} from "../../../src/engine/utils";
 
 export let ground1;
 
 
 export async function loadMapTrace(raceGame, meshes) {
-
-
-  const loader = new BlockLoader(
-    raceGame,
-    meshes.cube
-  );
-
-  const response = await fetch('./res/blocking-map/test-export.json');
-  const mapData = await response.json();
-
-  loader.load(mapData, {
-    mode: 'physics',
-    mass: 0
-  });
-
-  // loadFlag(raceGame)
-  const columns = 45, rows = 45, elementSize = 21;
-
-  const terrain = GeometryFactory.create("ridge", 2, 16, {
-    columns,
-    rows,
-    elementSize
-  });
-  const heightData = new Float32Array(terrain.heightData.length);
-  // You can switch "ridge" to "rollingHills", "halfPipe", "bigHill", "valley", or "crater".
-  ground1 = raceGame.addProceduralMeshObj({
-    name: 'cannon-heightfield-visual',
-    position: {x: 0, y: 0, z: -10},
-    scale: [1, 1, 1],
-    geometryA: {
-      type: 'halfPipe',
-      options: {
-        columns,
-        rows,
-        elementSize,
-        baseHeight: 0,
-        heightScale: 2.5 * 2
+  // One parser loads the complete editor scene: blocking cubes + terrain.
+  // The loader also accepts one combined scene JSON when the editor exports it.
+  const mapLoader = new SceneMapLoader(raceGame, meshes);
+  // const mapInfo = await mapLoader.load({
+  //   blockingMap: new URL('./res/blocking-map/test-export.json', import.meta.url),
+  //   terrain: new URL('./res/blocking-map/terrain.json', import.meta.url),
+  //   blockingOptions: {
+  //     mode: 'physics',
+  //     mass: 0
+  //   },
+  //   terrainOptions: {
+  //     physics: {
+  //       friction: 0.9
+  //     }
+  //   },
+  //   spawn: {x: 0, z: -10}
+  // });
+  const mapInfo = await mapLoader.load({
+    url: new URL('./res/blocking-map/big-map.json', import.meta.url),
+    blockingOptions: {
+      mode: 'physics',
+      mass: 0
+    },
+    terrainOptions: {
+      physics: {
+        friction: 0.9
       }
     },
-    texturesPaths: ['res/icons/editor/chatgpt-gen-bg-inv.webp'],
-    material: {type: 'standard'},
-    physics: {enabled: true, geometry: 'Heightfield', friction: 0.9},
-    raycast: {enabled: true, radius: 1}
+    spawn: {x: 0, z: -10}
   });
 
-  await sleep(300);
-  const checker2 = ground1.createCheckerboardTexture(256, 128, [0, 50, 50, 255], [20, 200, 200, 255]);
-  let samplerTest = raceGame.device.createSampler({
-    magFilter: 'nearest',
-    minFilter: 'nearest',
-    addressModeU: 'repeat',
-    addressModeV: 'repeat',
-  });
-  ground1.changeTexture(checker2, samplerTest);
-  ground1.setUVScale(12, 12);
+  ground1 = mapInfo.terrainObjects[0] || null;
 
-
+  // BRM demo boundary walls are gameplay setup, not part of the editor map.
   raceGame.physicsBodiesGeneratorWall("standard",
-    {x: -4.5, y: 1, z: -10}, {x: 0, y: 0, z: 0},
-    ["./res/textures/rust.jpg",],
+    {x: -4.5, y: mapInfo.spawnHeight + 1, z: -10}, {x: 0, y: 0, z: 0},
+    ["./res/textures/rust.jpg"],
     'my_set_walls', "5x3", true, [1, 1, 1], 2.05, 1000, "ByZ");
 
+  return mapInfo;
 }
-
 
 export async function loadFlag(raceGame) {
 
@@ -132,13 +108,13 @@ export async function loadMapTraceORI(raceGame) {
   });
 
   await sleep(300);
-  const checker2 = ground1.createCheckerboardTexture(256, 128, [0, 50, 50, 255], [20, 200, 200, 255]);
-  let samplerTest = raceGame.device.createSampler({
-    magFilter: 'nearest',
-    minFilter: 'nearest',
-    addressModeU: 'repeat',
-    addressModeV: 'repeat',
-  });
-  ground1.changeTexture(checker2, samplerTest);
-  ground1.setUVScale(12, 12);
+  // const checker2 = ground1.createCheckerboardTexture(256, 128, [0, 50, 50, 255], [20, 200, 200, 255]);
+  // let samplerTest = raceGame.device.createSampler({
+  //   magFilter: 'nearest',
+  //   minFilter: 'nearest',
+  //   addressModeU: 'repeat',
+  //   addressModeV: 'repeat',
+  // });
+  // ground1.changeTexture(checker2, samplerTest);
+  // ground1.setUVScale(12, 12);
 }

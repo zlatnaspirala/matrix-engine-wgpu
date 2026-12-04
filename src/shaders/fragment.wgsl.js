@@ -240,3 +240,25 @@ fn main(input: FragmentInput) -> FragOut {
       vec4f(input.fragPos, 1.0)
   );
 }`;
+
+// Procedural terrain variant: consumes the per-vertex RGBA color attribute.
+// Keep the shared fragmentWGSL unchanged for regular mesh pipelines.
+export const fragmentWGSLWithVertexColors = () => {
+  let source = fragmentWGSL();
+  source = source.replace(
+    /(@location\(3\)\s+uv\s*:\s*vec2f,\s*)};/,
+    '$1  @location(4) vertexColor: vec4f,\n};'
+  );
+  if(!source.includes('@location(4) vertexColor: vec4f')) {
+    throw new Error('Unable to add vertexColor to FragmentInput');
+  }
+  source = source.replace(
+    '  var finalColor = texColor.rgb * ( material.ambientColor + scene.globalAmbient + lightContribution);',
+    '  var finalColor = texColor.rgb * input.vertexColor.rgb * (material.ambientColor + scene.globalAmbient + lightContribution);'
+  );
+  source = source.replace(
+    '  let alpha = texColor.a * material.baseColorFactor.a;',
+    '  let alpha = texColor.a * input.vertexColor.a * material.baseColorFactor.a;'
+  );
+  return source;
+};

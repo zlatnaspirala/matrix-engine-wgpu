@@ -1085,3 +1085,66 @@ export async function loadTextureView(device, url) {
   device.queue.copyExternalImageToTexture({source: bmp}, {texture: tex}, [bmp.width, bmp.height]);
   return tex.createView();
 }
+
+// Reusable parametric paths. CENTER is supplied by the caller so the same
+// definitions can be used at different world-space origins.
+export const PATHS = {
+  snake: (t, CENTER = {x: 0, z: 0}) => ({
+    x: CENTER.x + Math.sin(t) * 20,
+    z: CENTER.z + Math.sin(t * 2) * 12,
+  }),
+  circle: (t, CENTER = {x: 0, z: 0}) => ({
+    x: CENTER.x + Math.cos(t) * 18,
+    z: CENTER.z + Math.sin(t) * 18,
+  }),
+  star: (t, CENTER = {x: 0, z: 0}) => {
+    const r = 14 + 7 * Math.cos(t * 5);
+    return {
+      x: CENTER.x + r * Math.cos(t),
+      z: CENTER.z + r * Math.sin(t),
+    };
+  },
+  infinity: (t, CENTER = {x: 0, z: 0}) => ({
+    x: CENTER.x + 18 * Math.cos(t),
+    z: CENTER.z + 10 * Math.sin(t * 2),
+  }),
+  heart: (t, CENTER = {x: 0, z: 0}) => ({
+    x: CENTER.x + 13 * Math.pow(Math.sin(t), 3),
+    z: CENTER.z - 10 * (Math.cos(t) - 0.5 * Math.cos(2 * t) - 0.25 * Math.cos(3 * t) - 0.1 * Math.cos(4 * t)),
+  }),
+  rose: (t, CENTER = {x: 0, z: 0}) => {
+    const r = 16 * Math.cos(t * 3);
+    return {
+      x: CENTER.x + r * Math.cos(t),
+      z: CENTER.z + r * Math.sin(t),
+    };
+  },
+  spiral: (t, CENTER = {x: 0, z: 0}) => {
+    const r = 3 + (t % (Math.PI * 2)) * 1.2;
+    return {
+      x: CENTER.x + r * Math.cos(t * 3),
+      z: CENTER.z + r * Math.sin(t * 3),
+    };
+  },
+  letterS: (t, CENTER = {x: 0, z: 0}) => {
+    const phase = ((t % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+    if(phase < Math.PI) {
+      return {
+        x: CENTER.x + 4 * Math.cos(phase + Math.PI) + 2,
+        z: CENTER.z + 4 * Math.sin(phase) - 3,
+      };
+    }
+    return {
+      x: CENTER.x + 4 * Math.cos(phase) - 2,
+      z: CENTER.z + 4 * Math.sin(phase) + 3,
+    };
+  },
+  letterO: (t, CENTER = {x: 0, z: 0}) => ({
+    x: CENTER.x + 8 * Math.cos(t),
+    z: CENTER.z + 11 * Math.sin(t),
+  }),
+  wave: (t, CENTER = {x: 0, z: 0}) => ({
+    x: CENTER.x + t * 3,
+    z: CENTER.z + 7 * Math.sin(t * 2.5),
+  }),
+};

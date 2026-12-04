@@ -1,4 +1,5 @@
 import {vertexMorphShadowWGSL, vertexMorphWGSL} from '../shaders/vertex.procedural.wgsl';
+import {fragmentWGSLWithVertexColors} from '../shaders/fragment.wgsl';
 import {genName, LOG_FUNNY_ARCADE, LOG_WARN, MeshType} from './utils';
 import Materials from './materials';
 import {GeometryFactory} from './geometry-factory';
@@ -73,6 +74,11 @@ export default class ProceduralMeshObj extends Materials {
       this.dummyClothBuffer = o.dummyClothBuffer;
     }
     this._o = o;
+    this.vertexColorsEnabled = o.vertexColorsEnabled !== false;
+    this.vertexColors = this.vertexColorsEnabled &&
+      (Array.isArray(o.vertexColors) || ArrayBuffer.isView(o.vertexColors))
+      ? Float32Array.from(o.vertexColors)
+      : null;
 
     if(o.meshA && o.meshB) {
       // Use your existing mesh objects directly
@@ -89,6 +95,10 @@ export default class ProceduralMeshObj extends Materials {
         ? this._loadGeometry(o.geometryB)
         : this._loadGeometry(o.geometryA);
       this._validateMorphCompatibility();
+    }
+    // GeometryFactory meshes carry their own vertexCount; keep it on the object too.
+    if(!Number.isInteger(this.vertexCount) && this.meshA) {
+      this.vertexCount = this.meshA.vertexCount;
     }
 
     this.morphBlend = o.morphBlend ?? 0.0;
@@ -147,6 +157,8 @@ export default class ProceduralMeshObj extends Materials {
         frontFace: o.primitive.frontFace ? o.primitive.frontFace : 'ccw'
       }
     }
+
+    this.texturesPaths = [];
 
     this.runProgram = () => {
       return new Promise(async (resolve) => {
@@ -333,6 +345,19 @@ export default class ProceduralMeshObj extends Materials {
     this.normalBufferB = createBuffer(this.meshB.normals);
     this.uvBuffer = createBuffer(this.meshA.uvs);
 
+    // Optional per-vertex RGBA colors (linear values from terrain exports).
+    // Non-colored procedural meshes use white so their existing appearance is unchanged.
+    const expectedColorLength = this.vertexCount * 4;
+    let vertexColors = this.vertexColors;
+    if(vertexColors && vertexColors.length !== expectedColorLength) {
+      throw new RangeError(`Procedural vertexColors must contain vertexCount * 4 values (expected ${expectedColorLength}, got ${vertexColors.length})`);
+    }
+    if(!vertexColors) {
+      vertexColors = new Float32Array(expectedColorLength);
+      vertexColors.fill(1);
+    }
+    this.vertexColorBuffer = createBuffer(vertexColors);
+
     this.indexCount = this.meshA.indices.length;
     this.indexBuffer = createBuffer(this.meshA.indices, GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST);
 
@@ -349,6 +374,7 @@ export default class ProceduralMeshObj extends Materials {
       {arrayStride: 2 * 4, attributes: [{shaderLocation: 2, offset: 0, format: 'float32x2'}]}, // uv
       {arrayStride: 3 * 4, attributes: [{shaderLocation: 6, offset: 0, format: 'float32x3'}]}, // posB
       {arrayStride: 3 * 4, attributes: [{shaderLocation: 7, offset: 0, format: 'float32x3'}]}, // normalB
+      {arrayStride: 4 * 4, attributes: [{shaderLocation: 3, offset: 0, format: 'float32x4'}]}, // vertex color
     ];
   }
 
@@ -602,9 +628,21 @@ export default class ProceduralMeshObj extends Materials {
   setupPipeline() {
     const pm = PipelineManager.get();
     const vertexCode = this.vertexWGSL ? this.vertexWGSL : vertexMorphWGSL();
-    const fragmentCode = this.fragmentWGSL ? this.fragmentWGSL : this.isVideo == true ? fragmentVideoWGSL() : this.getMaterial();
+    const fragmentCode = this.fragmentWGSL
+      ? this.fragmentWGSL
+      : this.isVideo == true
+        ? fragmentVideoWGSL()
+        : this.vertexColorsEnabled && this.vertexColors && !this.vertexWGSL
+          ? fragmentWGSLWithVertexColors()
+          : this.getMaterial();
     const vertexId = this.vertexWGSL ? 'custom_proc' : 'proc_morph';
-    const fragmentId = this.fragmentWGSL ? 'custom_frag' : this.isVideo == true ? 'video' : this.material.type;
+    const fragmentId = this.fragmentWGSL
+      ? 'custom_frag'
+      : this.isVideo == true
+        ? 'video'
+        : this.vertexColorsEnabled && this.vertexColors && !this.vertexWGSL
+          ? `${this.material.type}_vertex_color`
+          : this.material.type;
     const isMirror = this.material.type === 'mirror';
     const isWater = this.material.type === 'water';
     const isNormalMap = this.material.type === 'normalmap';
@@ -828,6 +866,7 @@ export default class ProceduralMeshObj extends Materials {
     this.normalBufferA?.destroy();
     this.normalBufferB?.destroy();
     this.uvBuffer?.destroy();
+    this.vertexColorBuffer?.destroy();
     this.indexBuffer?.destroy();
     this._setupBuffers();
     this.setMorphBlend(0.0);
@@ -895,6 +934,7 @@ export default class ProceduralMeshObj extends Materials {
     pass.setVertexBuffer(2, this.uvBuffer);
     pass.setVertexBuffer(3, this.vertexBufferB);
     pass.setVertexBuffer(4, this.normalBufferB);
+    pass.setVertexBuffer(5, this.vertexColorBuffer);
     pass.setIndexBuffer(this.indexBuffer, 'uint16');
     pass.drawIndexed(this.indexCount);
   }
@@ -905,6 +945,7 @@ export default class ProceduralMeshObj extends Materials {
     pass.setVertexBuffer(2, this.uvBuffer);
     pass.setVertexBuffer(3, this.vertexBufferB);
     pass.setVertexBuffer(4, this.normalBufferB);
+    pass.setVertexBuffer(5, this.vertexColorBuffer);
     pass.setIndexBuffer(this.indexBuffer, 'uint16');
     pass.drawIndexedIndirect(indirectBuffer, indirectOffset);
   }
@@ -915,6 +956,7 @@ export default class ProceduralMeshObj extends Materials {
     shadowPass.setVertexBuffer(2, this.uvBuffer);
     shadowPass.setVertexBuffer(3, this.vertexBufferB);
     shadowPass.setVertexBuffer(4, this.normalBufferB);
+    shadowPass.setVertexBuffer(5, this.vertexColorBuffer);
     shadowPass.setIndexBuffer(this.indexBuffer, 'uint16');
     shadowPass.drawIndexed(this.indexCount);
   }

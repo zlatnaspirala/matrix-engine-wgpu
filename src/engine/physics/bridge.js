@@ -177,14 +177,13 @@ export class PhysicsBridge {
     for(const {MEObject, pOptions} of this._queue) {this._doAddPhysics(MEObject, pOptions)}
     this._queue = [];
     setTimeout(() => {
+      console.log('DISPATC')
       dispatchEvent(new CustomEvent('PhysicsReady', {}))
       setTimeout(() => {
         if(app.mainRenderBundle.length == 0) {
-          setTimeout(() => {
-            dispatchEvent(new CustomEvent('PhysicsReady', {}));
-          }, 750);
+          dispatchEvent(new CustomEvent('PhysicsReady', {}));
         }
-      }, 200);
+      }, 600);
     }, 450);
   }
 

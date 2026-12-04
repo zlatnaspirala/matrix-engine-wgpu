@@ -1,4 +1,9 @@
 
+cmake -S dawn-src -B dawn-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DDAWN_FETCH_DEPENDENCIES=ON -DDAWN_BUILD_MONOLITHIC_LIBRARY=STATIC -DDAWN_BUILD_SAMPLES=OFF -DDAWN_BUILD_TESTS=OFF -DDAWN_BUILD_BENCHMARKS=OFF -DTINT_BUILD_TESTS=OFF -DTINT_BUILD_BENCHMARKS=OFF -DDAWN_ENABLE_D3D12=ON -DDAWN_ENABLE_D3D11=ON -DDAWN_ENABLE_VULKAN=ON
+
+
+
+
 
 Uncaught (in promise) AbortError: The play() request was interrupted because video-only background media was paused to save power. https://goo.gl/LdLk22
 
