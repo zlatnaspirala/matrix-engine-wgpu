@@ -150,8 +150,8 @@ export var racegame = function() {
 
       // Spotlight 0 follows the car; keep the six animated road lights separate.
       const carFollowLight = raceGame.lightContainer[0];
-      carFollowLight.setIntensity(200);
-      carFollowLight.setRange(250);
+      carFollowLight.setIntensity(100);
+      carFollowLight.setRange(200);
       carFollowLight.innerCutoff = 0.88;
       carFollowLight.outerCutoff = 0.72;
       carFollowLight.updater.push(() => {

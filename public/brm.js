@@ -5225,9 +5225,12 @@ fn main(input: FragmentInput) -> FragOut {
 var fragmentWGSLWithVertexColors = () => {
   let source = fragmentWGSL();
   source = source.replace(
-    "  @location(3) uv        : vec2f,\\n};",
-    "  @location(3) uv        : vec2f,\\n  @location(4) vertexColor: vec4f,\\n};"
+    /(@location\(3\)\s+uv\s*:\s*vec2f,\s*)};/,
+    "$1  @location(4) vertexColor: vec4f,\n};"
   );
+  if (!source.includes("@location(4) vertexColor: vec4f")) {
+    throw new Error("Unable to add vertexColor to FragmentInput");
+  }
   source = source.replace(
     "  var finalColor = texColor.rgb * ( material.ambientColor + scene.globalAmbient + lightContribution);",
     "  var finalColor = texColor.rgb * input.vertexColor.rgb * (material.ambientColor + scene.globalAmbient + lightContribution);"
@@ -36469,7 +36472,8 @@ var ProceduralMeshObj = class extends Materials {
       this.dummyClothBuffer = o2.dummyClothBuffer;
     }
     this._o = o2;
-    this.vertexColors = Array.isArray(o2.vertexColors) || ArrayBuffer.isView(o2.vertexColors) ? Float32Array.from(o2.vertexColors) : null;
+    this.vertexColorsEnabled = o2.vertexColorsEnabled !== false;
+    this.vertexColors = this.vertexColorsEnabled && (Array.isArray(o2.vertexColors) || ArrayBuffer.isView(o2.vertexColors)) ? Float32Array.from(o2.vertexColors) : null;
     if (o2.meshA && o2.meshB) {
       const pair = MeshMorpher.createMatchedPair(o2.meshA, o2.meshB, o2.resolutionU || 32, o2.resolutionV || 32);
       this.meshA = pair.meshA;
@@ -36537,6 +36541,7 @@ var ProceduralMeshObj = class extends Materials {
         frontFace: o2.primitive.frontFace ? o2.primitive.frontFace : "ccw"
       };
     }
+    this.texturesPaths = [];
     this.runProgram = () => {
       return new Promise(async (resolve) => {
         this.shadowDepthTextureSize = 512;
@@ -36998,9 +37003,9 @@ var ProceduralMeshObj = class extends Materials {
   setupPipeline() {
     const pm = PipelineManager.get();
     const vertexCode = this.vertexWGSL ? this.vertexWGSL : vertexMorphWGSL();
-    const fragmentCode = this.fragmentWGSL ? this.fragmentWGSL : this.isVideo == true ? fragmentVideoWGSL() : this.vertexColors && !this.vertexWGSL ? fragmentWGSLWithVertexColors() : this.getMaterial();
+    const fragmentCode = this.fragmentWGSL ? this.fragmentWGSL : this.isVideo == true ? fragmentVideoWGSL() : this.vertexColorsEnabled && this.vertexColors && !this.vertexWGSL ? fragmentWGSLWithVertexColors() : this.getMaterial();
     const vertexId = this.vertexWGSL ? "custom_proc" : "proc_morph";
-    const fragmentId = this.fragmentWGSL ? "custom_frag" : this.isVideo == true ? "video" : this.vertexColors && !this.vertexWGSL ? `${this.material.type}_vertex_color` : this.material.type;
+    const fragmentId = this.fragmentWGSL ? "custom_frag" : this.isVideo == true ? "video" : this.vertexColorsEnabled && this.vertexColors && !this.vertexWGSL ? `${this.material.type}_vertex_color` : this.material.type;
     const isMirror = this.material.type === "mirror";
     const isWater = this.material.type === "water";
     const isNormalMap = this.material.type === "normalmap";
@@ -46422,9 +46427,10 @@ var SceneMapLoader = class {
       const rawHeightScale = Number(terrain.heightScale);
       const heightScale = Number.isFinite(rawHeightScale) ? rawHeightScale : 1;
       const heightData = Float32Array.from(terrain.heights, (value) => Number(value) * heightScale);
+      const vertexColorsEnabled = terrain.material?.vertexColorsEnabled !== false;
       let vertexColors = null;
       const exportedVertexColors = terrain.material?.vertexColors;
-      if (terrain.material?.colorMode === "height-gradient-vertex-colors") {
+      if (vertexColorsEnabled && terrain.material?.colorMode === "height-gradient-vertex-colors") {
         const expectedCount = columns * rows;
         if (!exportedVertexColors || exportedVertexColors.count !== expectedCount || !Array.isArray(exportedVertexColors.data) || exportedVertexColors.data.length !== expectedCount * 4) {
           throw new Error(`Invalid terrain vertex colors for ${terrainName}: expected ${expectedCount} RGBA colors`);
@@ -46468,7 +46474,7 @@ var SceneMapLoader = class {
           for (let vertex = 0; vertex < chunkVertexCount; vertex++) {
             chunkHeightData[vertex] = Number(geometry.positions[vertex * 3 + 1]);
           }
-          const rawChunkColors = chunk.vertexColors?.data ?? geometry.vertexColors?.data;
+          const rawChunkColors = vertexColorsEnabled ? chunk.vertexColors?.data ?? geometry.vertexColors?.data : null;
           const chunkColors = rawChunkColors?.length === chunkVertexCount * 4 ? Float32Array.from(rawChunkColors) : null;
           const chunkMesh = this.engine.addProceduralMeshObj({
             name: `scene-terrain-chunk-${chunk.id || this.terrainObjects.length}`,
@@ -46486,7 +46492,12 @@ var SceneMapLoader = class {
                 elementSize
               }
             },
+            vertexColorsEnabled,
             vertexColors: chunkColors,
+            // An empty texture list prevents addProceduralMeshObj from injecting
+            // its default image when vertex colors are the terrain's base color.
+            // Explicit terrain texture paths still work and are multiplied by vertex colors.
+            texturesPaths: terrainOptions.texturesPaths ?? terrain.texturesPaths ?? (chunkColors ? [] : void 0),
             material: {
               type: "standard",
               ...materialOptions,
@@ -46524,7 +46535,11 @@ var SceneMapLoader = class {
             segments: columns - 1,
             options: { heightData, columns, rows, elementSize }
           },
+          vertexColorsEnabled,
           vertexColors,
+          // Keep the default texture for ordinary terrain, but use the neutral
+          // 1x1 white texture when vertex colors are the only color source.
+          texturesPaths: terrainOptions.texturesPaths ?? terrain.texturesPaths ?? (vertexColors ? [] : void 0),
           material: {
             type: "standard",
             ...materialOptions,
@@ -46743,8 +46758,8 @@ var racegame = function() {
         }
       });
       const carFollowLight = raceGame.lightContainer[0];
-      carFollowLight.setIntensity(200);
-      carFollowLight.setRange(250);
+      carFollowLight.setIntensity(100);
+      carFollowLight.setRange(200);
       carFollowLight.innerCutoff = 0.88;
       carFollowLight.outerCutoff = 0.72;
       carFollowLight.updater.push(() => {
