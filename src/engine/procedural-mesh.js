@@ -158,6 +158,8 @@ export default class ProceduralMeshObj extends Materials {
       }
     }
 
+    this.texturesPaths = [];
+
     this.runProgram = () => {
       return new Promise(async (resolve) => {
         this.shadowDepthTextureSize = 512;
