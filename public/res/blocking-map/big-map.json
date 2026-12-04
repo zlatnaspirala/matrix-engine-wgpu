@@ -12247,7 +12247,7 @@
           "roughness": 0.84,
           "metalness": 0.06,
           "side": "double",
-          "vertexColorsEnabled": true,
+          "vertexColorsEnabled": false,
           "ambientColor": {
             "r": 0.5,
             "g": 0.5,
@@ -31644,7 +31644,7 @@
               "roughness": 0.84,
               "metalness": 0.06,
               "side": "double",
-              "vertexColorsEnabled": true,
+              "vertexColorsEnabled": false,
               "ambientColor": {
                 "r": 0.5,
                 "g": 0.5,
@@ -41624,7 +41624,7 @@
               "roughness": 0.84,
               "metalness": 0.06,
               "side": "double",
-              "vertexColorsEnabled": true,
+              "vertexColorsEnabled": false,
               "ambientColor": {
                 "r": 0.5,
                 "g": 0.5,
@@ -51604,7 +51604,7 @@
               "roughness": 0.84,
               "metalness": 0.06,
               "side": "double",
-              "vertexColorsEnabled": true,
+              "vertexColorsEnabled": false,
               "ambientColor": {
                 "r": 0.5,
                 "g": 0.5,
@@ -56784,7 +56784,7 @@
               "roughness": 0.84,
               "metalness": 0.06,
               "side": "double",
-              "vertexColorsEnabled": true,
+              "vertexColorsEnabled": false,
               "ambientColor": {
                 "r": 0.5,
                 "g": 0.5,
