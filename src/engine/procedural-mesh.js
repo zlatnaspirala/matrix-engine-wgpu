@@ -74,7 +74,9 @@ export default class ProceduralMeshObj extends Materials {
       this.dummyClothBuffer = o.dummyClothBuffer;
     }
     this._o = o;
-    this.vertexColors = Array.isArray(o.vertexColors) || ArrayBuffer.isView(o.vertexColors)
+    this.vertexColorsEnabled = o.vertexColorsEnabled !== false;
+    this.vertexColors = this.vertexColorsEnabled &&
+      (Array.isArray(o.vertexColors) || ArrayBuffer.isView(o.vertexColors))
       ? Float32Array.from(o.vertexColors)
       : null;
 
@@ -628,7 +630,7 @@ export default class ProceduralMeshObj extends Materials {
       ? this.fragmentWGSL
       : this.isVideo == true
         ? fragmentVideoWGSL()
-        : this.vertexColors && !this.vertexWGSL
+        : this.vertexColorsEnabled && this.vertexColors && !this.vertexWGSL
           ? fragmentWGSLWithVertexColors()
           : this.getMaterial();
     const vertexId = this.vertexWGSL ? 'custom_proc' : 'proc_morph';
@@ -636,7 +638,7 @@ export default class ProceduralMeshObj extends Materials {
       ? 'custom_frag'
       : this.isVideo == true
         ? 'video'
-        : this.vertexColors && !this.vertexWGSL
+        : this.vertexColorsEnabled && this.vertexColors && !this.vertexWGSL
           ? `${this.material.type}_vertex_color`
           : this.material.type;
     const isMirror = this.material.type === 'mirror';

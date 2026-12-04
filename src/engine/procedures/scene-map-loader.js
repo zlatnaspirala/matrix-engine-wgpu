@@ -153,10 +153,12 @@ export class SceneMapLoader {
       const heightScale = Number.isFinite(rawHeightScale) ? rawHeightScale : 1;
       const heightData = Float32Array.from(terrain.heights, value => Number(value) * heightScale);
 
-      // Keep the editor's exported vertex colors exactly as authored.
+      // Only pass exported vertex colors when the terrain explicitly enables them.
+      // Without color data, ProceduralMeshObj selects its regular fragment shader.
+      const vertexColorsEnabled = terrain.material?.vertexColorsEnabled !== false;
       let vertexColors = null;
       const exportedVertexColors = terrain.material?.vertexColors;
-      if(terrain.material?.colorMode === "height-gradient-vertex-colors") {
+      if(vertexColorsEnabled && terrain.material?.colorMode === "height-gradient-vertex-colors") {
         const expectedCount = columns * rows;
         if(!exportedVertexColors || exportedVertexColors.count !== expectedCount ||
           !Array.isArray(exportedVertexColors.data) ||
@@ -218,7 +220,9 @@ export class SceneMapLoader {
           for(let vertex = 0;vertex < chunkVertexCount;vertex++) {
             chunkHeightData[vertex] = Number(geometry.positions[vertex * 3 + 1]);
           }
-          const rawChunkColors = chunk.vertexColors?.data ?? geometry.vertexColors?.data;
+          const rawChunkColors = vertexColorsEnabled
+            ? (chunk.vertexColors?.data ?? geometry.vertexColors?.data)
+            : null;
           const chunkColors = rawChunkColors?.length === chunkVertexCount * 4
             ? Float32Array.from(rawChunkColors)
             : null;
@@ -239,6 +243,7 @@ export class SceneMapLoader {
                 elementSize
               }
             },
+            vertexColorsEnabled,
             vertexColors: chunkColors,
             material: {
               type: "standard",
@@ -277,6 +282,7 @@ export class SceneMapLoader {
             segments: columns - 1,
             options: {heightData, columns, rows, elementSize}
           },
+          vertexColorsEnabled,
           vertexColors,
           material: {
             type: "standard",
