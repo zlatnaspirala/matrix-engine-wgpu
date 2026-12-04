@@ -214,12 +214,6 @@ export class SceneMapLoader {
             throw new Error(`Terrain chunk is missing world-space bounds: ${chunk.id || terrainName}`);
           }
           const chunkPosition = {x: Number(center[0]), y: 0, z: Number(center[2])};
-          const vertices = Float32Array.from(geometry.positions);
-          for(let vertex = 0;vertex < chunkVertexCount;vertex++) {
-            vertices[vertex * 3] -= chunkPosition.x;
-            vertices[vertex * 3 + 2] -= chunkPosition.z;
-          }
-
           const chunkHeightData = new Float32Array(chunkVertexCount);
           for(let vertex = 0;vertex < chunkVertexCount;vertex++) {
             chunkHeightData[vertex] = Number(geometry.positions[vertex * 3 + 1]);
@@ -227,32 +221,23 @@ export class SceneMapLoader {
           const rawChunkColors = chunk.vertexColors?.data ?? geometry.vertexColors?.data;
           const chunkColors = rawChunkColors?.length === chunkVertexCount * 4
             ? Float32Array.from(rawChunkColors)
-            : vertexColors && vertexColors.length === columns * rows * 4
-              ? null
-              : null;
+            : null;
 
           const chunkMesh = this.engine.addProceduralMeshObj({
             name: `scene-terrain-chunk-${chunk.id || this.terrainObjects.length}`,
             position: chunkPosition,
             rotation: {x: 0, y: 0, z: 0},
             scale: [1, 1, 1],
-            meshA: {
-              vertices,
-              normals: Float32Array.from(geometry.normals),
-              uvs: Float32Array.from(geometry.uvs),
-              indices: geometry.indexFormat === "uint32"
-                ? Uint32Array.from(geometry.indices)
-                : Uint16Array.from(geometry.indices),
-              vertexCount: chunkVertexCount
-            },
-            meshB: {
-              vertices,
-              normals: Float32Array.from(geometry.normals),
-              uvs: Float32Array.from(geometry.uvs),
-              indices: geometry.indexFormat === "uint32"
-                ? Uint32Array.from(geometry.indices)
-                : Uint16Array.from(geometry.indices),
-              vertexCount: chunkVertexCount
+            geometryA: {
+              type: "heightfield",
+              size: 1,
+              segments: chunkColumns - 1,
+              options: {
+                heightData: chunkHeightData,
+                columns: chunkColumns,
+                rows: chunkRows,
+                elementSize
+              }
             },
             vertexColors: chunkColors,
             material: {
