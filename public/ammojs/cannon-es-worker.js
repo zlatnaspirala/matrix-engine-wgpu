@@ -1217,13 +1217,12 @@ self.onmessage = async ({data}) => {
     case 'step': {
       cannon.step();
       if(cannon._snapshot) {
-        if(cannon._useSAB) {
-          // Test the original shared-snapshot path against the copied snapshots.
-          self.postMessage({cmd: 'snapshot', snap: cannon._snapshot, clothPackets: cannon.clothDataPackets});
-        } else {
-          const copy = cannon._snapshot.slice();
-          self.postMessage({cmd: 'snapshot', snap: copy, clothPackets: cannon.clothDataPackets}, [copy.buffer]);
-        }
+        // Never expose the worker's live physics buffer to the render thread.
+        // With SharedArrayBuffer, the worker could overwrite positions/quaternions
+        // while PhysicsBridge._syncToObjects() is reading them, causing one-frame
+        // transform jumps. Send an immutable per-step snapshot instead.
+        const copy = cannon._snapshot.slice();
+        self.postMessage({cmd: 'snapshot', snap: copy, clothPackets: cannon.clothDataPackets}, [copy.buffer]);
       }
       break;
     }
