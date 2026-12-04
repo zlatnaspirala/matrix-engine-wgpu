@@ -88,11 +88,12 @@ export const TopBar: React.FC<TopBarProps> = ({
   const totalItems = volumeCount + terrainCount;
 
   return (
-    <header className="pointer-events-auto relative z-30 flex h-9 w-full items-center justify-between gap-1 sm:gap-2 border-b border-[#00ff00]/20 bg-[#13161e]/95 px-2 sm:px-3">
+    <header className="pointer-events-auto relative z-30 flex h-9 w-full items-center justify-between gap-1 sm:gap-2 border-b border-[#00ff00]/20 bg-[#13161e]/95 px-1.5 sm:px-3">
       {/* Zone 1: Brand wordmark + counts */}
       <div className="flex items-center gap-2 shrink-0 min-w-0">
-        <span className="text-xs sm:text-sm font-bold tracking-tight text-[#00ff00] whitespace-nowrap shrink-0">
-          The Beast Block
+        <span className="text-[11px] sm:text-sm font-bold tracking-tight text-[#00ff00] whitespace-nowrap shrink-0">
+          <span className="sm:hidden">Beast Block</span>
+          <span className="hidden sm:inline">The Beast Block</span>
         </span>
         <span className="hidden lg:inline text-[11px] text-[#00ff00]/75 font-mono-tabular whitespace-nowrap">
           {volumeCount}v · {terrainCount}t · -1..1
@@ -100,14 +101,14 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       {/* Zone 2: Workspace tools & presets */}
-      <nav className="flex items-center gap-0.5 sm:gap-1">
+      <nav className="flex items-center gap-0.5 sm:gap-1 min-w-0">
         <button
           type="button"
           onClick={onUndo}
           disabled={!canUndo}
           aria-label="Undo"
           title={canUndo && lastUndoLabel ? `Undo: ${lastUndoLabel} (Ctrl+Z)` : 'Undo (Ctrl+Z)'}
-          className="inline-flex h-7 min-w-[26px] items-center justify-center gap-1 rounded px-1.5 text-[11px] font-medium text-[#00ff00] transition-colors hover:bg-[#00ff00]/15 disabled:opacity-35 disabled:pointer-events-none whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex h-7 min-w-[24px] sm:min-w-[26px] items-center justify-center gap-1 rounded px-1 sm:px-1.5 text-[11px] font-medium text-[#00ff00] transition-colors hover:bg-[#00ff00]/15 disabled:opacity-35 disabled:pointer-events-none whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Undo2 className="h-3.5 w-3.5" />
           <span className="hidden xl:inline">Undo</span>
@@ -119,7 +120,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           disabled={!canRedo}
           aria-label="Redo"
           title={canRedo && lastRedoLabel ? `Redo: ${lastRedoLabel} (Ctrl+Y)` : 'Redo (Ctrl+Y)'}
-          className="inline-flex h-7 min-w-[26px] items-center justify-center gap-1 rounded px-1.5 text-[11px] font-medium text-[#00ff00] transition-colors hover:bg-[#00ff00]/15 disabled:opacity-35 disabled:pointer-events-none whitespace-nowrap shrink-0 cursor-pointer"
+          className="inline-flex h-7 min-w-[24px] sm:min-w-[26px] items-center justify-center gap-1 rounded px-1 sm:px-1.5 text-[11px] font-medium text-[#00ff00] transition-colors hover:bg-[#00ff00]/15 disabled:opacity-35 disabled:pointer-events-none whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Redo2 className="h-3.5 w-3.5" />
           <span className="hidden xl:inline">Redo</span>
@@ -136,13 +137,13 @@ export const TopBar: React.FC<TopBarProps> = ({
               setArenaMenuOpen((o) => !o);
             }}
             aria-label="Sample Arenas"
-            className={`inline-flex h-7 items-center gap-1 rounded px-1.5 sm:px-2 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`inline-flex h-7 items-center gap-0.5 sm:gap-1 rounded px-1 sm:px-2 text-[10px] sm:text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               arenaMenuOpen
                 ? 'bg-[#00ff00]/20 text-[#00ff00]'
                 : 'text-[#00ff00] hover:bg-[#00ff00]/15'
             }`}
           >
-            <Sparkles className="h-3 w-3 text-[#00ff00]" />
+            <Sparkles className="h-3 w-3 text-[#00ff00] hidden sm:inline" />
             <span className="hidden sm:inline">Sample Arenas</span>
             <span className="sm:hidden">Arenas</span>
             <ChevronDown className="h-3 w-3 text-[#00ff00]/80" />
@@ -193,13 +194,13 @@ export const TopBar: React.FC<TopBarProps> = ({
               setTerrainMenuOpen((o) => !o);
             }}
             aria-label="Add terrains"
-            className={`inline-flex h-7 items-center gap-1 rounded px-1.5 sm:px-2 text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+            className={`inline-flex h-7 items-center gap-0.5 sm:gap-1 rounded px-1 sm:px-2 text-[10px] sm:text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               terrainMenuOpen
                 ? 'bg-[#00ff00]/20 text-[#00ff00]'
                 : 'text-[#00ff00] hover:bg-[#00ff00]/15'
             }`}
           >
-            <Mountain className="h-3 w-3 text-[#00ff00]" />
+            <Mountain className="h-3 w-3 text-[#00ff00] hidden sm:inline" />
             <span className="hidden sm:inline">Add terrains</span>
             <span className="sm:hidden">Terrains</span>
             <ChevronDown className="h-3 w-3 text-[#00ff00]/80" />
@@ -268,9 +269,9 @@ export const TopBar: React.FC<TopBarProps> = ({
           type="button"
           onClick={onClearMap}
           disabled={totalItems === 0}
-          aria-label="Clear scene"
-          title="Clear scene (volumes & terrains)"
-          className="hidden sm:inline-flex h-7 items-center gap-1 rounded px-1.5 sm:px-2 text-[11px] font-medium text-[#00ff00] transition-colors hover:bg-rose-500/15 hover:text-rose-200 disabled:opacity-35 disabled:pointer-events-none whitespace-nowrap shrink-0 cursor-pointer"
+          aria-label="Clear all"
+          title="Clear all (volumes & terrains)"
+          className="inline-flex h-7 min-w-[26px] items-center justify-center gap-1 rounded px-1 sm:px-2 text-[11px] font-medium text-rose-300 transition-colors hover:bg-rose-500/15 hover:text-rose-200 disabled:opacity-35 disabled:pointer-events-none whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Trash2 className="h-3.5 w-3.5" />
           <span className="hidden md:inline">Clear</span>

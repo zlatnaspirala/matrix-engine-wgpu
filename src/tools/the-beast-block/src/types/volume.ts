@@ -292,6 +292,84 @@ export interface TerrainMaterialExport {
   };
 }
 
+export type TerrainChunkSize = 16 | 32 | 64 | 128;
+
+export interface TerrainChunkExportOptions {
+  enabled: boolean;
+  chunkSizeCells: TerrainChunkSize;
+}
+
+export interface TerrainChunkingMetadata {
+  enabled: true;
+  chunkSizeCells: number;
+  chunkCountX: number;
+  chunkCountZ: number;
+  totalChunks: number;
+  indexFormat: 'uint16';
+  coordinateSpace: 'world-space';
+}
+
+export interface ExportedTerrainChunkPayload {
+  id: string;
+  terrainId: string;
+  terrainName: string;
+  chunkIndex: [number, number];
+  gridStart: { col: number; row: number };
+  gridCells: { x: number; z: number };
+  vertexDimensions: {
+    cols: number;
+    rows: number;
+    vertexCount: number;
+    triangleCount: number;
+    indexCount: number;
+  };
+  coordinateSpace: 'world-space';
+  position: Vec3;
+  rotationDeg: Vec3;
+  rotationRad: Vec3;
+  boundingBox: {
+    min: Vec3;
+    max: Vec3;
+    center: Vec3;
+    halfExtents: Vec3;
+  };
+  uvBounds: {
+    uMin: number;
+    uMax: number;
+    vMin: number;
+    vMax: number;
+  };
+  geometry: {
+    vertexCount: number;
+    indexCount: number;
+    indexFormat: 'uint16';
+    windingOrder: 'ccw';
+    positions: number[];
+    normals: number[];
+    uvs: number[];
+    indices: number[];
+    vertexColors: {
+      format: 'rgba-normalized';
+      colorSpace: 'linear-srgb';
+      order: 'row-major-z-by-x';
+      count: number;
+      data: number[];
+    };
+  };
+  material: {
+    parentMaterialRef: string;
+    version: TerrainMaterialExport['version'];
+    colorMode: TerrainMaterialExport['colorMode'];
+    colorSpace: TerrainMaterialExport['colorSpace'];
+    lightingModel: TerrainMaterialExport['lightingModel'];
+    texPath: string;
+    textures: TerrainMaterialExport['textures'];
+    ambientColor: { r: number; g: number; b: number };
+    blendSettings: TerrainMaterialExport['blendSettings'];
+    materialParameters: TerrainMaterialExport['materialParameters'];
+  };
+}
+
 export interface ExportedTerrainPayload {
   id: string;
   name: string;
@@ -317,6 +395,8 @@ export interface ExportedTerrainPayload {
   wireframe: boolean;
   physics: VolumePhysics;
   material: TerrainMaterialExport;
+  chunking?: TerrainChunkingMetadata;
+  chunks?: ExportedTerrainChunkPayload[];
 }
 
 export interface EngineExportPayload {

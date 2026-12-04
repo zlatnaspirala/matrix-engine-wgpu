@@ -6,12 +6,14 @@ import {
   PhysicsMeshType,
   PlacementConfig,
   SnapStep,
+  TerrainChunkExportOptions,
   TerrainMesh,
   Vec3,
   VolumeCategory,
   VolumePhysics,
 } from '../types/volume';
 import { buildTerrainMaterialExport } from './terrainColor';
+import { buildTerrainChunks } from './terrainChunker';
 
 export const DEFAULT_AMBIENT_COLOR: Vec3 = [0.5, 0.5, 0.5];
 export const DEFAULT_IS_BLEND = false;
@@ -466,7 +468,10 @@ export function getPlacementCellKey(pos: Vec3, scale: Vec3, rotation: Vec3): str
   return `${roundNum(pos[0], 2)},${roundNum(pos[1], 2)},${roundNum(pos[2], 2)}|${roundNum(scale[0], 2)},${roundNum(scale[1], 2)},${roundNum(scale[2], 2)}|${roundNum(rotation[0], 1)},${roundNum(rotation[1], 1)},${roundNum(rotation[2], 1)}`;
 }
 
-export function serializeTerrainPayload(t: TerrainMesh): ExportedTerrainPayload {
+export function serializeTerrainPayload(
+  t: TerrainMesh,
+  chunkOptions?: TerrainChunkExportOptions
+): ExportedTerrainPayload {
   const rows = t.segmentsZ + 1;
   const cols = t.segmentsX + 1;
   const count = rows * cols;
@@ -485,7 +490,8 @@ export function serializeTerrainPayload(t: TerrainMesh): ExportedTerrainPayload 
   if (!Number.isFinite(maxH)) maxH = 0;
 
   const amb = t.ambientColor ?? DEFAULT_AMBIENT_COLOR;
-  return {
+  const material = buildTerrainMaterialExport(t);
+  const payload: ExportedTerrainPayload = {
     id: t.id,
     name: t.name,
     position: roundVec3(t.position, 4),
@@ -517,13 +523,26 @@ export function serializeTerrainPayload(t: TerrainMesh): ExportedTerrainPayload 
     texPath: t.texPath || DEFAULT_TEX_PATH,
     wireframe: Boolean(t.wireframe),
     physics: normalizePhysics(t.physics, DEFAULT_TERRAIN_PHYSICS),
-    material: buildTerrainMaterialExport(t),
+    material,
   };
+
+  if (chunkOptions?.enabled) {
+    const { chunking, chunks } = buildTerrainChunks(
+      t,
+      material,
+      chunkOptions.chunkSizeCells
+    );
+    payload.chunking = chunking;
+    payload.chunks = chunks;
+  }
+
+  return payload;
 }
 
 export function buildEngineExportPayload(
   volumes: BlockingVolume[],
-  terrains: TerrainMesh[] = []
+  terrains: TerrainMesh[] = [],
+  chunkOptions?: TerrainChunkExportOptions
 ): EngineExportPayload {
   return {
     format: 'blocking-volumes-v1',
@@ -575,7 +594,7 @@ export function buildEngineExportPayload(
 
       return base;
     }),
-    terrains: terrains.map(serializeTerrainPayload),
+    terrains: terrains.map((t) => serializeTerrainPayload(t, chunkOptions)),
   };
 }
 
