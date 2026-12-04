@@ -96,56 +96,24 @@ export var racegame = function() {
       });
 
       const camera = raceGame.cameras.WASD;
-      // BRM uses uneven heightfield terrain, so keep the chase camera
-      // close to the car with a low chase angle.
-      const CAMERA_DISTANCE = 6;
-      const CAMERA_HEIGHT = 3;
-      const CAMERA_LOOK_HEIGHT = 2.5;
-      const CAMERA_SMOOTH = 0.14;
+      // Simple position-only chase: follow the chassis position directly.
+      // Keep a fixed world-space offset and fixed view orientation; do not
+      // derive camera movement or yaw from asynchronously updated wheel data.
+      const CAMERA_OFFSET_X = 0;
+      const CAMERA_OFFSET_Y = 5.5;
+      const CAMERA_OFFSET_Z = -6;
       camera.setPitch(-0.22);
+      camera.setYaw(Math.PI);
       camera.setFollow(null);
 
       let lastEngine = 0, lastSteering = 0, lastBrake = 0;
       raceGame.autoUpdate.push({
         update: () => {
-          // Use the live physics wheel positions to find the car's actual
-          // forward direction. chassis.rotation may be stale because the
-          // vehicle is simulated in the physics worker.
-          const frontX = (wheelMeshes[0].position.x + wheelMeshes[1].position.x) * 0.5;
-          const frontZ = (wheelMeshes[0].position.z + wheelMeshes[1].position.z) * 0.5;
-          const rearX = (wheelMeshes[2].position.x + wheelMeshes[3].position.x) * 0.5;
-          const rearZ = (wheelMeshes[2].position.z + wheelMeshes[3].position.z) * 0.5;
-          let forwardX = frontX - rearX;
-          let forwardZ = frontZ - rearZ;
-          const forwardLength = Math.hypot(forwardX, forwardZ);
-          if(forwardLength > 0.01) {
-            forwardX /= forwardLength;
-            forwardZ /= forwardLength;
-            // Camera sits behind the car and looks in its current travel
-            // direction. This is a world-space chase transform, not a
-            // position-only follow.
-            const targetX = chassis.position.x;
-            const targetY = chassis.position.y + CAMERA_LOOK_HEIGHT;
-            const targetZ = chassis.position.z;
-            const desiredX = targetX - forwardX * CAMERA_DISTANCE;
-            const desiredY = targetY + CAMERA_HEIGHT;
-            const desiredZ = targetZ - forwardZ * CAMERA_DISTANCE;
-            const p = camera.position;
-            camera.setPosition(
-              p[0] + (desiredX - p[0]) * CAMERA_SMOOTH,
-              p[1] + (desiredY - p[1]) * CAMERA_SMOOTH,
-              p[2] + (desiredZ - p[2]) * CAMERA_SMOOTH
-            );
-            // Camera's back vector points from the look direction toward
-            // the eye, so use the opposite of the car's forward heading.
-            // camera.setYaw(Math.atan2(-forwardX, -forwardZ));
-
-            let yaw = Math.atan2(-forwardX, -forwardZ);
-            let d = yaw - app.getCamera().yaw;
-            d = Math.atan2(Math.sin(d), Math.cos(d)); // shortest path
-            app.getCamera().yaw += d * 0.12;
-            camera.setYaw(app.getCamera().yaw);
-          }
+          camera.setPosition(
+            chassis.position.x + CAMERA_OFFSET_X,
+            chassis.position.y + CAMERA_OFFSET_Y,
+            chassis.position.z + CAMERA_OFFSET_Z
+          );
 
           const digital = camera._digital;
           const engine = digital & 2 ? 1500 : digital & 1 ? -800 : 0;
