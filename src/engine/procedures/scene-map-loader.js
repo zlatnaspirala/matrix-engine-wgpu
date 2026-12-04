@@ -245,6 +245,10 @@ export class SceneMapLoader {
             },
             vertexColorsEnabled,
             vertexColors: chunkColors,
+            // An empty texture list prevents addProceduralMeshObj from injecting
+            // its default image when vertex colors are the terrain's base color.
+            // Explicit terrain texture paths still work and are multiplied by vertex colors.
+            texturesPaths: terrainOptions.texturesPaths ?? terrain.texturesPaths ?? (chunkColors ? [] : undefined),
             material: {
               type: "standard",
               ...materialOptions,
@@ -284,6 +288,9 @@ export class SceneMapLoader {
           },
           vertexColorsEnabled,
           vertexColors,
+          // Keep the default texture for ordinary terrain, but use the neutral
+          // 1x1 white texture when vertex colors are the only color source.
+          texturesPaths: terrainOptions.texturesPaths ?? terrain.texturesPaths ?? (vertexColors ? [] : undefined),
           material: {
             type: "standard",
             ...materialOptions,
