@@ -11,6 +11,8 @@ import {MEConfig} from '../me-config';
  * 8  = right / D / ArrowRight
  * 16 = up / V
  * 32 = down / C
+ * 
+ * For extra button use MobileDOM or your own dom politic.
  */
 export class WASDCamera {
   pitch = 0;
@@ -41,7 +43,6 @@ export class WASDCamera {
   // {x, y, z}, e.g. mesh.position
   followMe = null;
   followOffset = new Float32Array([0, 6, 14]);
-  // 1 = rigid, lower = softer
   followSmooth = 0.1;
   static HALF_PI = Math.PI * 0.5;
 
@@ -88,12 +89,9 @@ export class WASDCamera {
       }
       this._digital &= ~bit;
     };
+
     this.keyDown = (e) => {
-      // e.preventDefault()
-      if(e.repeat) {console.log(e.code, 'repeat:', e.repeat)
-        e.stopImmediatePropagation();
-        return;
-      }
+      if(e.repeat) {e.stopImmediatePropagation(); return;}
       let bit = 0;
       switch(e.code) {
         case 'ArrowUp':
@@ -127,7 +125,6 @@ export class WASDCamera {
     if(options.noEvents) {this.noEvent = true;} else {this.noEvent = false;}
     if(this.canvas) {this._setupInput(this.canvas);}
     this._recalculateViewVP();
-
     if(isMobile() === true && options.isActive == 'init active cam') {
       MobileDOM.createWASD(this, {
         marginR: 0,
@@ -336,7 +333,7 @@ export class WASDCamera {
     }
     // KEYBOARD
     if(this.noEvent !== true) {
-      window.addEventListener('keydown', this.keyDown, {passive: true , }
+      window.addEventListener('keydown', this.keyDown, {passive: true, }
       );
 
       window.addEventListener('keyup', this.keyUp, {passive: true});

@@ -106,7 +106,8 @@ export var racegame = function() {
       camera.setYaw(Math.PI);
       camera.setFollow(null);
 
-      let lastEngine = 0, lastSteering = 0, lastBrake = 0;
+      let lastEngine = 0, lastSteering = 0, lastBrake = 0,
+       CAMERA_DISTANCE = 5, CAMERA_HEIGHT = 5;
       raceGame.autoUpdate.push({
         update: () => {
           // Front and rear axle centers from live physics wheel positions.

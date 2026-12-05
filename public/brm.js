@@ -2413,7 +2413,6 @@ var WASDCamera = class _WASDCamera {
   // {x, y, z}, e.g. mesh.position
   followMe = null;
   followOffset = new Float32Array([0, 6, 14]);
-  // 1 = rigid, lower = softer
   followSmooth = 0.1;
   static HALF_PI = Math.PI * 0.5;
   constructor(options2 = {}) {
@@ -2459,7 +2458,6 @@ var WASDCamera = class _WASDCamera {
     };
     this.keyDown = (e) => {
       if (e.repeat) {
-        console.log(e.code, "repeat:", e.repeat);
         e.stopImmediatePropagation();
         return;
       }
@@ -33622,14 +33620,14 @@ LIST OF INTEREST OBJECT:
     } else if (n.title === "Translate By Y") {
       const pos2 = this.getValue(nodeId, "position");
       if (pos2?.translateByY) {
-        pos2.translateByX(this.getValue(nodeId, "y"));
+        pos2.translateByY(this.getValue(nodeId, "y"));
       }
       this.enqueueOutputs(n, "execOut");
       return;
     } else if (n.title === "Translate By Z") {
       const pos2 = this.getValue(nodeId, "position");
       if (pos2?.translateByZ) {
-        pos2.translateByX(this.getValue(nodeId, "z"));
+        pos2.translateByZ(this.getValue(nodeId, "z"));
       }
       this.enqueueOutputs(n, "execOut");
       return;
@@ -35895,7 +35893,6 @@ var Editor = class {
       <button class="btn4 btnLeftBox themePhysics" onclick="app.editor.fluxCodexVertex.addNode('setForceOnHit')">Set Force On Hit</button>
       <span>String Operations</span>
       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('startsWith')">Starts With</button>
-      <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('startsWith')">Starts With</button>
       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('endsWith')">Ends With</button>
       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('includes')">includes</button>
       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('toUpperCase')">toUpperCase</button>
@@ -35903,8 +35900,8 @@ var Editor = class {
       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('trim')">Trim</button>
       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('length')">Length</button>
       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('substring')">Substring</button>
-      <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('startsWith')">Replace</button>
-      <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('startsWith')">Split</button>
+      <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('replace')">Replace</button>
+      <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('split')">Split</button>
       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('concat')">Concat</button>
       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('isEmpty')">isEmpty</button>
 
@@ -46720,7 +46717,7 @@ var racegame = function() {
       camera.setPitch(-0.22);
       camera.setYaw(Math.PI);
       camera.setFollow(null);
-      let lastEngine = 0, lastSteering = 0, lastBrake = 0;
+      let lastEngine = 0, lastSteering = 0, lastBrake = 0, CAMERA_DISTANCE = 5, CAMERA_HEIGHT = 5;
       raceGame.autoUpdate.push({
         update: () => {
           const w0 = wheelMeshes[0].position;
