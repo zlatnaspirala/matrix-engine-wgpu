@@ -96,13 +96,14 @@ export var racegame = function() {
       });
 
       const camera = raceGame.cameras.WASD;
-      // BRM uses uneven heightfield terrain, so keep the chase camera
-      // close to the car with a low chase angle.
-      const CAMERA_DISTANCE = 6;
-      const CAMERA_HEIGHT = 3;
-      const CAMERA_LOOK_HEIGHT = 2.5;
-      const CAMERA_SMOOTH = 0.14;
+      // Simple position-only chase: follow the chassis position directly.
+      // Keep a fixed world-space offset and fixed view orientation; do not
+      // derive camera movement or yaw from asynchronously updated wheel data.
+      const CAMERA_OFFSET_X = 0;
+      const CAMERA_OFFSET_Y = 5.5;
+      const CAMERA_OFFSET_Z = -6;
       camera.setPitch(-0.22);
+      camera.setYaw(Math.PI);
       camera.setFollow(null);
 
       let lastEngine = 0, lastSteering = 0, lastBrake = 0;
