@@ -14002,11 +14002,11 @@ var WASDCamera = class _WASDCamera {
   rotationSpeed = 1;
   _dirtyAngle = true;
   usePointerEvents = false;
+  // {x, y, z}, e.g. mesh.position
   followMe = null;
-  // any {x, y, z}, e.g. mesh.position
   followOffset = new Float32Array([0, 6, 14]);
-  followSmooth = 0.1;
   // 1 = rigid, lower = softer
+  followSmooth = 0.1;
   static HALF_PI = Math.PI * 0.5;
   constructor(options2 = {}) {
     if (options2.position) {
@@ -14019,6 +14019,71 @@ var WASDCamera = class _WASDCamera {
     this.canvas = options2.canvas;
     this.aspect = options2.canvas ? options2.canvas.width / options2.canvas.height : 1;
     this.setProjection(2 * Math.PI / 5, this.aspect, 1, 1e3);
+    this.keyUp = (e2) => {
+      let bit = 0;
+      switch (e2.code) {
+        case "ArrowUp":
+        case "KeyW":
+          bit = 1;
+          break;
+        case "ArrowDown":
+        case "KeyS":
+          bit = 2;
+          break;
+        case "ArrowLeft":
+        case "KeyA":
+          bit = 4;
+          break;
+        case "ArrowRight":
+        case "KeyD":
+          bit = 8;
+          break;
+        case "KeyV":
+          bit = 16;
+          break;
+        case "KeyC":
+          bit = 32;
+          break;
+        default:
+          return;
+      }
+      this._digital &= ~bit;
+    };
+    this.keyDown = (e2) => {
+      if (e2.repeat) {
+        console.log(e2.code, "repeat:", e2.repeat);
+        e2.stopImmediatePropagation();
+        return;
+      }
+      let bit = 0;
+      switch (e2.code) {
+        case "ArrowUp":
+        case "KeyW":
+          bit = 1;
+          break;
+        case "ArrowDown":
+        case "KeyS":
+          bit = 2;
+          break;
+        case "ArrowLeft":
+        case "KeyA":
+          bit = 4;
+          break;
+        case "ArrowRight":
+        case "KeyD":
+          bit = 8;
+          break;
+        case "KeyV":
+          bit = 16;
+          break;
+        case "KeyC":
+          bit = 32;
+          break;
+        default:
+          return;
+      }
+      this._digital |= bit;
+    };
     if (options2.noEvents) {
       this.noEvent = true;
     } else {
@@ -14151,69 +14216,10 @@ var WASDCamera = class _WASDCamera {
     if (this.noEvent !== true) {
       window.addEventListener(
         "keydown",
-        (e2) => {
-          if (e2.repeat) return;
-          let bit = 0;
-          switch (e2.code) {
-            case "ArrowUp":
-            case "KeyW":
-              bit = 1;
-              break;
-            case "ArrowDown":
-            case "KeyS":
-              bit = 2;
-              break;
-            case "ArrowLeft":
-            case "KeyA":
-              bit = 4;
-              break;
-            case "ArrowRight":
-            case "KeyD":
-              bit = 8;
-              break;
-            case "KeyV":
-              bit = 16;
-              break;
-            case "KeyC":
-              bit = 32;
-              break;
-            default:
-              return;
-          }
-          this._digital |= bit;
-        },
+        this.keyDown,
         { passive: true }
       );
-      window.addEventListener("keyup", (e2) => {
-        let bit = 0;
-        switch (e2.code) {
-          case "ArrowUp":
-          case "KeyW":
-            bit = 1;
-            break;
-          case "ArrowDown":
-          case "KeyS":
-            bit = 2;
-            break;
-          case "ArrowLeft":
-          case "KeyA":
-            bit = 4;
-            break;
-          case "ArrowRight":
-          case "KeyD":
-            bit = 8;
-            break;
-          case "KeyV":
-            bit = 16;
-            break;
-          case "KeyC":
-            bit = 32;
-            break;
-          default:
-            return;
-        }
-        this._digital &= ~bit;
-      }, { passive: true });
+      window.addEventListener("keyup", this.keyUp, { passive: true });
     }
   }
   // CLASSIC MOUSE EVENTS
@@ -14662,10 +14668,6 @@ var RPGCamera = class _RPGCamera {
       this.followMeOffset = this.scrollY;
       this.position[0] = this.followMe.x;
       this.position[2] = this.followMe.z + this.followMeOffset;
-      app.lightContainer[0].setPosX(this.followMe.x);
-      app.lightContainer[0].setPosZ(this.followMe.z);
-      app.lightContainer[0].setTargetX(this.followMe.x);
-      app.lightContainer[0].setTargetZ(this.followMe.z);
       this.mousRollInAction = false;
       this._dirty = true;
     }
@@ -16817,9 +16819,12 @@ fn main(input: FragmentInput) -> FragOut {
 var fragmentWGSLWithVertexColors = () => {
   let source = fragmentWGSL();
   source = source.replace(
-    "  @location(3) uv        : vec2f,\n};",
-    "  @location(3) uv        : vec2f,\n  @location(4) vertexColor: vec4f,\n};"
+    /(@location\(3\)\s+uv\s*:\s*vec2f,\s*)};/,
+    "$1  @location(4) vertexColor: vec4f,\n};"
   );
+  if (!source.includes("@location(4) vertexColor: vec4f")) {
+    throw new Error("Unable to add vertexColor to FragmentInput");
+  }
   source = source.replace(
     "  var finalColor = texColor.rgb * ( material.ambientColor + scene.globalAmbient + lightContribution);",
     "  var finalColor = texColor.rgb * input.vertexColor.rgb * (material.ambientColor + scene.globalAmbient + lightContribution);"
@@ -48258,7 +48263,8 @@ var ProceduralMeshObj = class extends Materials {
       this.dummyClothBuffer = o3.dummyClothBuffer;
     }
     this._o = o3;
-    this.vertexColors = Array.isArray(o3.vertexColors) || ArrayBuffer.isView(o3.vertexColors) ? Float32Array.from(o3.vertexColors) : null;
+    this.vertexColorsEnabled = o3.vertexColorsEnabled !== false;
+    this.vertexColors = this.vertexColorsEnabled && (Array.isArray(o3.vertexColors) || ArrayBuffer.isView(o3.vertexColors)) ? Float32Array.from(o3.vertexColors) : null;
     if (o3.meshA && o3.meshB) {
       const pair = MeshMorpher.createMatchedPair(o3.meshA, o3.meshB, o3.resolutionU || 32, o3.resolutionV || 32);
       this.meshA = pair.meshA;
@@ -48326,6 +48332,7 @@ var ProceduralMeshObj = class extends Materials {
         frontFace: o3.primitive.frontFace ? o3.primitive.frontFace : "ccw"
       };
     }
+    this.texturesPaths = [];
     this.runProgram = () => {
       return new Promise(async (resolve) => {
         this.shadowDepthTextureSize = 512;
@@ -48787,9 +48794,9 @@ var ProceduralMeshObj = class extends Materials {
   setupPipeline() {
     const pm = PipelineManager.get();
     const vertexCode = this.vertexWGSL ? this.vertexWGSL : vertexMorphWGSL();
-    const fragmentCode = this.fragmentWGSL ? this.fragmentWGSL : this.isVideo == true ? fragmentVideoWGSL() : this.vertexColors && !this.vertexWGSL ? fragmentWGSLWithVertexColors() : this.getMaterial();
+    const fragmentCode = this.fragmentWGSL ? this.fragmentWGSL : this.isVideo == true ? fragmentVideoWGSL() : this.vertexColorsEnabled && this.vertexColors && !this.vertexWGSL ? fragmentWGSLWithVertexColors() : this.getMaterial();
     const vertexId = this.vertexWGSL ? "custom_proc" : "proc_morph";
-    const fragmentId = this.fragmentWGSL ? "custom_frag" : this.isVideo == true ? "video" : this.vertexColors && !this.vertexWGSL ? `${this.material.type}_vertex_color` : this.material.type;
+    const fragmentId = this.fragmentWGSL ? "custom_frag" : this.isVideo == true ? "video" : this.vertexColorsEnabled && this.vertexColors && !this.vertexWGSL ? `${this.material.type}_vertex_color` : this.material.type;
     const isMirror = this.material.type === "mirror";
     const isWater = this.material.type === "water";
     const isNormalMap = this.material.type === "normalmap";
@@ -51808,6 +51815,9 @@ var PhysicsBridge = class {
       meObj.position.x = x3;
       meObj.position.y = y3;
       meObj.position.z = z2;
+      meObj.position.targetX = x3;
+      meObj.position.targetY = y3;
+      meObj.position.targetZ = z2;
     }
   }
   _send(cmd, extra = {}) {
@@ -56427,14 +56437,6 @@ var MatrixEngineWGPU = class {
         this.overrideRender = GPUIndirectDraws.bind(this);
       }
     }
-    window.addEventListener("keydown", (e2) => {
-      if (e2.code == "F4") {
-        e2.preventDefault();
-        mb.error(`Activated WebEditor view.`);
-        app.activateEditor();
-        return false;
-      }
-    }, { passive: true });
     if (isMobile() == true) preventZoom();
     this.activateEditor = () => {
       if (this.editor == null || typeof this.editor === "undefined") {
@@ -57522,7 +57524,7 @@ var MatrixEngineWGPU = class {
         const mesh = this.mainRenderBundle[i2];
         mesh.updateInstanceData?.(mesh.modelMatrix);
         if (mesh.vertexAnim?.active) mesh.updateTime(this.now);
-        mesh.position.update();
+        if (!mesh.itIsPhysicsBody) mesh.position.update();
         mesh.updateModelUniformBuffer(i2);
         if (mesh.updateMorphAnimation) mesh.updateMorphAnimation(this.now);
         if (mesh.update) mesh.update(now2);

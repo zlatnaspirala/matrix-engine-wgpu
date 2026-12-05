@@ -17,10 +17,10 @@ export var racegame = function() {
     canvasSize: 'fullscreen',
     useCannon: true,
     fastRender: 0.9,
-    MAX_SPOTLIGHTS: 14,
-    render: 'GPUIndirectDraw',
+    MAX_SPOTLIGHTS: 2,
+    // render: 'GPUIndirectDraw',
     MAX_BONES: 0,
-    mainCameraParams: {type: 'WASD', responseCoef: 1000, usePointerEvents: false, },
+    mainCameraParams: {noEvent: false, type: 'WASD', responseCoef: 1000, usePointerEvents: false, },
     clearColor: {r: 0, g: 0, b: 0, a: 1}
   }, () => {
 
@@ -108,53 +108,49 @@ export var racegame = function() {
       let lastEngine = 0, lastSteering = 0, lastBrake = 0;
       raceGame.autoUpdate.push({
         update: () => {
-          // Use the live physics wheel positions to find the car's actual
-          // forward direction. chassis.rotation may be stale because the
-          // vehicle is simulated in the physics worker.
-          const frontX = (wheelMeshes[0].position.x + wheelMeshes[1].position.x) * 0.5;
-          const frontZ = (wheelMeshes[0].position.z + wheelMeshes[1].position.z) * 0.5;
-          const rearX = (wheelMeshes[2].position.x + wheelMeshes[3].position.x) * 0.5;
-          const rearZ = (wheelMeshes[2].position.z + wheelMeshes[3].position.z) * 0.5;
-          let forwardX = frontX - rearX;
-          let forwardZ = frontZ - rearZ;
-          const forwardLength = Math.hypot(forwardX, forwardZ);
-          if(forwardLength > 0.01) {
-            forwardX /= forwardLength;
-            forwardZ /= forwardLength;
-            // Camera sits behind the car and looks in its current travel
-            // direction. This is a world-space chase transform, not a
-            // position-only follow.
-            const targetX = chassis.position.x;
-            const targetY = chassis.position.y + CAMERA_LOOK_HEIGHT;
-            const targetZ = chassis.position.z;
-            const desiredX = targetX - forwardX * CAMERA_DISTANCE;
-            const desiredY = targetY + CAMERA_HEIGHT;
-            const desiredZ = targetZ - forwardZ * CAMERA_DISTANCE;
-            const p = camera.position;
-            camera.setPosition(
-              p[0] + (desiredX - p[0]) * CAMERA_SMOOTH,
-              p[1] + (desiredY - p[1]) * CAMERA_SMOOTH,
-              p[2] + (desiredZ - p[2]) * CAMERA_SMOOTH
-            );
-            // Camera's back vector points from the look direction toward
-            // the eye, so use the opposite of the car's forward heading.
-            // camera.setYaw(Math.atan2(-forwardX, -forwardZ));
+          // Front and rear axle centers from live physics wheel positions.
+          const w0 = wheelMeshes[0].position;
+          const w1 = wheelMeshes[1].position;
+          const w2 = wheelMeshes[2].position;
+          const w3 = wheelMeshes[3].position;
 
-            let yaw = Math.atan2(-forwardX, -forwardZ);
-            let d = yaw - app.getCamera().yaw;
-            d = Math.atan2(Math.sin(d), Math.cos(d)); // shortest path
-            app.getCamera().yaw += d * 0.12;
-            camera.setYaw(app.getCamera().yaw);
+          const forwardX = (w0.x + w1.x - w2.x - w3.x) * 0.5;
+          const forwardZ = (w0.z + w1.z - w2.z - w3.z) * 0.5;
+
+          const lengthSq = forwardX * forwardX + forwardZ * forwardZ;
+
+          if(lengthSq > 0.0001) {
+            const invLength = 1 / Math.sqrt(lengthSq);
+
+            const dirX = forwardX * invLength;
+            const dirZ = forwardZ * invLength;
+
+            // Camera position behind the car.
+            const desiredX = chassis.position.x - dirX * CAMERA_DISTANCE;
+            const desiredY = chassis.position.y + CAMERA_HEIGHT;
+            const desiredZ = chassis.position.z - dirZ * CAMERA_DISTANCE;
+
+            camera.setPosition(
+              desiredX,
+              desiredY,
+              desiredZ
+            );
+
+            // Face the car's heading.
+            camera.setYaw(Math.atan2(-dirX, -dirZ));
           }
 
           const digital = camera._digital;
           const engine = digital & 2 ? 1500 : digital & 1 ? -800 : 0;
           const steering = digital & 4 ? 0.4 : digital & 8 ? -0.4 : 0;
           const brake = digital & 16 ? 60 : 0;
+
           if(engine === lastEngine && steering === lastSteering && brake === lastBrake) return;
+
           lastEngine = engine;
           lastSteering = steering;
           lastBrake = brake;
+
           raceGame.matrixPhysics.vehicleControl(vehicleId, engine, steering, brake);
         }
       });

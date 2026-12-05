@@ -512,6 +512,9 @@ export class PhysicsBridge {
       meObj.position.x = x;
       meObj.position.y = y;
       meObj.position.z = z;
+      meObj.position.targetX = x;
+      meObj.position.targetY = y;
+      meObj.position.targetZ = z;
     }
   }
 

@@ -289,14 +289,14 @@ export default class MatrixEngineWGPU {
         this.overrideRender = GPUIndirectDraws.bind(this);
       }
     }
-    window.addEventListener('keydown', e => {
-      if(e.code == "F4") {
-        e.preventDefault();
-        mb.error(`Activated WebEditor view.`);
-        app.activateEditor();
-        return false;
-      }
-    }, {passive: true});
+    // window.addEventListener('keydown', e => {
+    //   if(e.code == "F4") {
+    //     e.preventDefault();
+    //     mb.error(`Activated WebEditor view.`);
+    //     app.activateEditor();
+    //     return false;
+    //   }
+    // }, {passive: true});
 
     if(isMobile() == true) preventZoom();
 
@@ -1419,7 +1419,7 @@ export default class MatrixEngineWGPU {
         const mesh = this.mainRenderBundle[i];
         mesh.updateInstanceData?.(mesh.modelMatrix);
         if(mesh.vertexAnim?.active) mesh.updateTime(this.now);
-        mesh.position.update();
+        if(!mesh.itIsPhysicsBody) mesh.position.update();
         mesh.updateModelUniformBuffer(i);
         if(mesh.updateMorphAnimation) mesh.updateMorphAnimation(this.now);
         if(mesh.update) mesh.update(now2);
@@ -1561,6 +1561,8 @@ export default class MatrixEngineWGPU {
     } catch(err) {
       if(this.logLoopError) console.log(`%cLoop(warn): ${err} Info: ${err.stack}`, LOG_WARN);
     }
+
+    // requestAnimationFrame(this.frame);
   }
 
   graphUpdate = (delta) => {}

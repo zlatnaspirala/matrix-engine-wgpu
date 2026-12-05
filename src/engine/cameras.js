@@ -38,9 +38,11 @@ export class WASDCamera {
 
   _dirtyAngle = true;
   usePointerEvents = false;
-  followMe = null; // any {x, y, z}, e.g. mesh.position
+  // {x, y, z}, e.g. mesh.position
+  followMe = null;
   followOffset = new Float32Array([0, 6, 14]);
-  followSmooth = 0.1; // 1 = rigid, lower = softer
+  // 1 = rigid, lower = softer
+  followSmooth = 0.1;
   static HALF_PI = Math.PI * 0.5;
 
   constructor(options = {}) {
@@ -55,6 +57,73 @@ export class WASDCamera {
     this.canvas = options.canvas;
     this.aspect = options.canvas ? options.canvas.width / options.canvas.height : 1;
     this.setProjection((2 * Math.PI) / 5, this.aspect, 1, 1000);
+
+    this.keyUp = (e) => {
+      let bit = 0;
+      switch(e.code) {
+        case 'ArrowUp':
+        case 'KeyW':
+          bit = 1;
+          break;
+        case 'ArrowDown':
+        case 'KeyS':
+          bit = 2;
+          break;
+        case 'ArrowLeft':
+        case 'KeyA':
+          bit = 4;
+          break;
+        case 'ArrowRight':
+        case 'KeyD':
+          bit = 8;
+          break;
+        case 'KeyV':
+          bit = 16;
+          break;
+        case 'KeyC':
+          bit = 32;
+          break;
+        default:
+          return;
+      }
+      this._digital &= ~bit;
+    };
+    this.keyDown = (e) => {
+      // e.preventDefault()
+      if(e.repeat) {console.log(e.code, 'repeat:', e.repeat)
+        e.stopImmediatePropagation();
+        return;
+      }
+      let bit = 0;
+      switch(e.code) {
+        case 'ArrowUp':
+        case 'KeyW':
+          bit = 1;
+          break;
+        case 'ArrowDown':
+        case 'KeyS':
+          bit = 2;
+          break;
+        case 'ArrowLeft':
+        case 'KeyA':
+          bit = 4;
+          break;
+        case 'ArrowRight':
+        case 'KeyD':
+          bit = 8;
+          break;
+        case 'KeyV':
+          bit = 16;
+          break;
+        case 'KeyC':
+          bit = 32;
+          break;
+        default:
+          return;
+      }
+      this._digital |= bit;
+    };
+
     if(options.noEvents) {this.noEvent = true;} else {this.noEvent = false;}
     if(this.canvas) {this._setupInput(this.canvas);}
     this._recalculateViewVP();
@@ -267,69 +336,10 @@ export class WASDCamera {
     }
     // KEYBOARD
     if(this.noEvent !== true) {
-      window.addEventListener('keydown', (e) => {
-        if(e.repeat) return;
-        let bit = 0;
-        switch(e.code) {
-          case 'ArrowUp':
-          case 'KeyW':
-            bit = 1;
-            break;
-          case 'ArrowDown':
-          case 'KeyS':
-            bit = 2;
-            break;
-          case 'ArrowLeft':
-          case 'KeyA':
-            bit = 4;
-            break;
-          case 'ArrowRight':
-          case 'KeyD':
-            bit = 8;
-            break;
-          case 'KeyV':
-            bit = 16;
-            break;
-          case 'KeyC':
-            bit = 32;
-            break;
-          default:
-            return;
-        }
-        this._digital |= bit;
-      }, {passive: true}
+      window.addEventListener('keydown', this.keyDown, {passive: true , }
       );
 
-      window.addEventListener('keyup', (e) => {
-        let bit = 0;
-        switch(e.code) {
-          case 'ArrowUp':
-          case 'KeyW':
-            bit = 1;
-            break;
-          case 'ArrowDown':
-          case 'KeyS':
-            bit = 2;
-            break;
-          case 'ArrowLeft':
-          case 'KeyA':
-            bit = 4;
-            break;
-          case 'ArrowRight':
-          case 'KeyD':
-            bit = 8;
-            break;
-          case 'KeyV':
-            bit = 16;
-            break;
-          case 'KeyC':
-            bit = 32;
-            break;
-          default:
-            return;
-        }
-        this._digital &= ~bit;
-      }, {passive: true});
+      window.addEventListener('keyup', this.keyUp, {passive: true});
     }
   }
   // CLASSIC MOUSE EVENTS

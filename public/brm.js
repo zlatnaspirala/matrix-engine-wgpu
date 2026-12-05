@@ -2410,11 +2410,11 @@ var WASDCamera = class _WASDCamera {
   rotationSpeed = 1;
   _dirtyAngle = true;
   usePointerEvents = false;
+  // {x, y, z}, e.g. mesh.position
   followMe = null;
-  // any {x, y, z}, e.g. mesh.position
   followOffset = new Float32Array([0, 6, 14]);
-  followSmooth = 0.1;
   // 1 = rigid, lower = softer
+  followSmooth = 0.1;
   static HALF_PI = Math.PI * 0.5;
   constructor(options2 = {}) {
     if (options2.position) {
@@ -2427,6 +2427,71 @@ var WASDCamera = class _WASDCamera {
     this.canvas = options2.canvas;
     this.aspect = options2.canvas ? options2.canvas.width / options2.canvas.height : 1;
     this.setProjection(2 * Math.PI / 5, this.aspect, 1, 1e3);
+    this.keyUp = (e) => {
+      let bit = 0;
+      switch (e.code) {
+        case "ArrowUp":
+        case "KeyW":
+          bit = 1;
+          break;
+        case "ArrowDown":
+        case "KeyS":
+          bit = 2;
+          break;
+        case "ArrowLeft":
+        case "KeyA":
+          bit = 4;
+          break;
+        case "ArrowRight":
+        case "KeyD":
+          bit = 8;
+          break;
+        case "KeyV":
+          bit = 16;
+          break;
+        case "KeyC":
+          bit = 32;
+          break;
+        default:
+          return;
+      }
+      this._digital &= ~bit;
+    };
+    this.keyDown = (e) => {
+      if (e.repeat) {
+        console.log(e.code, "repeat:", e.repeat);
+        e.stopImmediatePropagation();
+        return;
+      }
+      let bit = 0;
+      switch (e.code) {
+        case "ArrowUp":
+        case "KeyW":
+          bit = 1;
+          break;
+        case "ArrowDown":
+        case "KeyS":
+          bit = 2;
+          break;
+        case "ArrowLeft":
+        case "KeyA":
+          bit = 4;
+          break;
+        case "ArrowRight":
+        case "KeyD":
+          bit = 8;
+          break;
+        case "KeyV":
+          bit = 16;
+          break;
+        case "KeyC":
+          bit = 32;
+          break;
+        default:
+          return;
+      }
+      this._digital |= bit;
+    };
     if (options2.noEvents) {
       this.noEvent = true;
     } else {
@@ -2559,69 +2624,10 @@ var WASDCamera = class _WASDCamera {
     if (this.noEvent !== true) {
       window.addEventListener(
         "keydown",
-        (e) => {
-          if (e.repeat) return;
-          let bit = 0;
-          switch (e.code) {
-            case "ArrowUp":
-            case "KeyW":
-              bit = 1;
-              break;
-            case "ArrowDown":
-            case "KeyS":
-              bit = 2;
-              break;
-            case "ArrowLeft":
-            case "KeyA":
-              bit = 4;
-              break;
-            case "ArrowRight":
-            case "KeyD":
-              bit = 8;
-              break;
-            case "KeyV":
-              bit = 16;
-              break;
-            case "KeyC":
-              bit = 32;
-              break;
-            default:
-              return;
-          }
-          this._digital |= bit;
-        },
+        this.keyDown,
         { passive: true }
       );
-      window.addEventListener("keyup", (e) => {
-        let bit = 0;
-        switch (e.code) {
-          case "ArrowUp":
-          case "KeyW":
-            bit = 1;
-            break;
-          case "ArrowDown":
-          case "KeyS":
-            bit = 2;
-            break;
-          case "ArrowLeft":
-          case "KeyA":
-            bit = 4;
-            break;
-          case "ArrowRight":
-          case "KeyD":
-            bit = 8;
-            break;
-          case "KeyV":
-            bit = 16;
-            break;
-          case "KeyC":
-            bit = 32;
-            break;
-          default:
-            return;
-        }
-        this._digital &= ~bit;
-      }, { passive: true });
+      window.addEventListener("keyup", this.keyUp, { passive: true });
     }
   }
   // CLASSIC MOUSE EVENTS
@@ -40020,6 +40026,9 @@ var PhysicsBridge = class {
       meObj.position.x = x2;
       meObj.position.y = y2;
       meObj.position.z = z;
+      meObj.position.targetX = x2;
+      meObj.position.targetY = y2;
+      meObj.position.targetZ = z;
     }
   }
   _send(cmd, extra = {}) {
@@ -44507,14 +44516,6 @@ var MatrixEngineWGPU = class {
         this.overrideRender = GPUIndirectDraws.bind(this);
       }
     }
-    window.addEventListener("keydown", (e) => {
-      if (e.code == "F4") {
-        e.preventDefault();
-        mb.error(`Activated WebEditor view.`);
-        app.activateEditor();
-        return false;
-      }
-    }, { passive: true });
     if (isMobile() == true) preventZoom();
     this.activateEditor = () => {
       if (this.editor == null || typeof this.editor === "undefined") {
@@ -45602,7 +45603,7 @@ var MatrixEngineWGPU = class {
         const mesh = this.mainRenderBundle[i];
         mesh.updateInstanceData?.(mesh.modelMatrix);
         if (mesh.vertexAnim?.active) mesh.updateTime(this.now);
-        mesh.position.update();
+        if (!mesh.itIsPhysicsBody) mesh.position.update();
         mesh.updateModelUniformBuffer(i);
         if (mesh.updateMorphAnimation) mesh.updateMorphAnimation(this.now);
         if (mesh.update) mesh.update(now2);
@@ -46648,10 +46649,10 @@ var racegame = function() {
     canvasSize: "fullscreen",
     useCannon: true,
     fastRender: 0.9,
-    MAX_SPOTLIGHTS: 14,
-    render: "GPUIndirectDraw",
+    MAX_SPOTLIGHTS: 2,
+    // render: 'GPUIndirectDraw',
     MAX_BONES: 0,
-    mainCameraParams: { type: "WASD", responseCoef: 1e3, usePointerEvents: false },
+    mainCameraParams: { noEvent: false, type: "WASD", responseCoef: 1e3, usePointerEvents: false },
     clearColor: { r: 0, g: 0, b: 0, a: 1 }
   }, () => {
     MobileDOM.addButton("RESTART", async () => {
@@ -46722,33 +46723,26 @@ var racegame = function() {
       let lastEngine = 0, lastSteering = 0, lastBrake = 0;
       raceGame.autoUpdate.push({
         update: () => {
-          const frontX = (wheelMeshes[0].position.x + wheelMeshes[1].position.x) * 0.5;
-          const frontZ = (wheelMeshes[0].position.z + wheelMeshes[1].position.z) * 0.5;
-          const rearX = (wheelMeshes[2].position.x + wheelMeshes[3].position.x) * 0.5;
-          const rearZ = (wheelMeshes[2].position.z + wheelMeshes[3].position.z) * 0.5;
-          let forwardX = frontX - rearX;
-          let forwardZ = frontZ - rearZ;
-          const forwardLength = Math.hypot(forwardX, forwardZ);
-          if (forwardLength > 0.01) {
-            forwardX /= forwardLength;
-            forwardZ /= forwardLength;
-            const targetX = chassis.position.x;
-            const targetY = chassis.position.y + CAMERA_LOOK_HEIGHT;
-            const targetZ = chassis.position.z;
-            const desiredX = targetX - forwardX * CAMERA_DISTANCE;
-            const desiredY = targetY + CAMERA_HEIGHT;
-            const desiredZ = targetZ - forwardZ * CAMERA_DISTANCE;
-            const p = camera.position;
+          const w0 = wheelMeshes[0].position;
+          const w1 = wheelMeshes[1].position;
+          const w2 = wheelMeshes[2].position;
+          const w3 = wheelMeshes[3].position;
+          const forwardX = (w0.x + w1.x - w2.x - w3.x) * 0.5;
+          const forwardZ = (w0.z + w1.z - w2.z - w3.z) * 0.5;
+          const lengthSq2 = forwardX * forwardX + forwardZ * forwardZ;
+          if (lengthSq2 > 1e-4) {
+            const invLength = 1 / Math.sqrt(lengthSq2);
+            const dirX = forwardX * invLength;
+            const dirZ = forwardZ * invLength;
+            const desiredX = chassis.position.x - dirX * CAMERA_DISTANCE;
+            const desiredY = chassis.position.y + CAMERA_HEIGHT;
+            const desiredZ = chassis.position.z - dirZ * CAMERA_DISTANCE;
             camera.setPosition(
-              p[0] + (desiredX - p[0]) * CAMERA_SMOOTH,
-              p[1] + (desiredY - p[1]) * CAMERA_SMOOTH,
-              p[2] + (desiredZ - p[2]) * CAMERA_SMOOTH
+              desiredX,
+              desiredY,
+              desiredZ
             );
-            let yaw = Math.atan2(-forwardX, -forwardZ);
-            let d = yaw - app.getCamera().yaw;
-            d = Math.atan2(Math.sin(d), Math.cos(d));
-            app.getCamera().yaw += d * 0.12;
-            camera.setYaw(app.getCamera().yaw);
+            camera.setYaw(Math.atan2(-dirX, -dirZ));
           }
           const digital = camera._digital;
           const engine = digital & 2 ? 1500 : digital & 1 ? -800 : 0;
