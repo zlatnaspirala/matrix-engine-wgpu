@@ -46714,11 +46714,11 @@ var racegame = function() {
         }
       });
       const camera = raceGame.cameras.WASD;
-      const CAMERA_DISTANCE = 6;
-      const CAMERA_HEIGHT = 3;
-      const CAMERA_LOOK_HEIGHT = 2.5;
-      const CAMERA_SMOOTH = 0.14;
+      const CAMERA_OFFSET_X = 0;
+      const CAMERA_OFFSET_Y = 5.5;
+      const CAMERA_OFFSET_Z = -6;
       camera.setPitch(-0.22);
+      camera.setYaw(Math.PI);
       camera.setFollow(null);
       let lastEngine = 0, lastSteering = 0, lastBrake = 0;
       raceGame.autoUpdate.push({
