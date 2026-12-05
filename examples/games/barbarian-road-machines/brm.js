@@ -18,7 +18,8 @@ export var racegame = function() {
     useCannon: true,
     fastRender: 0.9,
     MAX_SPOTLIGHTS: 2,
-    // render: 'GPUIndirectDraw',
+    GPUCullingRad: 5,
+    render: 'GPUIndirectDraw',
     MAX_BONES: 0,
     mainCameraParams: {noEvent: false, type: 'WASD', responseCoef: 1000, usePointerEvents: false, },
     clearColor: {r: 0, g: 0, b: 0, a: 1}
