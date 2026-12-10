@@ -14005,7 +14005,6 @@ var WASDCamera = class _WASDCamera {
   // {x, y, z}, e.g. mesh.position
   followMe = null;
   followOffset = new Float32Array([0, 6, 14]);
-  // 1 = rigid, lower = softer
   followSmooth = 0.1;
   static HALF_PI = Math.PI * 0.5;
   constructor(options2 = {}) {
@@ -14051,7 +14050,6 @@ var WASDCamera = class _WASDCamera {
     };
     this.keyDown = (e2) => {
       if (e2.repeat) {
-        console.log(e2.code, "repeat:", e2.repeat);
         e2.stopImmediatePropagation();
         return;
       }
@@ -45356,14 +45354,14 @@ LIST OF INTEREST OBJECT:
     } else if (n.title === "Translate By Y") {
       const pos2 = this.getValue(nodeId, "position");
       if (pos2?.translateByY) {
-        pos2.translateByX(this.getValue(nodeId, "y"));
+        pos2.translateByY(this.getValue(nodeId, "y"));
       }
       this.enqueueOutputs(n, "execOut");
       return;
     } else if (n.title === "Translate By Z") {
       const pos2 = this.getValue(nodeId, "position");
       if (pos2?.translateByZ) {
-        pos2.translateByX(this.getValue(nodeId, "z"));
+        pos2.translateByZ(this.getValue(nodeId, "z"));
       }
       this.enqueueOutputs(n, "execOut");
       return;
@@ -47629,7 +47627,6 @@ var Editor = class {
       <button class="btn4 btnLeftBox themePhysics" onclick="app.editor.fluxCodexVertex.addNode('setForceOnHit')">Set Force On Hit</button>
       <span>String Operations</span>
       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('startsWith')">Starts With</button>
-      <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('startsWith')">Starts With</button>
       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('endsWith')">Ends With</button>
       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('includes')">includes</button>
       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('toUpperCase')">toUpperCase</button>
@@ -47637,8 +47634,8 @@ var Editor = class {
       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('trim')">Trim</button>
       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('length')">Length</button>
       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('substring')">Substring</button>
-      <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('startsWith')">Replace</button>
-      <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('startsWith')">Split</button>
+      <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('replace')">Replace</button>
+      <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('split')">Split</button>
       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('concat')">Concat</button>
       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('isEmpty')">isEmpty</button>
 
@@ -66578,6 +66575,221 @@ var loadDrumCannon = function() {
   window.app = DRUM;
 };
 
+// src/engine/effects/splat-sog.js
+var SH_C0 = 0.28209479177387814;
+var SQRT2 = Math.SQRT2;
+function isSOGSource(source) {
+  if (typeof source === "string") {
+    const clean = source.split("?")[0].split("#")[0].toLowerCase();
+    return clean.endsWith(".sog") || clean.endsWith("meta.json");
+  }
+  if (typeof File !== "undefined" && source instanceof File) {
+    return source.name.toLowerCase().endsWith(".sog");
+  }
+  return false;
+}
+function isZipBuffer(buffer) {
+  if (!buffer || buffer.byteLength < 4) return false;
+  const u8 = new Uint8Array(buffer, 0, 4);
+  return u8[0] === 80 && u8[1] === 75 && u8[2] === 3 && u8[3] === 4;
+}
+async function inflateRaw(bytes) {
+  const ds2 = new DecompressionStream("deflate-raw");
+  const stream = new Blob([bytes]).stream().pipeThrough(ds2);
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+function readZip(buffer) {
+  const u8 = new Uint8Array(buffer);
+  const dv = new DataView(buffer);
+  let eocd = -1;
+  for (let i2 = u8.length - 22; i2 >= Math.max(0, u8.length - 22 - 65535); i2--) {
+    if (dv.getUint32(i2, true) === 101010256) {
+      eocd = i2;
+      break;
+    }
+  }
+  if (eocd < 0) throw new Error("SOG: not a valid ZIP (no end-of-central-directory)");
+  const count = dv.getUint16(eocd + 10, true);
+  let p2 = dv.getUint32(eocd + 16, true);
+  const dec = new TextDecoder();
+  const files = /* @__PURE__ */ new Map();
+  for (let n3 = 0; n3 < count; n3++) {
+    if (dv.getUint32(p2, true) !== 33639248) throw new Error("SOG: corrupt ZIP central directory");
+    const method = dv.getUint16(p2 + 10, true);
+    const csize = dv.getUint32(p2 + 20, true);
+    const nlen = dv.getUint16(p2 + 28, true);
+    const elen = dv.getUint16(p2 + 30, true);
+    const clen = dv.getUint16(p2 + 32, true);
+    const lho = dv.getUint32(p2 + 42, true);
+    const name2 = dec.decode(u8.subarray(p2 + 46, p2 + 46 + nlen));
+    p2 += 46 + nlen + elen + clen;
+    const lnlen = dv.getUint16(lho + 26, true);
+    const lelen = dv.getUint16(lho + 28, true);
+    const start = lho + 30 + lnlen + lelen;
+    const data = u8.subarray(start, start + csize);
+    files.set(name2, async () => {
+      if (method === 0) return data;
+      if (method === 8) return inflateRaw(data);
+      throw new Error(`SOG: unsupported ZIP compression method ${method}`);
+    });
+  }
+  return files;
+}
+async function decodeImageRGBA(bytes) {
+  const bmp = await createImageBitmap(new Blob([bytes], { type: "image/webp" }), {
+    premultiplyAlpha: "none",
+    colorSpaceConversion: "none"
+  });
+  const w2 = bmp.width, h2 = bmp.height;
+  const canvas = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(w2, h2) : Object.assign(document.createElement("canvas"), { width: w2, height: h2 });
+  const gl = canvas.getContext("webgl2", {
+    alpha: true,
+    premultipliedAlpha: false,
+    antialias: false,
+    preserveDrawingBuffer: true
+  });
+  if (!gl) {
+    bmp.close();
+    throw new Error("SOG: WebGL2 is required to decode SOG textures losslessly");
+  }
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, bmp);
+  const fb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  const data = new Uint8Array(w2 * h2 * 4);
+  gl.readPixels(0, 0, w2, h2, gl.RGBA, gl.UNSIGNED_BYTE, data);
+  gl.getExtension("WEBGL_lose_context")?.loseContext();
+  bmp.close();
+  return { width: w2, height: h2, data };
+}
+async function fetchBytes(url) {
+  const r3 = await fetch(url);
+  if (!r3.ok) throw new Error(`SOG: HTTP ${r3.status} for ${url}`);
+  return new Uint8Array(await r3.arrayBuffer());
+}
+async function parseSOG(source, opts = {}) {
+  const decodeImage = opts.decodeImage || decodeImageRGBA;
+  let getFile;
+  let meta;
+  const dec = new TextDecoder();
+  if (typeof source === "string" && source.split("?")[0].toLowerCase().endsWith("meta.json")) {
+    const [path2, query] = source.split("?");
+    const base = path2.slice(0, path2.lastIndexOf("/") + 1);
+    const suffix = query ? "?" + query : "";
+    meta = JSON.parse(dec.decode(await fetchBytes(source)));
+    getFile = (name2) => fetchBytes(base + name2 + suffix);
+  } else {
+    let buffer;
+    if (typeof source === "string") buffer = (await fetchBytes(source)).buffer;
+    else if (typeof File !== "undefined" && source instanceof File) buffer = await source.arrayBuffer();
+    else if (source instanceof Uint8Array) buffer = source.buffer.slice(source.byteOffset, source.byteOffset + source.byteLength);
+    else if (source instanceof ArrayBuffer) buffer = source;
+    else throw new Error("SOG: source must be URL, File, ArrayBuffer or Uint8Array");
+    const zip = readZip(buffer);
+    const get = (name2) => {
+      const f2 = zip.get(name2);
+      if (!f2) throw new Error(`SOG: "${name2}" missing in bundle`);
+      return f2();
+    };
+    meta = JSON.parse(dec.decode(await get("meta.json")));
+    getFile = get;
+  }
+  const count = meta.count;
+  if (!count) throw new Error('SOG: meta.json has no "count"');
+  const version = meta.version || 1;
+  const loadImg = async (name2) => {
+    const img = await decodeImage(await getFile(name2));
+    if (img.width * img.height < count) throw new Error(`SOG: image ${name2} too small for ${count} splats`);
+    return img.data;
+  };
+  const [ml, mu, qd, sd, cd] = await Promise.all([
+    loadImg(meta.means.files[0]),
+    loadImg(meta.means.files[1]),
+    loadImg(meta.quats.files[0]),
+    loadImg(meta.scales.files[0]),
+    loadImg(meta.sh0.files[0])
+  ]);
+  const positions = new Float32Array(count * 3);
+  const splatColors = new Float32Array(count * 4);
+  const scales = new Float32Array(count * 3);
+  const rotations = new Float32Array(count * 4);
+  const opacities = new Uint8Array(count);
+  const aabbMin = [Infinity, Infinity, Infinity];
+  const aabbMax = [-Infinity, -Infinity, -Infinity];
+  const { mins, maxs } = meta.means;
+  const scaleBook = meta.scales.codebook;
+  const colorBook = meta.sh0.codebook;
+  const sMin = meta.scales.mins, sMax = meta.scales.maxs;
+  const cMin = meta.sh0.mins, cMax = meta.sh0.maxs;
+  const q2 = [0, 0, 0, 0];
+  const clamp01 = (v2) => v2 < 0 ? 0 : v2 > 1 ? 1 : v2;
+  for (let i2 = 0; i2 < count; i2++) {
+    const o3 = i2 * 4;
+    for (let c2 = 0; c2 < 3; c2++) {
+      const v2 = (mu[o3 + c2] << 8 | ml[o3 + c2]) / 65535;
+      const n3 = mins[c2] + v2 * (maxs[c2] - mins[c2]);
+      const p2 = (n3 < 0 ? -1 : 1) * (Math.exp(Math.abs(n3)) - 1);
+      positions[i2 * 3 + c2] = p2;
+      if (p2 < aabbMin[c2]) aabbMin[c2] = p2;
+      if (p2 > aabbMax[c2]) aabbMax[c2] = p2;
+    }
+    const mode = qd[o3 + 3] - 252;
+    if (mode >= 0 && mode <= 3) {
+      const a2 = (qd[o3] / 255 - 0.5) * SQRT2;
+      const b2 = (qd[o3 + 1] / 255 - 0.5) * SQRT2;
+      const c2 = (qd[o3 + 2] / 255 - 0.5) * SQRT2;
+      let k2 = 0;
+      const comps = [a2, b2, c2];
+      for (let j2 = 0; j2 < 4; j2++) q2[j2] = j2 === mode ? 0 : comps[k2++];
+      q2[mode] = Math.sqrt(Math.max(0, 1 - (a2 * a2 + b2 * b2 + c2 * c2)));
+    } else {
+      q2[0] = 0;
+      q2[1] = 0;
+      q2[2] = 0;
+      q2[3] = 1;
+    }
+    rotations[i2 * 4] = q2[3];
+    rotations[i2 * 4 + 1] = q2[0];
+    rotations[i2 * 4 + 2] = q2[1];
+    rotations[i2 * 4 + 3] = q2[2];
+    for (let c2 = 0; c2 < 3; c2++) {
+      const idx = sd[o3 + c2];
+      const ls2 = scaleBook ? scaleBook[idx] : sMin[c2] + idx / 255 * (sMax[c2] - sMin[c2]);
+      scales[i2 * 3 + c2] = Math.exp(ls2);
+    }
+    for (let c2 = 0; c2 < 3; c2++) {
+      const idx = cd[o3 + c2];
+      const f2 = colorBook ? colorBook[idx] : cMin[c2] + idx / 255 * (cMax[c2] - cMin[c2]);
+      splatColors[i2 * 4 + c2] = clamp01(0.5 + SH_C0 * f2);
+    }
+    splatColors[i2 * 4 + 3] = 1;
+    if (version >= 2 || colorBook) {
+      opacities[i2] = cd[o3 + 3];
+    } else {
+      const logit = cMin[3] + cd[o3 + 3] / 255 * (cMax[3] - cMin[3]);
+      opacities[i2] = Math.round(255 / (1 + Math.exp(-logit)));
+    }
+  }
+  return {
+    vertexCount: count,
+    positions,
+    splatColors,
+    scales,
+    rotations,
+    opacities,
+    properties: [],
+    aabbMin,
+    aabbMax,
+    source: "sog",
+    sogVersion: version
+  };
+}
+
 // src/engine/effects/splat.js
 var GaussianSplatLayer = class _GaussianSplatLayer {
   static _pipelineCache = /* @__PURE__ */ new WeakMap();
@@ -66692,8 +66904,35 @@ var GaussianSplatLayer = class _GaussianSplatLayer {
     }
     this._selectPipeline();
   }
+  /**
+   * Load a SOG (Spatially Ordered Gaussians) asset: .sog bundle, or URL to meta.json.
+   */
+  async loadSOG(source) {
+    try {
+      this._applySplatData(await parseSOG(source));
+      console.info(`\u2713 Loaded SOG splat: ${this.vertexCount} points, AABB: [${this.aabbMin}] \u2192 [${this.aabbMax}]`);
+      await this.initPipeline();
+      return this;
+    } catch (err) {
+      console.error("SOG load error:", err);
+      throw err;
+    }
+  }
+  _applySplatData(data) {
+    this.splatData = data;
+    this.vertexCount = data.positions.length / 3;
+    if (data.aabbMin) {
+      this.aabbMin = data.aabbMin;
+      this.aabbMax = data.aabbMax;
+    }
+  }
+  /** Format-agnostic entry: .ply or .sog (detected by name, then by ZIP magic). */
+  async load(source) {
+    return this.loadPLY(source);
+  }
   async loadPLY(source) {
     try {
+      if (isSOGSource(source)) return await this.loadSOG(source);
       let arrayBuffer;
       if (typeof source === "string") {
         const response = await fetch(source);
@@ -66704,6 +66943,7 @@ var GaussianSplatLayer = class _GaussianSplatLayer {
       } else {
         throw new Error("Source must be URL string or File object");
       }
+      if (isZipBuffer(arrayBuffer)) return await this.loadSOG(arrayBuffer);
       this.splatData = this._parsePLY(arrayBuffer);
       this.vertexCount = this.splatData.positions.length / 3;
       console.info(`\u2713 Loaded splat: ${this.vertexCount} points, AABB: [${this.aabbMin}] \u2192 [${this.aabbMax}]`);
@@ -66756,10 +66996,10 @@ var GaussianSplatLayer = class _GaussianSplatLayer {
       this.aabbMax[0] = Math.max(this.aabbMax[0], x3);
       this.aabbMax[1] = Math.max(this.aabbMax[1], y3);
       this.aabbMax[2] = Math.max(this.aabbMax[2], z2);
-      const SH_C0 = 0.28209479177387814;
-      const r3 = Math.max(0, Math.min(1, 0.5 + SH_C0 * view.getFloat32(offset + offsets.f_dc_0, true)));
-      const g2 = Math.max(0, Math.min(1, 0.5 + SH_C0 * view.getFloat32(offset + offsets.f_dc_1, true)));
-      const b2 = Math.max(0, Math.min(1, 0.5 + SH_C0 * view.getFloat32(offset + offsets.f_dc_2, true)));
+      const SH_C02 = 0.28209479177387814;
+      const r3 = Math.max(0, Math.min(1, 0.5 + SH_C02 * view.getFloat32(offset + offsets.f_dc_0, true)));
+      const g2 = Math.max(0, Math.min(1, 0.5 + SH_C02 * view.getFloat32(offset + offsets.f_dc_1, true)));
+      const b2 = Math.max(0, Math.min(1, 0.5 + SH_C02 * view.getFloat32(offset + offsets.f_dc_2, true)));
       splatColors[i2 * 4 + 0] = r3;
       splatColors[i2 * 4 + 1] = g2;
       splatColors[i2 * 4 + 2] = b2;
