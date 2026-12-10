@@ -15,6 +15,8 @@
  *
  * Copyright (c) 2026 Nikola Lukić zlatnaspirala@gmail.com
  */
+import {parseSOG, isSOGSource, isZipBuffer} from './splat-sog.js';
+
 export class GaussianSplatLayer {
   static _pipelineCache = new WeakMap();
   constructor(device, format, cameraBuffer, topology = "point-list") {
@@ -128,8 +130,36 @@ export class GaussianSplatLayer {
     this._selectPipeline();
   }
 
+  /**
+   * Load a SOG (Spatially Ordered Gaussians) asset: .sog bundle, or URL to meta.json.
+   */
+  async loadSOG(source) {
+    try {
+      this._applySplatData(await parseSOG(source));
+      console.info(`✓ Loaded SOG splat: ${this.vertexCount} points, AABB: [${this.aabbMin}] → [${this.aabbMax}]`);
+      await this.initPipeline();
+      return this;
+    } catch(err) {
+      console.error('SOG load error:', err);
+      throw err;
+    }
+  }
+
+  _applySplatData(data) {
+    this.splatData = data;
+    this.vertexCount = data.positions.length / 3;
+    if(data.aabbMin) {
+      this.aabbMin = data.aabbMin;
+      this.aabbMax = data.aabbMax;
+    }
+  }
+
+  /** Format-agnostic entry: .ply or .sog (detected by name, then by ZIP magic). */
+  async load(source) {return this.loadPLY(source);}
+
   async loadPLY(source) {
     try {
+      if(isSOGSource(source)) return await this.loadSOG(source);
       let arrayBuffer;
       if(typeof source === 'string') {
         const response = await fetch(source);
@@ -140,6 +170,7 @@ export class GaussianSplatLayer {
       } else {
         throw new Error('Source must be URL string or File object');
       }
+      if(isZipBuffer(arrayBuffer)) return await this.loadSOG(arrayBuffer);
       this.splatData = this._parsePLY(arrayBuffer);
       this.vertexCount = this.splatData.positions.length / 3;
       console.info(`✓ Loaded splat: ${this.vertexCount} points, AABB: [${this.aabbMin}] → [${this.aabbMax}]`);
