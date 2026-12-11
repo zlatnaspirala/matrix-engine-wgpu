@@ -2,7 +2,7 @@
 
 **Author:** Nikola Lukić
 📧 [zlatnaspirala@gmail.com](mailto:zlatnaspirala@gmail.com)
-📅 Version: 2.1.0 2026 Alias `The Beast`
+📅 Version: 2.2.1 2026 Alias `The Beast`
 
 ---
 
@@ -50,6 +50,7 @@ You can also use public providers like `unpkg.com`, etc. You can use `PREFIX` fo
 - ✔️ VertexShader displacment (done also for skinned meshes), nice for water effect.
 - ✔️ Basic flow for AI Graph Generator - Simple tasks passed for now with ollama platform.
   [Open account/open-source/free-service-quota](https://ollama.com/).
+- ✔️ Splat(ply,sog) loader (GaussianSplatScene, SplatColorAnimator, SplatPositionAnimator).
 - ✔️ ProceduralMesh objectScene entity with options for vertex morph - Shadows following morph blend.
 - ✔️ MediaPipe is implemented with dynamic loading (if it is not used, no MediaPipe script or related resources are loaded).
   This makes it possible to morph a splat (PLY) shape into a special MediaPipe-integrated mesh, such as `FACEMESH_TESSELLATION`, using a real-time video texture from a webcam or video. See `splatFaceEffect` for examples.

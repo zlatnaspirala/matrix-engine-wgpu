@@ -23,7 +23,8 @@
     "race-game": "esbuild ./examples/games/barbarian-road-machines/brm.js --bundle --outfile=public/brm.js --format=esm --watch",
 
     "empty": "esbuild empty.js --bundle --outfile=public/empty.js --format=esm --watch",
-
+    "beast": "esbuild beast.js --bundle --minify --sourcemap --drop:console --target=es2022 --format=esm --outfile=public/beast.js --format=esm",
+    
     "glb-loader": "esbuild ./examples/glb-loader.js --bundle --outfile=public/app.js --format=esm --watch",
     "moba": "esbuild ./examples/games/moba/forestOfHollowBlood.js --bundle --outfile=public/moba-game.js --format=esm --watch",
     "moba-menu": "esbuild ./examples/games/moba/start-menu.js --bundle --outfile=public/moba-menu.js --format=esm --watch",

@@ -2,6 +2,11 @@
 
 
 [2.2.x]
+
+
+ - Added support for loading SOG splat files.
+ - Fixed codepen links (npm for now use 1.8.6)
+
  New postproccessing
 
  - Added Google AI Studio projects:
