@@ -36,6 +36,7 @@ export class GaussianSplatLayer {
     this.pipeline = null;
     this.indexCount = 0;
     this.splatScale = 2.0;
+    this.videoMix = 0.0; // 0 = splat colors, >0 blends the external texture binding
     this._scaleData = new Float32Array([this.splatScale, 0, 0, 0]);
     this.depthTest = true;
     this.renderMode = 'points'; // Options: 'points' | 'quads' | 'mesh'
@@ -210,6 +211,7 @@ export class GaussianSplatLayer {
     const scales = new Float32Array(vertexCount * 3);
     const rotations = new Float32Array(vertexCount * 4);
     const opacities = new Uint8Array(vertexCount);
+    const opacityIsFloat = properties.find(p => p.name === 'opacity')?.type === 'float';
     for(let i = 0;i < vertexCount;i++) {
       const offset = dataStart + i * stride;
       const x = view.getFloat32(offset + offsets.x, true);
@@ -254,7 +256,10 @@ export class GaussianSplatLayer {
       rotations[i * 4 + 1] = rot_1;
       rotations[i * 4 + 2] = rot_2;
       rotations[i * 4 + 3] = rot_3;
-      opacities[i] = view.getUint8(offset + offsets.opacity);
+      // 3DGS PLY stores opacity as float32 logit; read as float -> sigmoid -> 0..255
+      opacities[i] = opacityIsFloat
+        ? Math.round(this._sigmoid(view.getFloat32(offset + offsets.opacity, true)) * 255)
+        : view.getUint8(offset + offsets.opacity);
     }
     return {vertexCount, positions, splatColors, scales, rotations, opacities, properties};
   }
@@ -296,7 +301,7 @@ export class GaussianSplatLayer {
         entries: [
           {binding: 0, visibility: GPUShaderStage.VERTEX, buffer: {type: 'uniform'}},
           {binding: 1, visibility: GPUShaderStage.VERTEX, buffer: {type: 'uniform'}},
-          {binding: 2, visibility: GPUShaderStage.VERTEX, buffer: {type: 'uniform'}},
+          {binding: 2, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: {type: 'uniform'}},
           {binding: 3, visibility: GPUShaderStage.FRAGMENT, externalTexture: {}},
           {binding: 4, visibility: GPUShaderStage.FRAGMENT, sampler: {type: 'filtering'}}
         ]
@@ -451,7 +456,7 @@ struct Scale {
   factor: f32,
   splatSize: f32,
   renderMode: f32, // 0.0 = points/mesh, 1.0 = quads
-  pad0: f32,
+  videoMix: f32,   // 0.0 = splat color only, 1.0 = external texture only
 };
 
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -548,10 +553,12 @@ fn vs_main(in: VertexInput) -> VertexOutput {
 fn fs_main(in: VertexOutput) -> FragOut {
   var out: FragOut;
 
-  // Sample external texture using vertex UV
+  // Splat color is the default. External texture (video/face) only blends in
+  // when videoMix > 0 (the unwritten fallback texture is black).
   let videoColor = textureSampleBaseClampToEdge(videoTexture, videoSampler, in.uv);
+  let finalColor = mix(in.color, videoColor.rgb, scale.videoMix);
 
-  out.color = vec4<f32>(videoColor.rgb, in.opacity);
+  out.color = vec4<f32>(finalColor, in.opacity);
   out.normal = vec4<f32>(0.0, 0.0, 1.0, 1.0);
   out.worldPos = vec4<f32>(in.worldPos, 1.0);
   return out;
@@ -638,6 +645,7 @@ fn fs_main(in: VertexOutput) -> FragOut {
     this._scaleData[0] = this.splatScale;
     this._scaleData[1] = this.splatSize;
     this._scaleData[2] = modeFlag;
+    this._scaleData[3] = this.videoMix;
 
     this.device.queue.writeBuffer(this.modelBuffer, 0, mesh.modelMatrix);
     this.device.queue.writeBuffer(this.cameraBuffer, 0, viewProjMatrix);
