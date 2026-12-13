@@ -115,6 +115,25 @@ export function loadGLBLoader() {
       texturesPaths: ['./res/meshes/glb/textures/mutant_origin.webp'],
     }, null, glbFile11);
 
+    // Two primitives with separate base-color and PBR textures/factors.
+    const multiMaterialGlb = await fetch("res/meshes/glb/player.glb")
+      .then(res => res.arrayBuffer().then(buf => uploadGLBModel(buf, TEST_ANIM.device)));
+    TEST_ANIM.addGlbObj({
+      material: {type: 'standard', useTextureFromGlb: true},
+      useScale: true,
+      scale: [12, 12, 12],
+      position: {x: -15, y: -4, z: -45},
+      name: 'multiMaterialPlayer',
+      physics: {enabled: false},
+    }, null, multiMaterialGlb);
+    TEST_ANIM.addGlbObjInctance({
+      material: {type: 'standard', useTextureFromGlb: true},
+      useScale: true,
+      scale: [12, 12, 12],
+      position: {x: 15, y: -4, z: -45},
+      name: 'multiMaterialPlayerInstance',
+    }, null, multiMaterialGlb);
+
     // this is future load and replace skeletal anim.
     // const path = 'https://raw.githubusercontent.com/zlatnaspirala/Matrix-Engine-BVH-test/main/javascript-bvh/example.bvh';
     // const path = 'res/meshes/glb/glb-test1.bvh';

@@ -230,7 +230,7 @@ fn main(input: FragmentInput) -> FragOut {
     }
 
     let texColor = textureSample(meshTexture, meshSampler, input.uv);
-    let finalColor = texColor.rgb * (scene.globalAmbient + lightContribution);
+    let finalColor = materialData.baseColor * (scene.globalAmbient + lightContribution);
     // return vec4f(finalColor, 1.0);
 
     return FragOut(

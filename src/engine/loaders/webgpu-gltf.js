@@ -289,6 +289,8 @@ export class GLTFMaterial {
   constructor(material, textures) {
     this.baseColorFactor = [1, 1, 1, 1];
     this.baseColorTexture = null;
+    this.metallicRoughnessTexture = null;
+    this.normalTexture = null;
     // padded to float4
     this.emissiveFactor = [0, 0, 0, 1];
     this.metallicFactor = 1.0;
@@ -303,6 +305,9 @@ export class GLTFMaterial {
         // TODO multiple texcoords
         this.baseColorTexture = textures[pbr['baseColorTexture']['index']];
       }
+      if(pbr['metallicRoughnessTexture'] !== undefined) {
+        this.metallicRoughnessTexture = textures[pbr['metallicRoughnessTexture']['index']];
+      }
       if(pbr['metallicFactor'] !== undefined) {
         this.metallicFactor = pbr['metallicFactor'];
       }
@@ -314,6 +319,9 @@ export class GLTFMaterial {
       this.emissiveFactor[0] = material['emissiveFactor'][0];
       this.emissiveFactor[1] = material['emissiveFactor'][1];
       this.emissiveFactor[2] = material['emissiveFactor'][2];
+    }
+    if(material['normalTexture'] !== undefined) {
+      this.normalTexture = textures[material['normalTexture']['index']];
     }
 
     this.gpuBuffer = null;
@@ -367,20 +375,34 @@ export class GLTFMaterial {
 
 export class GLTFSampler {
   constructor(sampler, device) {
-    var magFilter = sampler['magFilter'] === undefined ||
-      sampler['magFilter'] == GLTFTextureFilter.LINEAR
-      ? 'linear'
-      : 'nearest';
-    var minFilter = sampler['minFilter'] === undefined ||
-      sampler['minFilter'] == GLTFTextureFilter.LINEAR
-      ? 'linear'
-      : 'nearest';
+    const magFilter = sampler.magFilter === GLTFTextureFilter.NEAREST
+      ? 'nearest'
+      : 'linear';
+    let minFilter = 'linear';
+    let mipmapFilter = 'nearest';
+    switch(sampler.minFilter) {
+      case GLTFTextureFilter.NEAREST:
+      case GLTFTextureFilter.NEAREST_MIPMAP_NEAREST:
+        minFilter = 'nearest';
+        break;
+      case GLTFTextureFilter.LINEAR_MIPMAP_NEAREST:
+        minFilter = 'linear';
+        break;
+      case GLTFTextureFilter.NEAREST_MIPMAP_LINEAR:
+        minFilter = 'nearest';
+        mipmapFilter = 'linear';
+        break;
+      case GLTFTextureFilter.LINEAR_MIPMAP_LINEAR:
+        minFilter = 'linear';
+        mipmapFilter = 'linear';
+        break;
+    }
 
     var wrapS = 'repeat';
     if(sampler['wrapS'] !== undefined) {
-      if(sampler['wrapS'] == GLTFTextureFilter.REPEAT) {
+      if(sampler['wrapS'] == GLTFTextureWrap.REPEAT) {
         wrapS = 'repeat';
-      } else if(sampler['wrapS'] == GLTFTextureFilter.CLAMP_TO_EDGE) {
+      } else if(sampler['wrapS'] == GLTFTextureWrap.CLAMP_TO_EDGE) {
         wrapS = 'clamp-to-edge';
       } else {
         wrapS = 'mirror-repeat';
@@ -389,9 +411,9 @@ export class GLTFSampler {
 
     var wrapT = 'repeat';
     if(sampler['wrapT'] !== undefined) {
-      if(sampler['wrapT'] == GLTFTextureFilter.REPEAT) {
+      if(sampler['wrapT'] == GLTFTextureWrap.REPEAT) {
         wrapT = 'repeat';
-      } else if(sampler['wrapT'] == GLTFTextureFilter.CLAMP_TO_EDGE) {
+      } else if(sampler['wrapT'] == GLTFTextureWrap.CLAMP_TO_EDGE) {
         wrapT = 'clamp-to-edge';
       } else {
         wrapT = 'mirror-repeat';
@@ -401,6 +423,7 @@ export class GLTFSampler {
     this.sampler = device.createSampler({
       magFilter: magFilter,
       minFilter: minFilter,
+      mipmapFilter: mipmapFilter,
       addressModeU: wrapS,
       addressModeV: wrapT,
     });
@@ -413,6 +436,7 @@ export class GLTFTexture {
     this.sampler = sampler.sampler;
     this.image = image;
     this.imageView = image.createView();
+    this.linearImageView = image.createView({format: 'rgba8unorm'});
   }
 }
 
@@ -474,11 +498,12 @@ export async function uploadGLBModel(buffer, device) {
         glbBuffer,
         glbJsonData.bufferViews[imgJson.bufferView]
       );
-      const blob = new Blob([view.buffer], {type: imgJson['mime/type']});
+      const blob = new Blob([view.buffer], {type: imgJson.mimeType});
       const img = await createImageBitmap(blob);
       const gpuImg = device.createTexture({
         size: [img.width, img.height, 1],
         format: 'rgba8unorm-srgb',
+        viewFormats: ['rgba8unorm'],
         usage:
           GPUTextureUsage.TEXTURE_BINDING |
           GPUTextureUsage.COPY_DST |
@@ -500,10 +525,15 @@ export async function uploadGLBModel(buffer, device) {
   const samplers = (glbJsonData.samplers || []).map(
     s => new GLTFSampler(s, device)
   );
-  const textures = (glbJsonData.textures || []).map(tex => {
+  const textures = (glbJsonData.textures || []).map((tex, textureIndex) => {
     const sampler =
       tex.sampler !== undefined ? samplers[tex.sampler] : defaultSampler;
-    return new GLTFTexture(sampler, images[tex.source]);
+    const sourceIndex = tex.source ?? tex.extensions?.EXT_texture_webp?.source;
+    const image = images[sourceIndex];
+    if(!image) {
+      throw new Error(`GLB texture ${textureIndex} has no supported image source`);
+    }
+    return new GLTFTexture(sampler, image);
   });
 
   const defaultMaterial = new GLTFMaterial({});

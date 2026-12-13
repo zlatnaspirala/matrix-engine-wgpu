@@ -115,38 +115,24 @@ export default class Materials {
     this.device.queue.writeBuffer(this.materialPBRBuffer, 0, materialArray.buffer);
     this._materialParams = {baseColorFactor, metallicFactor, roughnessFactor, effectMix, lightingEnabled, ambientColor};
 
-    if(this.material.type == 'normalmap') {
-      const normalTexInfo = this.glb.glbJsonData.materials[0].normalTexture;
-      if(normalTexInfo) {
-        const tex = this.glb.glbJsonData.glbTextures[normalTexInfo.index];
-        this.normalTextureView = tex.createView();
-        this.normalSampler = this.device.createSampler({
-          magFilter: 'linear',
-          minFilter: 'linear',
-        });
-      }
-    } else {
-      // dummy for normal map 1x1 neutral normal map
-      this.normalDummyTex = device.createTexture({
-        size: [1, 1, 1],
-        format: 'rgba8unorm',
-        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
-      });
-      // RGBA value for neutral normal in tangent space
-      const neutralNormal = new Uint8Array([128, 128, 255, 255]);
-      this.device.queue.writeTexture(
-        {texture: this.normalDummyTex},
-        neutralNormal,
-        {bytesPerRow: 4},
-        [1, 1, 1]
-      );
-      // Create texture view & sampler
-      this.normalTextureView = this.normalDummyTex.createView();
-      this.normalSampler = this.device.createSampler({
-        magFilter: 'linear',
-        minFilter: 'linear',
-      });
-    }
+    // Per-primitive GLB normal maps are selected when the material bind group is built.
+    this.normalDummyTex = device.createTexture({
+      size: [1, 1, 1],
+      format: 'rgba8unorm',
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+    });
+    const neutralNormal = new Uint8Array([128, 128, 255, 255]);
+    this.device.queue.writeTexture(
+      {texture: this.normalDummyTex},
+      neutralNormal,
+      {bytesPerRow: 4},
+      [1, 1, 1]
+    );
+    this.normalTextureView = this.normalDummyTex.createView();
+    this.normalSampler = this.device.createSampler({
+      magFilter: 'linear',
+      minFilter: 'linear',
+    });
     this.materialVideoBGL = this.device.createBindGroupLayout({
       label: 'MaterialVideoBGL[mesh]',
       entries: [
@@ -440,9 +426,9 @@ export default class Materials {
   }
 
   setupMaterialPBR(baseColorFactor, metallicFactor, roughnessFactor, effectMix = 0.0, lightingEnabled = 1.0, ambientColor = [1.0, 1.0, 1.0]) {
-    if(!metallicFactor) metallicFactor = 0.5;
+    if(metallicFactor === undefined || metallicFactor === null) metallicFactor = 0.5;
     if(!baseColorFactor) baseColorFactor = [0.5, 0.5, 0.5, 1.0];
-    if(!roughnessFactor) roughnessFactor = 0.5;
+    if(roughnessFactor === undefined || roughnessFactor === null) roughnessFactor = 0.5;
     const materialArray = new Float32Array([
       ...baseColorFactor,       // 4 floats
       metallicFactor,           // 1
@@ -777,14 +763,36 @@ export default class Materials {
   createBindGroupForRender(key, forceNew = false) {
     const baseTexture = this.texture0 || this.defaultBaseTexture;
     let textureResource = baseTexture.createView();
+    let metallicRoughnessTextureView = this.metallicRoughnessTextureView;
+    let normalTextureView = this.normalTextureView;
+    let imageSampler = this.imageSampler;
+    let metallicRoughnessSampler = this.metallicRoughnessSampler;
+    let normalSampler = this.normalSampler;
+    const glbMaterial = this.skinnedNode?.mesh?.primitives?.[this.primitiveIndex]?.material;
     if(this.material.useTextureFromGlb === true) {
-      const material = this.skinnedNode.mesh.primitives[0].material;
-      textureResource = material.baseColorTexture.imageView;
+      if(glbMaterial) {
+        textureResource = glbMaterial.baseColorTexture?.imageView ?? this.defaultBaseTexture.createView();
+        metallicRoughnessTextureView = glbMaterial.metallicRoughnessTexture?.linearImageView ?? this.metallicRoughnessTextureView;
+        normalTextureView = glbMaterial.normalTexture?.linearImageView ?? this.normalTextureView;
+        imageSampler = glbMaterial.baseColorTexture?.sampler ?? imageSampler;
+        metallicRoughnessSampler = glbMaterial.metallicRoughnessTexture?.sampler ?? metallicRoughnessSampler;
+        normalSampler = glbMaterial.normalTexture?.sampler ?? normalSampler;
+        const params = this._materialParams;
+        this.setupMaterialPBR(
+          glbMaterial.baseColorFactor,
+          glbMaterial.metallicFactor,
+          glbMaterial.roughnessFactor,
+          params.effectMix,
+          params.lightingEnabled,
+          params.ambientColor
+        );
+      }
     }
     if(this.isVideo == true) return;
     key = JSON.stringify(key);
-    // if(typeof this.material.share === 'undefined' || this.material.share == true) {
-    if(!forceNew && typeof this.material.share !== 'undefined' && this.material.share == true) {
+    // GLB material bindings also reference per-primitive uniforms and textures.
+    if(this.material.useTextureFromGlb !== true &&
+      !forceNew && typeof this.material.share !== 'undefined' && this.material.share == true) {
       if(!this.materialBindGroupCache._cache.has(key)) {
         // console.log('[CREATE NEW] materialBindGroup [key] = ', key);
         this.materialBindGroupCache._cache.set(key,
@@ -793,12 +801,12 @@ export default class Materials {
             layout: this.materialBGL,
             entries: [
               {binding: 0, resource: textureResource},
-              {binding: 1, resource: this.imageSampler},
-              {binding: 2, resource: this.metallicRoughnessTextureView},
-              {binding: 3, resource: this.metallicRoughnessSampler},
+              {binding: 1, resource: imageSampler},
+              {binding: 2, resource: metallicRoughnessTextureView},
+              {binding: 3, resource: metallicRoughnessSampler},
               {binding: 4, resource: {buffer: this.materialPBRBuffer}},
-              {binding: 5, resource: this.normalTextureView},
-              {binding: 6, resource: this.normalSampler},
+              {binding: 5, resource: normalTextureView},
+              {binding: 6, resource: normalSampler},
             ]
           })
         );
@@ -813,12 +821,12 @@ export default class Materials {
         layout: this.materialBGL,
         entries: [
           {binding: 0, resource: textureResource},
-          {binding: 1, resource: this.imageSampler},
-          {binding: 2, resource: this.metallicRoughnessTextureView},
-          {binding: 3, resource: this.metallicRoughnessSampler},
+          {binding: 1, resource: imageSampler},
+          {binding: 2, resource: metallicRoughnessTextureView},
+          {binding: 3, resource: metallicRoughnessSampler},
           {binding: 4, resource: {buffer: this.materialPBRBuffer}},
-          {binding: 5, resource: this.normalTextureView},
-          {binding: 6, resource: this.normalSampler},
+          {binding: 5, resource: normalTextureView},
+          {binding: 6, resource: normalSampler},
         ]
       });
     }

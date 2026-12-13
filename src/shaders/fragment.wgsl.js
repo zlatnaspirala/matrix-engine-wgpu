@@ -230,7 +230,7 @@ fn main(input: FragmentInput) -> FragOut {
   // like fog interest
   // var ambientTerm = material.ambientColor + scene.globalAmbient;
   // var finalColor = ambientTerm + texColor.rgb * lightContribution;
-  var finalColor = texColor.rgb * ( material.ambientColor + scene.globalAmbient + lightContribution);
+  var finalColor = materialData.baseColor * ( material.ambientColor + scene.globalAmbient + lightContribution);
   let alpha = texColor.a * material.baseColorFactor.a;
   // let alpha = material.baseColorFactor.a;
   // return vec4f(finalColor, alpha);
@@ -253,8 +253,8 @@ export const fragmentWGSLWithVertexColors = () => {
     throw new Error('Unable to add vertexColor to FragmentInput');
   }
   source = source.replace(
-    '  var finalColor = texColor.rgb * ( material.ambientColor + scene.globalAmbient + lightContribution);',
-    '  var finalColor = texColor.rgb * input.vertexColor.rgb * (material.ambientColor + scene.globalAmbient + lightContribution);'
+    '  var finalColor = materialData.baseColor * ( material.ambientColor + scene.globalAmbient + lightContribution);',
+    '  var finalColor = materialData.baseColor * input.vertexColor.rgb * (material.ambientColor + scene.globalAmbient + lightContribution);'
   );
   source = source.replace(
     '  let alpha = texColor.a * material.baseColorFactor.a;',
