@@ -84,14 +84,38 @@ export var heightfieldJolt = function() {
       });
 
       const camera = world.cameras.WASD;
-      camera.setYaw(0);
-      camera.setPitch(-0.35);
-      camera.setFollow(chassis.position, [0, 6, 14], 0.08);
+      camera.setPitch(-0.22);
+      camera.setFollow(null);
+
+      const CAMERA_DISTANCE = 6;
+      const CAMERA_HEIGHT = 3;
 
       let lastEngine = 0, lastSteering = 0, lastBrake = 0;
       world.autoUpdate.push({
         update: () => {
-          camera.updateFollow();
+          // Derive heading from live physics wheel positions.
+          const w0 = wheelMeshes[0].position;
+          const w1 = wheelMeshes[1].position;
+          const w2 = wheelMeshes[2].position;
+          const w3 = wheelMeshes[3].position;
+
+          const forwardX = (w0.x + w1.x - w2.x - w3.x) * 0.5;
+          const forwardZ = (w0.z + w1.z - w2.z - w3.z) * 0.5;
+          const lengthSq = forwardX * forwardX + forwardZ * forwardZ;
+
+          if(lengthSq > 0.0001) {
+            const invLength = 1 / Math.sqrt(lengthSq);
+            const dirX = forwardX * invLength;
+            const dirZ = forwardZ * invLength;
+
+            camera.setPosition(
+              chassis.position.x - dirX * CAMERA_DISTANCE,
+              chassis.position.y + CAMERA_HEIGHT,
+              chassis.position.z - dirZ * CAMERA_DISTANCE
+            );
+            camera.setYaw(Math.atan2(-dirX, -dirZ));
+          }
+
           const digital = camera._digital;
           const engine = digital & 1 ? 1500 : digital & 2 ? -800 : 0;
           const steering = digital & 4 ? 0.4 : digital & 8 ? -0.4 : 0;
