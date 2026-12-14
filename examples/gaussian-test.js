@@ -62,7 +62,7 @@ export var loadGaussianSplatVertAnim2 = function() {
         position: {x: 0, y: 4, z: -20},
         rotation: {x: 180, y: 0, z: 0},
         rotationSpeed: {x: 0, y: 1, z: 0},
-        scale: [0.002, 0.002, 0.002],
+        scale: [0.2, 0.2, 0.2],
         texturesPaths: ['./res/icons/512.webp', './res/textures/env-maps/sky1_lod_mid.webp'],
         name: 'me',
         // primitive: topologyArgNidza,
@@ -182,12 +182,12 @@ export var loadGaussianSplatVertAnim2 = function() {
         // MYCUBE.effects.flameEmitter.recreateVertexDataCrazzy(20);
         // MYCUBE.effects.flameEmitter.recreateVertexDataFromData([-0.9259007514618081, 0.4179421017513555, 0.11768499353838083, 0.10608869389091338, 0.977154565205311, 0.7464570350478348, -0.7737847072761124, -1.3015114156980743])
 
-        MYCUBE.effects.flameEmitter.instanceTargets.forEach((e) => {
-          e.currentScale = [160, 160, 160]
-        })
-        MYCUBE.effects.flameEmitter.instanceTargets.forEach((p, i, array) => {
-          array[i].color = [0, 11, 0, 0.7];
-        })
+        // MYCUBE.effects.flameEmitter.instanceTargets.forEach((e) => {
+        //   e.currentScale = [160, 160, 160]
+        // })
+        // MYCUBE.effects.flameEmitter.instanceTargets.forEach((p, i, array) => {
+        //   array[i].color = [0, 11, 0, 0.7];
+        // })
         let cam = app.getCamera();
         cam.setYaw(0);
         cam.setPitch(0);

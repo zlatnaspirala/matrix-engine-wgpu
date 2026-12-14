@@ -66810,6 +66810,7 @@ var GaussianSplatLayer = class _GaussianSplatLayer {
     this.pipeline = null;
     this.indexCount = 0;
     this.splatScale = 2;
+    this.videoMix = 0;
     this._scaleData = new Float32Array([this.splatScale, 0, 0, 0]);
     this.depthTest = true;
     this.renderMode = "points";
@@ -66982,6 +66983,7 @@ var GaussianSplatLayer = class _GaussianSplatLayer {
     const scales = new Float32Array(vertexCount * 3);
     const rotations = new Float32Array(vertexCount * 4);
     const opacities = new Uint8Array(vertexCount);
+    const opacityIsFloat = properties.find((p2) => p2.name === "opacity")?.type === "float";
     for (let i2 = 0; i2 < vertexCount; i2++) {
       const offset = dataStart + i2 * stride;
       const x3 = view.getFloat32(offset + offsets.x, true);
@@ -67018,7 +67020,7 @@ var GaussianSplatLayer = class _GaussianSplatLayer {
       rotations[i2 * 4 + 1] = rot_1;
       rotations[i2 * 4 + 2] = rot_2;
       rotations[i2 * 4 + 3] = rot_3;
-      opacities[i2] = view.getUint8(offset + offsets.opacity);
+      opacities[i2] = opacityIsFloat ? Math.round(this._sigmoid(view.getFloat32(offset + offsets.opacity, true)) * 255) : view.getUint8(offset + offsets.opacity);
     }
     return { vertexCount, positions, splatColors, scales, rotations, opacities, properties };
   }
@@ -67058,7 +67060,7 @@ var GaussianSplatLayer = class _GaussianSplatLayer {
         entries: [
           { binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } },
           { binding: 1, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } },
-          { binding: 2, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } },
+          { binding: 2, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: "uniform" } },
           { binding: 3, visibility: GPUShaderStage.FRAGMENT, externalTexture: {} },
           { binding: 4, visibility: GPUShaderStage.FRAGMENT, sampler: { type: "filtering" } }
         ]
@@ -67195,7 +67197,7 @@ struct Scale {
   factor: f32,
   splatSize: f32,
   renderMode: f32, // 0.0 = points/mesh, 1.0 = quads
-  pad0: f32,
+  videoMix: f32,   // 0.0 = splat color only, 1.0 = external texture only
 };
 
 @group(0) @binding(0) var<uniform> camera: Camera;
@@ -67292,10 +67294,12 @@ fn vs_main(in: VertexInput) -> VertexOutput {
 fn fs_main(in: VertexOutput) -> FragOut {
   var out: FragOut;
 
-  // Sample external texture using vertex UV
+  // Splat color is the default. External texture (video/face) only blends in
+  // when videoMix > 0 (the unwritten fallback texture is black).
   let videoColor = textureSampleBaseClampToEdge(videoTexture, videoSampler, in.uv);
+  let finalColor = mix(in.color, videoColor.rgb, scale.videoMix);
 
-  out.color = vec4<f32>(videoColor.rgb, in.opacity);
+  out.color = vec4<f32>(finalColor, in.opacity);
   out.normal = vec4<f32>(0.0, 0.0, 1.0, 1.0);
   out.worldPos = vec4<f32>(in.worldPos, 1.0);
   return out;
@@ -67367,6 +67371,7 @@ fn fs_main(in: VertexOutput) -> FragOut {
     this._scaleData[0] = this.splatScale;
     this._scaleData[1] = this.splatSize;
     this._scaleData[2] = modeFlag;
+    this._scaleData[3] = this.videoMix;
     this.device.queue.writeBuffer(this.modelBuffer, 0, mesh.modelMatrix);
     this.device.queue.writeBuffer(this.cameraBuffer, 0, viewProjMatrix);
     this.device.queue.writeBuffer(this.scaleBuffer, 0, this._scaleData);
@@ -81562,7 +81567,7 @@ var loadGaussianSplatVertAnim2 = function() {
         position: { x: 0, y: 4, z: -20 },
         rotation: { x: 180, y: 0, z: 0 },
         rotationSpeed: { x: 0, y: 1, z: 0 },
-        scale: [2e-3, 2e-3, 2e-3],
+        scale: [0.2, 0.2, 0.2],
         texturesPaths: ["./res/icons/512.webp", "./res/textures/env-maps/sky1_lod_mid.webp"],
         name: "me",
         // primitive: topologyArgNidza,
@@ -81634,12 +81639,6 @@ var loadGaussianSplatVertAnim2 = function() {
           }
         };
         MYCUBE.effects.keeffect = new KaleidoscopeEmitter(gaussianSplat.device, "rgba16float", 40, gaussianSplat.cameraBuffer);
-        MYCUBE.effects.flameEmitter.instanceTargets.forEach((e2) => {
-          e2.currentScale = [160, 160, 160];
-        });
-        MYCUBE.effects.flameEmitter.instanceTargets.forEach((p2, i2, array) => {
-          array[i2].color = [0, 11, 0, 0.7];
-        });
         let cam2 = app.getCamera();
         cam2.setYaw(0);
         cam2.setPitch(0);
