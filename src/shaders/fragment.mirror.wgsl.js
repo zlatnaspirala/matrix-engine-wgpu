@@ -294,7 +294,7 @@ fn main(input: FragmentInput) -> FragOut {
   let envColor = sampleMirrorEnv(R, input.fragPos, N, V, materialData.roughness) * mirrorParams.mirrorTint;
   let envFresn = fresnelSchlick(max(dot(N, V), 0.0), mix(vec3f(0.04), vec3f(1.0), vec3f(materialData.metallic)));
   let texColor = textureSample(meshTexture, meshSampler, input.uv);
-  var finalColor = texColor.rgb * ( material.ambientColor + scene.globalAmbient + lightContribution);
+  var finalColor = materialData.baseColor * ( material.ambientColor + scene.globalAmbient + lightContribution);
   finalColor = mix(
       envColor,
       finalColor,

@@ -204,7 +204,7 @@ fn main(input: FragmentInput) -> FragOut {
       lightContribution += contrib * visibility;
   }
   let texColor = textureSample(meshTexture, meshSampler, input.uv);
-  var finalColor = texColor.rgb * ( material.ambientColor + scene.globalAmbient + lightContribution);
+  var finalColor = materialData.baseColor * ( material.ambientColor + scene.globalAmbient + lightContribution);
   finalColor *= input.colorMult.rgb;
   let N = normalize(input.fragNorm);
   let V = normalize(scene.cameraPos - input.fragPos);
