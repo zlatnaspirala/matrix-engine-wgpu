@@ -3,6 +3,39 @@
  * Matrix Engine WGPU
  * GPU based culling with combination with indirect draws.
  */
+export function updateConservativeInstanceBounds(instanceData, instanceCount, stride, baseRadius, bounds) {
+  const firstOffset = 12;
+  let minX = Infinity, minY = Infinity, minZ = Infinity;
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  let maxScale = 0;
+
+  for(let i = 0;i < instanceCount;i++) {
+    const offset = i * stride;
+    const x = instanceData[offset + firstOffset];
+    const y = instanceData[offset + firstOffset + 1];
+    const z = instanceData[offset + firstOffset + 2];
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+    minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+    minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+
+    maxScale = Math.max(maxScale,
+      Math.hypot(instanceData[offset], instanceData[offset + 1], instanceData[offset + 2]),
+      Math.hypot(instanceData[offset + 4], instanceData[offset + 5], instanceData[offset + 6]),
+      Math.hypot(instanceData[offset + 8], instanceData[offset + 9], instanceData[offset + 10]));
+  }
+
+  const center = bounds.center;
+  center[0] = (minX + maxX) * 0.5;
+  center[1] = (minY + maxY) * 0.5;
+  center[2] = (minZ + maxZ) * 0.5;
+  bounds.radius = Math.hypot(
+    (maxX - minX) * 0.5,
+    (maxY - minY) * 0.5,
+    (maxZ - minZ) * 0.5
+  ) + baseRadius * maxScale;
+  return bounds;
+}
+
 export class ComputeCullingSystem {
   constructor(device, gpuCapabilities, maxInstances = 4096) {
     this.device = device;

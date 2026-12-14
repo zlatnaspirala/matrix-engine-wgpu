@@ -1,5 +1,6 @@
 import {mat4, vec3} from "wgpu-matrix";
 import {LOG_WARN} from "../utils";
+import {updateConservativeInstanceBounds} from "../indirect-core.js";
 
 export async function GPUIndirectDraws() {
   const now2 = performance.now();
@@ -78,23 +79,10 @@ export async function GPUIndirectDraws() {
       const instanceData = mesh.instanceData;
       const stride = mesh.floatsPerInstance || 20;
       if(instanceData && instanceCount >= 1 && instanceData.length >= instanceCount * stride) {
-        let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
-        for(let j = 0;j < instanceCount;j++) {
-          const o = j * stride + 12;
-          minX = Math.min(minX, instanceData[o]); maxX = Math.max(maxX, instanceData[o]);
-          minY = Math.min(minY, instanceData[o + 1]); maxY = Math.max(maxY, instanceData[o + 1]);
-          minZ = Math.min(minZ, instanceData[o + 2]); maxZ = Math.max(maxZ, instanceData[o + 2]);
-        }
-        center = [(minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5];
-        radius = 0;
-        for(let j = 0;j < instanceCount;j++) {
-          const o = j * stride;
-          const dx = instanceData[o + 12] - center[0], dy = instanceData[o + 13] - center[1], dz = instanceData[o + 14] - center[2];
-          const sx = Math.hypot(instanceData[o], instanceData[o + 1], instanceData[o + 2]);
-          const sy = Math.hypot(instanceData[o + 4], instanceData[o + 5], instanceData[o + 6]);
-          const sz = Math.hypot(instanceData[o + 8], instanceData[o + 9], instanceData[o + 10]);
-          radius = Math.max(radius, Math.hypot(dx, dy, dz) + (mesh.boundingSphere?.radius || 1.0) * Math.max(sx, sy, sz));
-        }
+        const bounds = mesh._indirectCullingBounds ??= {center: new Float32Array(3), radius: 0};
+        updateConservativeInstanceBounds(instanceData, instanceCount, stride, mesh.boundingSphere?.radius || 1.0, bounds);
+        center = bounds.center;
+        radius = bounds.radius;
       } else {
         const matrix = mesh.modelMatrix || mesh._modelMatrix;
         center = matrix ? [matrix[12], matrix[13], matrix[14]] : [mesh.position?.x ?? 0, mesh.position?.y ?? 0, mesh.position?.z ?? 0];
