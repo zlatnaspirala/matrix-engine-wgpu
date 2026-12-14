@@ -19,6 +19,15 @@
 A WebGPU engine focused on performance that also mimics features from major engines, inspired by the original **matrix-engine** for WebGL.
 It uses the `wgpu-matrix` npm package as a replacement for `gl-matrix` to handle model-view-projection matrices.
 
+> Note:
+> I use exmples build with multi pack all demos because testing
+> but in reallity you will make separated production build with
+> own script own html file with minify and no console activated.
+>
+
+Engine already have different solutions, for example if your computer 
+is last generation you probably need to setup url param MOUSE_SENS.
+
 Published on npm as **`matrix-engine-wgpu`** (the npm package is not always up to date, so cloning the GitHub repository is recommended).
 Since version [1.18.7], the npm package has been much more stable and usable. All examples can be run using the npm package, not just a GitHub clone.
 You can also use public providers like `unpkg.com`, etc. You can use `PREFIX` for textures or objects paths. The Beast works with CodePen. The worker physics bridge checks whether the host origin is external and adjusts resource paths accordingly; otherwise, it uses local resources. See [codepen examples](https://codepen.io/editor/zlatnaspirala/pen/019fc918-e45f-73f4-9987-9a1599ac4a1f).
@@ -1535,7 +1544,6 @@ You may use, modify, and sell projects based on this code, provided that you kee
   Buildin FluidEffect class inspired by great job of Pavel (super fast solution):
   https://github.com/PavelDoGreat/WebGL-Fluid-Simulation
 
-  https://www.artstation.com/marketplace/library/VRl2A/638221/free-zbrush-model-alien-high-poly-ztl
 
 ---
 
