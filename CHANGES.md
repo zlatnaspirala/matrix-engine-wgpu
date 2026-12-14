@@ -3,6 +3,7 @@
 
 [2.2.x]
 
+ - fixxed mult material in glb loader and passed pipeline nice.
 
  - Added support for loading SOG splat files.
  - Fixed codepen links (npm for now use 1.8.6)
