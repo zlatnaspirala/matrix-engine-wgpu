@@ -122,7 +122,7 @@ export function loadGLBLoader() {
       material: {type: 'standard', useTextureFromGlb: true},
       useScale: true,
       scale: [12, 12, 12],
-      position: {x: -15, y: -4, z: -45},
+      position: {x: -4, y: 10,  z: -15},
       name: 'multiMaterialPlayer',
       physics: {enabled: false},
     }, null, multiMaterialGlb);
@@ -130,7 +130,7 @@ export function loadGLBLoader() {
       material: {type: 'standard', useTextureFromGlb: true},
       useScale: true,
       scale: [12, 12, 12],
-      position: {x: 15, y: -4, z: -45},
+      position: {x: 5, y: 10, z: -15},
       name: 'multiMaterialPlayerInstance',
     }, null, multiMaterialGlb);
 

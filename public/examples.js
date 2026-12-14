@@ -16804,7 +16804,7 @@ fn main(input: FragmentInput) -> FragOut {
   // like fog interest
   // var ambientTerm = material.ambientColor + scene.globalAmbient;
   // var finalColor = ambientTerm + texColor.rgb * lightContribution;
-  var finalColor = texColor.rgb * ( material.ambientColor + scene.globalAmbient + lightContribution);
+  var finalColor = materialData.baseColor * ( material.ambientColor + scene.globalAmbient + lightContribution);
   let alpha = texColor.a * material.baseColorFactor.a;
   // let alpha = material.baseColorFactor.a;
   // return vec4f(finalColor, alpha);
@@ -16824,8 +16824,8 @@ var fragmentWGSLWithVertexColors = () => {
     throw new Error("Unable to add vertexColor to FragmentInput");
   }
   source = source.replace(
-    "  var finalColor = texColor.rgb * ( material.ambientColor + scene.globalAmbient + lightContribution);",
-    "  var finalColor = texColor.rgb * input.vertexColor.rgb * (material.ambientColor + scene.globalAmbient + lightContribution);"
+    "  var finalColor = materialData.baseColor * ( material.ambientColor + scene.globalAmbient + lightContribution);",
+    "  var finalColor = materialData.baseColor * input.vertexColor.rgb * (material.ambientColor + scene.globalAmbient + lightContribution);"
   );
   source = source.replace(
     "  let alpha = texColor.a * material.baseColorFactor.a;",
@@ -17251,7 +17251,7 @@ fn main(input: FragmentInput) -> FragOut {
     }
 
     let texColor = textureSample(meshTexture, meshSampler, input.uv);
-    let finalColor = texColor.rgb * (scene.globalAmbient + lightContribution);
+    let finalColor = materialData.baseColor * (scene.globalAmbient + lightContribution);
     // return vec4f(finalColor, 1.0);
 
     return FragOut(
@@ -18357,7 +18357,7 @@ fn main(input: FragmentInput) -> FragOut {
   let envColor = sampleMirrorEnv(R, input.fragPos, N, V, materialData.roughness) * mirrorParams.mirrorTint;
   let envFresn = fresnelSchlick(max(dot(N, V), 0.0), mix(vec3f(0.04), vec3f(1.0), vec3f(materialData.metallic)));
   let texColor = textureSample(meshTexture, meshSampler, input.uv);
-  var finalColor = texColor.rgb * ( material.ambientColor + scene.globalAmbient + lightContribution);
+  var finalColor = materialData.baseColor * ( material.ambientColor + scene.globalAmbient + lightContribution);
   finalColor = mix(
       envColor,
       finalColor,
@@ -20351,35 +20351,23 @@ var Materials = class {
     ]);
     this.device.queue.writeBuffer(this.materialPBRBuffer, 0, materialArray.buffer);
     this._materialParams = { baseColorFactor, metallicFactor, roughnessFactor, effectMix, lightingEnabled, ambientColor };
-    if (this.material.type == "normalmap") {
-      const normalTexInfo = this.glb.glbJsonData.materials[0].normalTexture;
-      if (normalTexInfo) {
-        const tex = this.glb.glbJsonData.glbTextures[normalTexInfo.index];
-        this.normalTextureView = tex.createView();
-        this.normalSampler = this.device.createSampler({
-          magFilter: "linear",
-          minFilter: "linear"
-        });
-      }
-    } else {
-      this.normalDummyTex = device2.createTexture({
-        size: [1, 1, 1],
-        format: "rgba8unorm",
-        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
-      });
-      const neutralNormal = new Uint8Array([128, 128, 255, 255]);
-      this.device.queue.writeTexture(
-        { texture: this.normalDummyTex },
-        neutralNormal,
-        { bytesPerRow: 4 },
-        [1, 1, 1]
-      );
-      this.normalTextureView = this.normalDummyTex.createView();
-      this.normalSampler = this.device.createSampler({
-        magFilter: "linear",
-        minFilter: "linear"
-      });
-    }
+    this.normalDummyTex = device2.createTexture({
+      size: [1, 1, 1],
+      format: "rgba8unorm",
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
+    });
+    const neutralNormal = new Uint8Array([128, 128, 255, 255]);
+    this.device.queue.writeTexture(
+      { texture: this.normalDummyTex },
+      neutralNormal,
+      { bytesPerRow: 4 },
+      [1, 1, 1]
+    );
+    this.normalTextureView = this.normalDummyTex.createView();
+    this.normalSampler = this.device.createSampler({
+      magFilter: "linear",
+      minFilter: "linear"
+    });
     this.materialVideoBGL = this.device.createBindGroupLayout({
       label: "MaterialVideoBGL[mesh]",
       entries: [
@@ -20668,9 +20656,9 @@ var Materials = class {
     }
   }
   setupMaterialPBR(baseColorFactor, metallicFactor, roughnessFactor, effectMix = 0, lightingEnabled = 1, ambientColor = [1, 1, 1]) {
-    if (!metallicFactor) metallicFactor = 0.5;
+    if (metallicFactor === void 0 || metallicFactor === null) metallicFactor = 0.5;
     if (!baseColorFactor) baseColorFactor = [0.5, 0.5, 0.5, 1];
-    if (!roughnessFactor) roughnessFactor = 0.5;
+    if (roughnessFactor === void 0 || roughnessFactor === null) roughnessFactor = 0.5;
     const materialArray = new Float32Array([
       ...baseColorFactor,
       // 4 floats
@@ -20947,13 +20935,34 @@ var Materials = class {
   createBindGroupForRender(key, forceNew = false) {
     const baseTexture = this.texture0 || this.defaultBaseTexture;
     let textureResource = baseTexture.createView();
+    let metallicRoughnessTextureView = this.metallicRoughnessTextureView;
+    let normalTextureView = this.normalTextureView;
+    let imageSampler = this.imageSampler;
+    let metallicRoughnessSampler = this.metallicRoughnessSampler;
+    let normalSampler = this.normalSampler;
+    const glbMaterial = this.skinnedNode?.mesh?.primitives?.[this.primitiveIndex]?.material;
     if (this.material.useTextureFromGlb === true) {
-      const material = this.skinnedNode.mesh.primitives[0].material;
-      textureResource = material.baseColorTexture.imageView;
+      if (glbMaterial) {
+        textureResource = glbMaterial.baseColorTexture?.imageView ?? this.defaultBaseTexture.createView();
+        metallicRoughnessTextureView = glbMaterial.metallicRoughnessTexture?.linearImageView ?? this.metallicRoughnessTextureView;
+        normalTextureView = glbMaterial.normalTexture?.linearImageView ?? this.normalTextureView;
+        imageSampler = glbMaterial.baseColorTexture?.sampler ?? imageSampler;
+        metallicRoughnessSampler = glbMaterial.metallicRoughnessTexture?.sampler ?? metallicRoughnessSampler;
+        normalSampler = glbMaterial.normalTexture?.sampler ?? normalSampler;
+        const params = this._materialParams;
+        this.setupMaterialPBR(
+          glbMaterial.baseColorFactor,
+          glbMaterial.metallicFactor,
+          glbMaterial.roughnessFactor,
+          params.effectMix,
+          params.lightingEnabled,
+          params.ambientColor
+        );
+      }
     }
     if (this.isVideo == true) return;
     key = JSON.stringify(key);
-    if (!forceNew && typeof this.material.share !== "undefined" && this.material.share == true) {
+    if (this.material.useTextureFromGlb !== true && !forceNew && typeof this.material.share !== "undefined" && this.material.share == true) {
       if (!this.materialBindGroupCache._cache.has(key)) {
         this.materialBindGroupCache._cache.set(
           key,
@@ -20962,12 +20971,12 @@ var Materials = class {
             layout: this.materialBGL,
             entries: [
               { binding: 0, resource: textureResource },
-              { binding: 1, resource: this.imageSampler },
-              { binding: 2, resource: this.metallicRoughnessTextureView },
-              { binding: 3, resource: this.metallicRoughnessSampler },
+              { binding: 1, resource: imageSampler },
+              { binding: 2, resource: metallicRoughnessTextureView },
+              { binding: 3, resource: metallicRoughnessSampler },
               { binding: 4, resource: { buffer: this.materialPBRBuffer } },
-              { binding: 5, resource: this.normalTextureView },
-              { binding: 6, resource: this.normalSampler }
+              { binding: 5, resource: normalTextureView },
+              { binding: 6, resource: normalSampler }
             ]
           })
         );
@@ -20981,12 +20990,12 @@ var Materials = class {
         layout: this.materialBGL,
         entries: [
           { binding: 0, resource: textureResource },
-          { binding: 1, resource: this.imageSampler },
-          { binding: 2, resource: this.metallicRoughnessTextureView },
-          { binding: 3, resource: this.metallicRoughnessSampler },
+          { binding: 1, resource: imageSampler },
+          { binding: 2, resource: metallicRoughnessTextureView },
+          { binding: 3, resource: metallicRoughnessSampler },
           { binding: 4, resource: { buffer: this.materialPBRBuffer } },
-          { binding: 5, resource: this.normalTextureView },
-          { binding: 6, resource: this.normalSampler }
+          { binding: 5, resource: normalTextureView },
+          { binding: 6, resource: normalSampler }
         ]
       });
     }
@@ -31768,6 +31777,11 @@ var GLTFTextureFilter = {
   NEAREST_MIPMAP_LINEAR: 9986,
   LINEAR_MIPMAP_LINEAR: 9987
 };
+var GLTFTextureWrap = {
+  REPEAT: 10497,
+  CLAMP_TO_EDGE: 33071,
+  MIRRORED_REPEAT: 33648
+};
 function alignTo(val, align) {
   return Math.floor((val + align - 1) / align) * align;
 }
@@ -31974,6 +31988,8 @@ var GLTFMaterial = class {
   constructor(material, textures) {
     this.baseColorFactor = [1, 1, 1, 1];
     this.baseColorTexture = null;
+    this.metallicRoughnessTexture = null;
+    this.normalTexture = null;
     this.emissiveFactor = [0, 0, 0, 1];
     this.metallicFactor = 1;
     this.roughnessFactor = 1;
@@ -31984,6 +32000,9 @@ var GLTFMaterial = class {
       }
       if (pbr["baseColorTexture"] !== void 0) {
         this.baseColorTexture = textures[pbr["baseColorTexture"]["index"]];
+      }
+      if (pbr["metallicRoughnessTexture"] !== void 0) {
+        this.metallicRoughnessTexture = textures[pbr["metallicRoughnessTexture"]["index"]];
       }
       if (pbr["metallicFactor"] !== void 0) {
         this.metallicFactor = pbr["metallicFactor"];
@@ -31996,6 +32015,9 @@ var GLTFMaterial = class {
       this.emissiveFactor[0] = material["emissiveFactor"][0];
       this.emissiveFactor[1] = material["emissiveFactor"][1];
       this.emissiveFactor[2] = material["emissiveFactor"][2];
+    }
+    if (material["normalTexture"] !== void 0) {
+      this.normalTexture = textures[material["normalTexture"]["index"]];
     }
     this.gpuBuffer = null;
     this.bindGroupLayout = null;
@@ -32039,13 +32061,31 @@ var GLTFMaterial = class {
 };
 var GLTFSampler = class {
   constructor(sampler, device2) {
-    var magFilter = sampler["magFilter"] === void 0 || sampler["magFilter"] == GLTFTextureFilter.LINEAR ? "linear" : "nearest";
-    var minFilter = sampler["minFilter"] === void 0 || sampler["minFilter"] == GLTFTextureFilter.LINEAR ? "linear" : "nearest";
+    const magFilter = sampler.magFilter === GLTFTextureFilter.NEAREST ? "nearest" : "linear";
+    let minFilter = "linear";
+    let mipmapFilter = "nearest";
+    switch (sampler.minFilter) {
+      case GLTFTextureFilter.NEAREST:
+      case GLTFTextureFilter.NEAREST_MIPMAP_NEAREST:
+        minFilter = "nearest";
+        break;
+      case GLTFTextureFilter.LINEAR_MIPMAP_NEAREST:
+        minFilter = "linear";
+        break;
+      case GLTFTextureFilter.NEAREST_MIPMAP_LINEAR:
+        minFilter = "nearest";
+        mipmapFilter = "linear";
+        break;
+      case GLTFTextureFilter.LINEAR_MIPMAP_LINEAR:
+        minFilter = "linear";
+        mipmapFilter = "linear";
+        break;
+    }
     var wrapS = "repeat";
     if (sampler["wrapS"] !== void 0) {
-      if (sampler["wrapS"] == GLTFTextureFilter.REPEAT) {
+      if (sampler["wrapS"] == GLTFTextureWrap.REPEAT) {
         wrapS = "repeat";
-      } else if (sampler["wrapS"] == GLTFTextureFilter.CLAMP_TO_EDGE) {
+      } else if (sampler["wrapS"] == GLTFTextureWrap.CLAMP_TO_EDGE) {
         wrapS = "clamp-to-edge";
       } else {
         wrapS = "mirror-repeat";
@@ -32053,9 +32093,9 @@ var GLTFSampler = class {
     }
     var wrapT = "repeat";
     if (sampler["wrapT"] !== void 0) {
-      if (sampler["wrapT"] == GLTFTextureFilter.REPEAT) {
+      if (sampler["wrapT"] == GLTFTextureWrap.REPEAT) {
         wrapT = "repeat";
-      } else if (sampler["wrapT"] == GLTFTextureFilter.CLAMP_TO_EDGE) {
+      } else if (sampler["wrapT"] == GLTFTextureWrap.CLAMP_TO_EDGE) {
         wrapT = "clamp-to-edge";
       } else {
         wrapT = "mirror-repeat";
@@ -32064,6 +32104,7 @@ var GLTFSampler = class {
     this.sampler = device2.createSampler({
       magFilter,
       minFilter,
+      mipmapFilter,
       addressModeU: wrapS,
       addressModeV: wrapT
     });
@@ -32075,6 +32116,7 @@ var GLTFTexture = class {
     this.sampler = sampler.sampler;
     this.image = image;
     this.imageView = image.createView();
+    this.linearImageView = image.createView({ format: "rgba8unorm" });
   }
 };
 var GLBModel = class {
@@ -32112,11 +32154,12 @@ async function uploadGLBModel(buffer, device2) {
         glbBuffer,
         glbJsonData.bufferViews[imgJson.bufferView]
       );
-      const blob = new Blob([view.buffer], { type: imgJson["mime/type"] });
+      const blob = new Blob([view.buffer], { type: imgJson.mimeType });
       const img = await createImageBitmap(blob);
       const gpuImg = device2.createTexture({
         size: [img.width, img.height, 1],
         format: "rgba8unorm-srgb",
+        viewFormats: ["rgba8unorm"],
         usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT
       });
       device2.queue.copyExternalImageToTexture(
@@ -32132,9 +32175,14 @@ async function uploadGLBModel(buffer, device2) {
   const samplers = (glbJsonData.samplers || []).map(
     (s2) => new GLTFSampler(s2, device2)
   );
-  const textures = (glbJsonData.textures || []).map((tex) => {
+  const textures = (glbJsonData.textures || []).map((tex, textureIndex) => {
     const sampler = tex.sampler !== void 0 ? samplers[tex.sampler] : defaultSampler;
-    return new GLTFTexture(sampler, images[tex.source]);
+    const sourceIndex = tex.source ?? tex.extensions?.EXT_texture_webp?.source;
+    const image = images[sourceIndex];
+    if (!image) {
+      throw new Error(`GLB texture ${textureIndex} has no supported image source`);
+    }
+    return new GLTFTexture(sampler, image);
   });
   const defaultMaterial = new GLTFMaterial({});
   const materials = (glbJsonData.materials || []).map(
@@ -32995,7 +33043,7 @@ fn main(input: FragmentInput) -> FragOut {
       lightContribution += contrib * visibility;
   }
   let texColor = textureSample(meshTexture, meshSampler, input.uv);
-  var finalColor = texColor.rgb * ( material.ambientColor + scene.globalAmbient + lightContribution);
+  var finalColor = materialData.baseColor * ( material.ambientColor + scene.globalAmbient + lightContribution);
   finalColor *= input.colorMult.rgb;
   let N = normalize(input.fragNorm);
   let V = normalize(scene.cameraPos - input.fragPos);
@@ -33286,7 +33334,7 @@ fn main(input: FragmentInput) -> FragOut {
                     mix(vec3f(0.04), vec3f(1.0), vec3f(materialData.metallic)));
   let texColor   = textureSample(meshTexture, meshSampler, input.uv);
   // var finalColor = texColor.rgb * (scene.globalAmbient + lightContribution);
-  var finalColor = texColor.rgb * ( material.ambientColor + scene.globalAmbient + lightContribution);
+  var finalColor = materialData.baseColor * ( material.ambientColor + scene.globalAmbient + lightContribution);
 
   finalColor = mix(envColor, finalColor, mirrorParams.baseColorMix);
   finalColor = mix(finalColor, envColor, envFresn * mirrorParams.reflectivity);
@@ -33358,6 +33406,7 @@ var MaterialsInstanced = class {
       { bytesPerRow: 4 },
       [1, 1, 1]
     );
+    this.defaultBaseTexture = mrDummyTex;
     this.metallicRoughnessTextureView = mrDummyTex.createView();
     this.metallicRoughnessSampler = this.device.createSampler({
       magFilter: "linear",
@@ -33385,35 +33434,23 @@ var MaterialsInstanced = class {
     ]);
     this.device.queue.writeBuffer(this.materialPBRBuffer, 0, materialArray.buffer);
     this._materialParams = { baseColorFactor, metallicFactor, roughnessFactor, effectMix, lightingEnabled, ambientColor };
-    if (this.material.type == "normalmap") {
-      const normalTexInfo = this.glb.glbJsonData.materials[0].normalTexture;
-      if (normalTexInfo) {
-        const tex = this.glb.glbJsonData.glbTextures[normalTexInfo.index];
-        this.normalTextureView = tex.createView();
-        this.normalSampler = this.device.createSampler({
-          magFilter: "linear",
-          minFilter: "linear"
-        });
-      }
-    } else {
-      this.normalDummyTex = device2.createTexture({
-        size: [1, 1, 1],
-        format: "rgba8unorm",
-        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
-      });
-      const neutralNormal = new Uint8Array([128, 128, 255, 255]);
-      this.device.queue.writeTexture(
-        { texture: this.normalDummyTex },
-        neutralNormal,
-        { bytesPerRow: 4 },
-        [1, 1, 1]
-      );
-      this.normalTextureView = this.normalDummyTex.createView();
-      this.normalSampler = this.device.createSampler({
-        magFilter: "linear",
-        minFilter: "linear"
-      });
-    }
+    this.normalDummyTex = device2.createTexture({
+      size: [1, 1, 1],
+      format: "rgba8unorm",
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
+    });
+    const neutralNormal = new Uint8Array([128, 128, 255, 255]);
+    this.device.queue.writeTexture(
+      { texture: this.normalDummyTex },
+      neutralNormal,
+      { bytesPerRow: 4 },
+      [1, 1, 1]
+    );
+    this.normalTextureView = this.normalDummyTex.createView();
+    this.normalSampler = this.device.createSampler({
+      magFilter: "linear",
+      minFilter: "linear"
+    });
     if (this.material.type == "water") {
       this.createBufferForWater();
     }
@@ -33632,9 +33669,9 @@ var MaterialsInstanced = class {
     }
   }
   setupMaterialPBR(baseColorFactor, metallicFactor, roughnessFactor, effectMix = 0, lightingEnabled = 1, ambientColor = [1, 1, 1]) {
-    if (!metallicFactor) metallicFactor = 0.5;
+    if (metallicFactor === void 0 || metallicFactor === null) metallicFactor = 0.5;
     if (!baseColorFactor) baseColorFactor = [0.5, 0.5, 0.5, 1];
-    if (!roughnessFactor) roughnessFactor = 0.5;
+    if (roughnessFactor === void 0 || roughnessFactor === null) roughnessFactor = 0.5;
     const materialArray = new Float32Array([
       ...baseColorFactor,
       // 4 floats
@@ -33830,13 +33867,35 @@ var MaterialsInstanced = class {
     return this.glb.glbTextures[texIndex].createView();
   }
   createBindGroupForRender(key) {
-    let textureResource = this.texture0.createView();
+    const baseTexture = this.texture0 || this.defaultBaseTexture;
+    let textureResource = baseTexture.createView();
+    let metallicRoughnessTextureView = this.metallicRoughnessTextureView;
+    let normalTextureView = this.normalTextureView;
+    let imageSampler = this.imageSampler;
+    let metallicRoughnessSampler = this.metallicRoughnessSampler;
+    let normalSampler = this.normalSampler;
+    const glbMaterial = this.skinnedNode?.mesh?.primitives?.[this.primitiveIndex]?.material;
     if (this.material.useTextureFromGlb === true) {
-      const material = this.skinnedNode.mesh.primitives[0].material;
-      textureResource = material.baseColorTexture.imageView;
+      if (glbMaterial) {
+        textureResource = glbMaterial.baseColorTexture?.imageView ?? this.defaultBaseTexture.createView();
+        metallicRoughnessTextureView = glbMaterial.metallicRoughnessTexture?.linearImageView ?? this.metallicRoughnessTextureView;
+        normalTextureView = glbMaterial.normalTexture?.linearImageView ?? this.normalTextureView;
+        imageSampler = glbMaterial.baseColorTexture?.sampler ?? imageSampler;
+        metallicRoughnessSampler = glbMaterial.metallicRoughnessTexture?.sampler ?? metallicRoughnessSampler;
+        normalSampler = glbMaterial.normalTexture?.sampler ?? normalSampler;
+        const params = this._materialParams;
+        this.setupMaterialPBR(
+          glbMaterial.baseColorFactor,
+          glbMaterial.metallicFactor,
+          glbMaterial.roughnessFactor,
+          params.effectMix,
+          params.lightingEnabled,
+          params.ambientColor
+        );
+      }
     }
     key = JSON.stringify(key);
-    if (typeof this.material.share !== "undefined" && this.material.share == true) {
+    if (this.material.useTextureFromGlb !== true && typeof this.material.share !== "undefined" && this.material.share == true) {
       if (!this.materialBindGroupCache._cache.has(key)) {
         this.materialBindGroupCache._cache.set(
           key,
@@ -33844,12 +33903,12 @@ var MaterialsInstanced = class {
             layout: this.materialBGL,
             entries: [
               { binding: 0, resource: textureResource },
-              { binding: 1, resource: this.imageSampler },
-              { binding: 2, resource: this.metallicRoughnessTextureView },
-              { binding: 3, resource: this.metallicRoughnessSampler },
+              { binding: 1, resource: imageSampler },
+              { binding: 2, resource: metallicRoughnessTextureView },
+              { binding: 3, resource: metallicRoughnessSampler },
               { binding: 4, resource: { buffer: this.materialPBRBuffer } },
-              { binding: 5, resource: this.normalTextureView },
-              { binding: 6, resource: this.normalSampler }
+              { binding: 5, resource: normalTextureView },
+              { binding: 6, resource: normalSampler }
             ]
           })
         );
@@ -33861,12 +33920,12 @@ var MaterialsInstanced = class {
           layout: this.materialBGL,
           entries: [
             { binding: 0, resource: textureResource },
-            { binding: 1, resource: this.imageSampler },
-            { binding: 2, resource: this.metallicRoughnessTextureView },
-            { binding: 3, resource: this.metallicRoughnessSampler },
+            { binding: 1, resource: imageSampler },
+            { binding: 2, resource: metallicRoughnessTextureView },
+            { binding: 3, resource: metallicRoughnessSampler },
             { binding: 4, resource: { buffer: this.materialPBRBuffer } },
-            { binding: 5, resource: this.normalTextureView },
-            { binding: 6, resource: this.normalSampler }
+            { binding: 5, resource: normalTextureView },
+            { binding: 6, resource: normalSampler }
           ]
         });
       }
@@ -33876,12 +33935,12 @@ var MaterialsInstanced = class {
         layout: this.materialBGL,
         entries: [
           { binding: 0, resource: textureResource },
-          { binding: 1, resource: this.imageSampler },
-          { binding: 2, resource: this.metallicRoughnessTextureView },
-          { binding: 3, resource: this.metallicRoughnessSampler },
+          { binding: 1, resource: imageSampler },
+          { binding: 2, resource: metallicRoughnessTextureView },
+          { binding: 3, resource: metallicRoughnessSampler },
           { binding: 4, resource: { buffer: this.materialPBRBuffer } },
-          { binding: 5, resource: this.normalTextureView },
-          { binding: 6, resource: this.normalSampler }
+          { binding: 5, resource: normalTextureView },
+          { binding: 6, resource: normalSampler }
         ]
       });
     }
@@ -58220,6 +58279,22 @@ function loadGLBLoader() {
       name: "woman1",
       texturesPaths: ["./res/meshes/glb/textures/mutant_origin.webp"]
     }, null, glbFile11);
+    const multiMaterialGlb = await fetch("res/meshes/glb/player.glb").then((res) => res.arrayBuffer().then((buf) => uploadGLBModel(buf, TEST_ANIM.device)));
+    TEST_ANIM.addGlbObj({
+      material: { type: "standard", useTextureFromGlb: true },
+      useScale: true,
+      scale: [12, 12, 12],
+      position: { x: -4, y: 10, z: -15 },
+      name: "multiMaterialPlayer",
+      physics: { enabled: false }
+    }, null, multiMaterialGlb);
+    TEST_ANIM.addGlbObjInctance({
+      material: { type: "standard", useTextureFromGlb: true },
+      useScale: true,
+      scale: [12, 12, 12],
+      position: { x: 5, y: 10, z: -15 },
+      name: "multiMaterialPlayerInstance"
+    }, null, multiMaterialGlb);
     async function onGround(m2) {
       TEST_ANIM.addLight();
       const ground = TEST_ANIM.addMeshObj({
