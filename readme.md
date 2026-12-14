@@ -1535,7 +1535,6 @@ You may use, modify, and sell projects based on this code, provided that you kee
   Buildin FluidEffect class inspired by great job of Pavel (super fast solution):
   https://github.com/PavelDoGreat/WebGL-Fluid-Simulation
 
-  https://www.artstation.com/marketplace/library/VRl2A/638221/free-zbrush-model-alien-high-poly-ztl
 
 ---
 
