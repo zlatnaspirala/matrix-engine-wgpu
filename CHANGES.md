@@ -3,6 +3,8 @@
 
 [2.2.x]
 
+ - Removed Limitation: glb loader not handled for non animation case. Use obj loader for static mesh.
+
  - fixxed mult material in glb loader and passed pipeline nice.
 
  - Added support for loading SOG splat files.

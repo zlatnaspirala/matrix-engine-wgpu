@@ -874,17 +874,12 @@ export var loadObjsSequence = function () {
 - For npm service import uploadGLBModel.
 
 From 1.6.0 glb support multi skinned mesh + mutli primitives cases.
-
-Limitation:
-glb loader not handled for non animation case. Use obj loader for static mesh.
-
 Must powerfull call is new class MEMeshObjInstances.
 MEMeshObj is good now for optimised call(less conditionals).
 You can add instanced draws and modify basic color for each individualy also
 transformation good for fantazy or any game dev.
 
 Example:
-
 ```js
 var glbFile01 = await fetch(p).then(res =>
   res.arrayBuffer().then(buf => uploadGLBModel(buf, this.core.device)),
