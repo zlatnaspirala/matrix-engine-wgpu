@@ -41,7 +41,7 @@ export var snakeLightsInstanced = function() {
       .then(r => r.arrayBuffer())
       .then(buf => uploadGLBModel(buf, app.device));
 
-    app.addGlbObjInctance({
+    const monster = app.addGlbObjInctance({
       material: {type: 'standard', useTextureFromGlb: true},
       useScale: true,
       scale: [5, 5, 5],
@@ -52,9 +52,6 @@ export var snakeLightsInstanced = function() {
 
     app.activateBloomEffect();
     app.bloomPass.setBlurRadius(1.5);
-    let monster = null;
-
-    monster = app.getSceneObjectByName('monster_MutantMesh');
     await monster.ready;
     {
       monster.updateMaxInstances(10);

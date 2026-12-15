@@ -284,7 +284,7 @@ export default class MEMeshObjInstances extends MaterialsInstanced {
       })
     }
 
-    this.runProgram().then(() => {
+    this.ready = this.runProgram().then(() => {
       this.context.configure({
         device: this.device,
         format: this.presentationFormat,
@@ -834,7 +834,9 @@ export default class MEMeshObjInstances extends MaterialsInstanced {
         // console.log('updateMeshListBuffers...');
         this.updateMeshListBuffers();
       }
-    })
+      return this;
+    });
+    this.ready.catch(() => {});
   }
 
   setUVScale(x, y = x) {
