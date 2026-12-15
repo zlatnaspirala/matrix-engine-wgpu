@@ -35604,7 +35604,7 @@ var MEMeshObjInstances = class extends MaterialsInstanced {
         });
       });
     };
-    this.runProgram().then(() => {
+    this.ready = this.runProgram().then(() => {
       this.context.configure({
         device: this.device,
         format: this.presentationFormat,
@@ -36158,6 +36158,9 @@ var MEMeshObjInstances = class extends MaterialsInstanced {
       if (typeof this.objAnim !== "undefined" && this.objAnim !== null) {
         this.updateMeshListBuffers();
       }
+      return this;
+    });
+    this.ready.catch(() => {
     });
   }
   setUVScale(x3, y3 = x3) {
@@ -53309,6 +53312,40 @@ var GPUCapabilities = class {
 };
 
 // src/engine/indirect-core.js
+function updateConservativeInstanceBounds(instanceData, instanceCount, stride, baseRadius, bounds) {
+  const firstOffset = 12;
+  let minX = Infinity, minY = Infinity, minZ = Infinity;
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  let maxScale = 0;
+  for (let i2 = 0; i2 < instanceCount; i2++) {
+    const offset = i2 * stride;
+    const x3 = instanceData[offset + firstOffset];
+    const y3 = instanceData[offset + firstOffset + 1];
+    const z2 = instanceData[offset + firstOffset + 2];
+    minX = Math.min(minX, x3);
+    maxX = Math.max(maxX, x3);
+    minY = Math.min(minY, y3);
+    maxY = Math.max(maxY, y3);
+    minZ = Math.min(minZ, z2);
+    maxZ = Math.max(maxZ, z2);
+    maxScale = Math.max(
+      maxScale,
+      Math.hypot(instanceData[offset], instanceData[offset + 1], instanceData[offset + 2]),
+      Math.hypot(instanceData[offset + 4], instanceData[offset + 5], instanceData[offset + 6]),
+      Math.hypot(instanceData[offset + 8], instanceData[offset + 9], instanceData[offset + 10])
+    );
+  }
+  const center = bounds.center;
+  center[0] = (minX + maxX) * 0.5;
+  center[1] = (minY + maxY) * 0.5;
+  center[2] = (minZ + maxZ) * 0.5;
+  bounds.radius = Math.hypot(
+    (maxX - minX) * 0.5,
+    (maxY - minY) * 0.5,
+    (maxZ - minZ) * 0.5
+  ) + baseRadius * maxScale;
+  return bounds;
+}
 var ComputeCullingSystem = class {
   constructor(device2, gpuCapabilities, maxInstances = 4096) {
     this.device = device2;
@@ -53624,26 +53661,10 @@ async function GPUIndirectDraws() {
       const instanceData = mesh.instanceData;
       const stride = mesh.floatsPerInstance || 20;
       if (instanceData && instanceCount >= 1 && instanceData.length >= instanceCount * stride) {
-        let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
-        for (let j2 = 0; j2 < instanceCount; j2++) {
-          const o3 = j2 * stride + 12;
-          minX = Math.min(minX, instanceData[o3]);
-          maxX = Math.max(maxX, instanceData[o3]);
-          minY = Math.min(minY, instanceData[o3 + 1]);
-          maxY = Math.max(maxY, instanceData[o3 + 1]);
-          minZ = Math.min(minZ, instanceData[o3 + 2]);
-          maxZ = Math.max(maxZ, instanceData[o3 + 2]);
-        }
-        center = [(minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5];
-        radius = 0;
-        for (let j2 = 0; j2 < instanceCount; j2++) {
-          const o3 = j2 * stride;
-          const dx = instanceData[o3 + 12] - center[0], dy = instanceData[o3 + 13] - center[1], dz = instanceData[o3 + 14] - center[2];
-          const sx = Math.hypot(instanceData[o3], instanceData[o3 + 1], instanceData[o3 + 2]);
-          const sy = Math.hypot(instanceData[o3 + 4], instanceData[o3 + 5], instanceData[o3 + 6]);
-          const sz = Math.hypot(instanceData[o3 + 8], instanceData[o3 + 9], instanceData[o3 + 10]);
-          radius = Math.max(radius, Math.hypot(dx, dy, dz) + (mesh.boundingSphere?.radius || 1) * Math.max(sx, sy, sz));
-        }
+        const bounds = mesh._indirectCullingBounds ??= { center: new Float32Array(3), radius: 0 };
+        updateConservativeInstanceBounds(instanceData, instanceCount, stride, mesh.boundingSphere?.radius || 1, bounds);
+        center = bounds.center;
+        radius = bounds.radius;
       } else {
         const matrix = mesh.modelMatrix || mesh._modelMatrix;
         center = matrix ? [matrix[12], matrix[13], matrix[14]] : [mesh.position?.x ?? 0, mesh.position?.y ?? 0, mesh.position?.z ?? 0];
@@ -60404,7 +60425,7 @@ var snakeLightsInstanced = function() {
       });
     }, { scale: [20, 0.5, 20] });
     const glbFile = await fetch("res/meshes/glb/monster.glb").then((r3) => r3.arrayBuffer()).then((buf) => uploadGLBModel(buf, app2.device));
-    app2.addGlbObjInctance({
+    const monster = app2.addGlbObjInctance({
       material: { type: "standard", useTextureFromGlb: true },
       useScale: true,
       scale: [5, 5, 5],
@@ -60414,8 +60435,6 @@ var snakeLightsInstanced = function() {
     }, null, glbFile);
     app2.activateBloomEffect();
     app2.bloomPass.setBlurRadius(1.5);
-    let monster = null;
-    monster = app2.getSceneObjectByName("monster_MutantMesh");
     await monster.ready;
     {
       let startScaleWave = function() {
