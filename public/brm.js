@@ -46738,7 +46738,7 @@ var racegame = function() {
     useCannon: true,
     fastRender: 0.9,
     MAX_SPOTLIGHTS: 2,
-    GPUCullingRad: 1500,
+    GPUCullingRad: 1510,
     render: "GPUInstancedDraw",
     MAX_BONES: 0,
     mainCameraParams: { noEvent: false, type: "WASD", responseCoef: 1e3, usePointerEvents: false },
