@@ -41524,9 +41524,9 @@ fn isInFrustum(pos: vec3f, radius: f32) -> bool {
          ndc.z >= -marginZ && ndc.z <= 1.0 + marginZ;
 }
 
-fn isInDistance(pos: vec3f) -> bool {
+fn isInDistance(pos: vec3f, radius: f32) -> bool {
   let dist = distance(pos, params.cameraPos);
-  return dist < params.maxDistance;
+  return dist - radius < params.maxDistance;
 }
 
 @compute @workgroup_size(128)
@@ -41539,7 +41539,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   let position = inst.model[3].xyz;
   let radius = max(inst.colorMult.x, 0.0);
   let meshIdx = instanceMeshMap[idx];
-  if(isInFrustum(position, radius) && isInDistance(position)) {
+  if(isInFrustum(position, radius) && isInDistance(position, radius)) {
     let visIdx = atomicAdd(&visibleCounter, 1u);
     if(visIdx < arrayLength(&visibleIndices)) {visibleIndices[visIdx] = idx;}
   } else {
@@ -46548,6 +46548,13 @@ var SceneMapLoader = class {
           for (let vertex = 0; vertex < chunkVertexCount; vertex++) {
             chunkHeightData[vertex] = Number(geometry.positions[vertex * 3 + 1]);
           }
+          const halfChunkX = (chunkColumns - 1) * elementSize * 0.5;
+          const halfChunkZ = (chunkRows - 1) * elementSize * 0.5;
+          let maxAbsHeight = 0;
+          for (const height of chunkHeightData) {
+            maxAbsHeight = Math.max(maxAbsHeight, Math.abs(height));
+          }
+          const chunkRadius = Math.hypot(halfChunkX, maxAbsHeight, halfChunkZ);
           const rawChunkColors = vertexColorsEnabled ? chunk.vertexColors?.data ?? geometry.vertexColors?.data : null;
           const chunkColors = rawChunkColors?.length === chunkVertexCount * 4 ? Float32Array.from(rawChunkColors) : null;
           const chunkMesh = this.engine.addProceduralMeshObj({
@@ -46595,6 +46602,10 @@ var SceneMapLoader = class {
             },
             raycast: terrainOptions.raycast || { enabled: true, radius: 1 }
           });
+          chunkMesh.boundingSphere = {
+            center: [0, 0, 0],
+            radius: chunkRadius
+          };
           this.terrainObjects.push(chunkMesh);
         }
       } else {

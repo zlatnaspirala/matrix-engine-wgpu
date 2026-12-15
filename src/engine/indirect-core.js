@@ -146,9 +146,9 @@ fn isInFrustum(pos: vec3f, radius: f32) -> bool {
          ndc.z >= -marginZ && ndc.z <= 1.0 + marginZ;
 }
 
-fn isInDistance(pos: vec3f) -> bool {
+fn isInDistance(pos: vec3f, radius: f32) -> bool {
   let dist = distance(pos, params.cameraPos);
-  return dist < params.maxDistance;
+  return dist - radius < params.maxDistance;
 }
 
 @compute @workgroup_size(128)
@@ -161,7 +161,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   let position = inst.model[3].xyz;
   let radius = max(inst.colorMult.x, 0.0);
   let meshIdx = instanceMeshMap[idx];
-  if(isInFrustum(position, radius) && isInDistance(position)) {
+  if(isInFrustum(position, radius) && isInDistance(position, radius)) {
     let visIdx = atomicAdd(&visibleCounter, 1u);
     if(visIdx < arrayLength(&visibleIndices)) {visibleIndices[visIdx] = idx;}
   } else {

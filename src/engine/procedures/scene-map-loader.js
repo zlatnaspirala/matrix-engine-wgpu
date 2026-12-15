@@ -220,6 +220,13 @@ export class SceneMapLoader {
           for(let vertex = 0;vertex < chunkVertexCount;vertex++) {
             chunkHeightData[vertex] = Number(geometry.positions[vertex * 3 + 1]);
           }
+          const halfChunkX = (chunkColumns - 1) * elementSize * 0.5;
+          const halfChunkZ = (chunkRows - 1) * elementSize * 0.5;
+          let maxAbsHeight = 0;
+          for(const height of chunkHeightData) {
+            maxAbsHeight = Math.max(maxAbsHeight, Math.abs(height));
+          }
+          const chunkRadius = Math.hypot(halfChunkX, maxAbsHeight, halfChunkZ);
           const rawChunkColors = vertexColorsEnabled
             ? (chunk.vertexColors?.data ?? geometry.vertexColors?.data)
             : null;
@@ -272,6 +279,10 @@ export class SceneMapLoader {
             },
             raycast: terrainOptions.raycast || {enabled: true, radius: 1}
           });
+          chunkMesh.boundingSphere = {
+            center: [0, 0, 0],
+            radius: chunkRadius
+          };
           this.terrainObjects.push(chunkMesh);
         }
       } else {
