@@ -41669,8 +41669,8 @@ var IndirectRenderingManager = class {
 async function GPUIndirectDraws() {
   const now2 = performance.now();
   this.now = now2 * 1e-3;
-  const camera = this.getCamera();
   this.autoUpdate.forEach((_) => _.update(this.now));
+  const camera = this.getCamera();
   requestAnimationFrame(this.frame);
   try {
     let commandEncoder = this.device.createCommandEncoder();
@@ -41681,7 +41681,7 @@ async function GPUIndirectDraws() {
     if (camera._digital) {
       camera._applyDigitalMovement(this.now);
     }
-    if (camera._dirtyAngle) {
+    if (camera._dirtyAngle || camera._dirty) {
       camera.update();
       this.getTransformationMatrix(camera, now2);
     }

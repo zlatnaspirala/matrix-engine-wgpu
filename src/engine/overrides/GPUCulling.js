@@ -5,8 +5,8 @@ import {updateConservativeInstanceBounds} from "../indirect-core.js";
 export async function GPUIndirectDraws() {
   const now2 = performance.now();
   this.now = now2 * 0.001;
-  const camera = this.getCamera();
   this.autoUpdate.forEach((_) => _.update(this.now));
+  const camera = this.getCamera();
   requestAnimationFrame(this.frame);
   try {
     let commandEncoder = this.device.createCommandEncoder();
@@ -18,7 +18,10 @@ export async function GPUIndirectDraws() {
     this.device.queue.writeBuffer(this.globalSceneUniformBuffer, 0, this._sceneData.buffer, this._sceneData.byteOffset, this._sceneData.byteLength);
 
     if(camera._digital) {camera._applyDigitalMovement(this.now);}
-    if(camera._dirtyAngle) {camera.update(); this.getTransformationMatrix(camera, now2);}
+    if(camera._dirtyAngle || camera._dirty) {
+      camera.update();
+      this.getTransformationMatrix(camera, now2);
+    }
 
     for(let i = 0;i < this.lightContainer.length;i++) {
       const light = this.lightContainer[i];
