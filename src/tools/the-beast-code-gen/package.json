@@ -18,7 +18,7 @@
     "dotenv": "^17.2.3",
     "express": "^4.22.3",
     "matrix-engine-wgpu": "^2.0.1",
-    "vite": "^6.4.5",
+    "vite": "^6.4.6",
     "fs": "^0.0.1-security",
     "ollama": "^0.6.3",
     "path": "^0.12.7",
@@ -33,7 +33,7 @@
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",
     "typescript": "~5.8.2",
-    "vite": "^6.4.5"
+    "vite": "^6.4.6"
   },
   "overrides": {
     "postcss": "8.5.18"
