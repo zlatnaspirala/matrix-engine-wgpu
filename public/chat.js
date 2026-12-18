@@ -2404,11 +2404,10 @@ var WASDCamera = class _WASDCamera {
   rotationSpeed = 1;
   _dirtyAngle = true;
   usePointerEvents = false;
+  // {x, y, z}, e.g. mesh.position
   followMe = null;
-  // any {x, y, z}, e.g. mesh.position
   followOffset = new Float32Array([0, 6, 14]);
   followSmooth = 0.1;
-  // 1 = rigid, lower = softer
   static HALF_PI = Math.PI * 0.5;
   constructor(options2 = {}) {
     if (options2.position) {
@@ -2421,6 +2420,70 @@ var WASDCamera = class _WASDCamera {
     this.canvas = options2.canvas;
     this.aspect = options2.canvas ? options2.canvas.width / options2.canvas.height : 1;
     this.setProjection(2 * Math.PI / 5, this.aspect, 1, 1e3);
+    this.keyUp = (e) => {
+      let bit = 0;
+      switch (e.code) {
+        case "ArrowUp":
+        case "KeyW":
+          bit = 1;
+          break;
+        case "ArrowDown":
+        case "KeyS":
+          bit = 2;
+          break;
+        case "ArrowLeft":
+        case "KeyA":
+          bit = 4;
+          break;
+        case "ArrowRight":
+        case "KeyD":
+          bit = 8;
+          break;
+        case "KeyV":
+          bit = 16;
+          break;
+        case "KeyC":
+          bit = 32;
+          break;
+        default:
+          return;
+      }
+      this._digital &= ~bit;
+    };
+    this.keyDown = (e) => {
+      if (e.repeat) {
+        e.stopImmediatePropagation();
+        return;
+      }
+      let bit = 0;
+      switch (e.code) {
+        case "ArrowUp":
+        case "KeyW":
+          bit = 1;
+          break;
+        case "ArrowDown":
+        case "KeyS":
+          bit = 2;
+          break;
+        case "ArrowLeft":
+        case "KeyA":
+          bit = 4;
+          break;
+        case "ArrowRight":
+        case "KeyD":
+          bit = 8;
+          break;
+        case "KeyV":
+          bit = 16;
+          break;
+        case "KeyC":
+          bit = 32;
+          break;
+        default:
+          return;
+      }
+      this._digital |= bit;
+    };
     if (options2.noEvents) {
       this.noEvent = true;
     } else {
@@ -2553,69 +2616,10 @@ var WASDCamera = class _WASDCamera {
     if (this.noEvent !== true) {
       window.addEventListener(
         "keydown",
-        (e) => {
-          if (e.repeat) return;
-          let bit = 0;
-          switch (e.code) {
-            case "ArrowUp":
-            case "KeyW":
-              bit = 1;
-              break;
-            case "ArrowDown":
-            case "KeyS":
-              bit = 2;
-              break;
-            case "ArrowLeft":
-            case "KeyA":
-              bit = 4;
-              break;
-            case "ArrowRight":
-            case "KeyD":
-              bit = 8;
-              break;
-            case "KeyV":
-              bit = 16;
-              break;
-            case "KeyC":
-              bit = 32;
-              break;
-            default:
-              return;
-          }
-          this._digital |= bit;
-        },
+        this.keyDown,
         { passive: true }
       );
-      window.addEventListener("keyup", (e) => {
-        let bit = 0;
-        switch (e.code) {
-          case "ArrowUp":
-          case "KeyW":
-            bit = 1;
-            break;
-          case "ArrowDown":
-          case "KeyS":
-            bit = 2;
-            break;
-          case "ArrowLeft":
-          case "KeyA":
-            bit = 4;
-            break;
-          case "ArrowRight":
-          case "KeyD":
-            bit = 8;
-            break;
-          case "KeyV":
-            bit = 16;
-            break;
-          case "KeyC":
-            bit = 32;
-            break;
-          default:
-            return;
-        }
-        this._digital &= ~bit;
-      }, { passive: true });
+      window.addEventListener("keyup", this.keyUp, { passive: true });
     }
   }
   // CLASSIC MOUSE EVENTS
@@ -3064,10 +3068,6 @@ var RPGCamera = class _RPGCamera {
       this.followMeOffset = this.scrollY;
       this.position[0] = this.followMe.x;
       this.position[2] = this.followMe.z + this.followMeOffset;
-      app.lightContainer[0].setPosX(this.followMe.x);
-      app.lightContainer[0].setPosZ(this.followMe.z);
-      app.lightContainer[0].setTargetX(this.followMe.x);
-      app.lightContainer[0].setTargetZ(this.followMe.z);
       this.mousRollInAction = false;
       this._dirty = true;
     }
@@ -5206,7 +5206,7 @@ fn main(input: FragmentInput) -> FragOut {
   // like fog interest
   // var ambientTerm = material.ambientColor + scene.globalAmbient;
   // var finalColor = ambientTerm + texColor.rgb * lightContribution;
-  var finalColor = texColor.rgb * ( material.ambientColor + scene.globalAmbient + lightContribution);
+  var finalColor = materialData.baseColor * ( material.ambientColor + scene.globalAmbient + lightContribution);
   let alpha = texColor.a * material.baseColorFactor.a;
   // let alpha = material.baseColorFactor.a;
   // return vec4f(finalColor, alpha);
@@ -5216,6 +5216,25 @@ fn main(input: FragmentInput) -> FragOut {
       vec4f(input.fragPos, 1.0)
   );
 }`;
+var fragmentWGSLWithVertexColors = () => {
+  let source = fragmentWGSL();
+  source = source.replace(
+    /(@location\(3\)\s+uv\s*:\s*vec2f,\s*)};/,
+    "$1  @location(4) vertexColor: vec4f,\n};"
+  );
+  if (!source.includes("@location(4) vertexColor: vec4f")) {
+    throw new Error("Unable to add vertexColor to FragmentInput");
+  }
+  source = source.replace(
+    "  var finalColor = materialData.baseColor * ( material.ambientColor + scene.globalAmbient + lightContribution);",
+    "  var finalColor = materialData.baseColor * input.vertexColor.rgb * (material.ambientColor + scene.globalAmbient + lightContribution);"
+  );
+  source = source.replace(
+    "  let alpha = texColor.a * material.baseColorFactor.a;",
+    "  let alpha = texColor.a * input.vertexColor.a * material.baseColorFactor.a;"
+  );
+  return source;
+};
 
 // src/shaders/fragment.wgsl.metal.js
 var fragmentWGSLMetal = () => `override shadowDepthTextureSize: f32 = ${MEConfig.SHADOW_RES};
@@ -5634,7 +5653,7 @@ fn main(input: FragmentInput) -> FragOut {
     }
 
     let texColor = textureSample(meshTexture, meshSampler, input.uv);
-    let finalColor = texColor.rgb * (scene.globalAmbient + lightContribution);
+    let finalColor = materialData.baseColor * (scene.globalAmbient + lightContribution);
     // return vec4f(finalColor, 1.0);
 
     return FragOut(
@@ -6740,7 +6759,7 @@ fn main(input: FragmentInput) -> FragOut {
   let envColor = sampleMirrorEnv(R, input.fragPos, N, V, materialData.roughness) * mirrorParams.mirrorTint;
   let envFresn = fresnelSchlick(max(dot(N, V), 0.0), mix(vec3f(0.04), vec3f(1.0), vec3f(materialData.metallic)));
   let texColor = textureSample(meshTexture, meshSampler, input.uv);
-  var finalColor = texColor.rgb * ( material.ambientColor + scene.globalAmbient + lightContribution);
+  var finalColor = materialData.baseColor * ( material.ambientColor + scene.globalAmbient + lightContribution);
   finalColor = mix(
       envColor,
       finalColor,
@@ -8703,6 +8722,7 @@ var Materials = class {
       { bytesPerRow: 4 },
       [1, 1, 1]
     );
+    this.defaultBaseTexture = mrDummyTex;
     this.metallicRoughnessTextureView = mrDummyTex.createView();
     this.metallicRoughnessSampler = this.device.createSampler({
       magFilter: "linear",
@@ -8713,12 +8733,15 @@ var Materials = class {
       size: materialPBRSize,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
     });
-    const baseColorFactor = [1, 1, 1, 1];
-    const metallicFactor = 0.5;
-    const roughnessFactor = 0.5;
+    const baseColorFactor = Array.isArray(material?.baseColorFactor) ? material.baseColorFactor.slice(0, 4) : [1, 1, 1, 1];
+    const metallicValue = Number(material?.metallicFactor ?? material?.metalness);
+    const roughnessValue = Number(material?.roughnessFactor ?? material?.roughness);
+    const metallicFactor = Number.isFinite(metallicValue) ? metallicValue : 0.5;
+    const roughnessFactor = Number.isFinite(roughnessValue) ? roughnessValue : 0.5;
     const effectMix = 0;
     const lightingEnabled = 1;
-    const ambientColor = [0.5, 0.5, 0.5];
+    const ambientSource = material?.ambientColor;
+    const ambientColor = Array.isArray(ambientSource) ? ambientSource.slice(0, 3) : ambientSource && typeof ambientSource === "object" ? [Number(ambientSource.r ?? 0.5), Number(ambientSource.g ?? 0.5), Number(ambientSource.b ?? 0.5)] : [0.5, 0.5, 0.5];
     const materialArray = new Float32Array([
       ...baseColorFactor,
       metallicFactor,
@@ -8730,35 +8753,23 @@ var Materials = class {
     ]);
     this.device.queue.writeBuffer(this.materialPBRBuffer, 0, materialArray.buffer);
     this._materialParams = { baseColorFactor, metallicFactor, roughnessFactor, effectMix, lightingEnabled, ambientColor };
-    if (this.material.type == "normalmap") {
-      const normalTexInfo = this.glb.glbJsonData.materials[0].normalTexture;
-      if (normalTexInfo) {
-        const tex = this.glb.glbJsonData.glbTextures[normalTexInfo.index];
-        this.normalTextureView = tex.createView();
-        this.normalSampler = this.device.createSampler({
-          magFilter: "linear",
-          minFilter: "linear"
-        });
-      }
-    } else {
-      this.normalDummyTex = device2.createTexture({
-        size: [1, 1, 1],
-        format: "rgba8unorm",
-        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
-      });
-      const neutralNormal = new Uint8Array([128, 128, 255, 255]);
-      this.device.queue.writeTexture(
-        { texture: this.normalDummyTex },
-        neutralNormal,
-        { bytesPerRow: 4 },
-        [1, 1, 1]
-      );
-      this.normalTextureView = this.normalDummyTex.createView();
-      this.normalSampler = this.device.createSampler({
-        magFilter: "linear",
-        minFilter: "linear"
-      });
-    }
+    this.normalDummyTex = device2.createTexture({
+      size: [1, 1, 1],
+      format: "rgba8unorm",
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
+    });
+    const neutralNormal = new Uint8Array([128, 128, 255, 255]);
+    this.device.queue.writeTexture(
+      { texture: this.normalDummyTex },
+      neutralNormal,
+      { bytesPerRow: 4 },
+      [1, 1, 1]
+    );
+    this.normalTextureView = this.normalDummyTex.createView();
+    this.normalSampler = this.device.createSampler({
+      magFilter: "linear",
+      minFilter: "linear"
+    });
     this.materialVideoBGL = this.device.createBindGroupLayout({
       label: "MaterialVideoBGL[mesh]",
       entries: [
@@ -8864,7 +8875,7 @@ var Materials = class {
     }
     this.isVideo = false;
     if (sampler) this.imageSampler = sampler;
-    this.createBindGroupForRender();
+    this.createBindGroupForRender(this.material?.matKey ?? this.material?.pipelineKey, true);
   }
   changeMaterial(newType = "graph", graphShader) {
     this.material.fromGraph = graphShader;
@@ -9047,9 +9058,9 @@ var Materials = class {
     }
   }
   setupMaterialPBR(baseColorFactor, metallicFactor, roughnessFactor, effectMix = 0, lightingEnabled = 1, ambientColor = [1, 1, 1]) {
-    if (!metallicFactor) metallicFactor = 0.5;
+    if (metallicFactor === void 0 || metallicFactor === null) metallicFactor = 0.5;
     if (!baseColorFactor) baseColorFactor = [0.5, 0.5, 0.5, 1];
-    if (!roughnessFactor) roughnessFactor = 0.5;
+    if (roughnessFactor === void 0 || roughnessFactor === null) roughnessFactor = 0.5;
     const materialArray = new Float32Array([
       ...baseColorFactor,
       // 4 floats
@@ -9109,13 +9120,11 @@ var Materials = class {
     this.device.queue.writeBuffer(this.postFXModeBuffer, 0, arrayBuffer);
   }
   async loadTex0(texturesPaths) {
-    return new Promise(async (resolve) => {
-      const path2 = texturesPaths[0];
-      const { texture, sampler } = await this.textureCache.get(path2, this.getFormat(), false, MEConfig.gpuCapabilities.isEnabled("texture-compression-bc"));
-      this.texture0 = texture;
-      this.sampler = sampler;
-      resolve(this);
-    });
+    const path2 = texturesPaths[0];
+    const { texture, sampler } = await this.textureCache.get(path2, this.getFormat(), false, MEConfig.gpuCapabilities.isEnabled("texture-compression-bc"));
+    this.texture0 = texture;
+    this.sampler = sampler;
+    return this;
   }
   async loadEnvMap(texturesPaths, isEnvMap = false) {
     const path2 = texturesPaths[1] || texturesPaths[0];
@@ -9325,15 +9334,37 @@ var Materials = class {
     const texIndex = texInfo.index;
     return this.glb.glbTextures[texIndex].createView();
   }
-  createBindGroupForRender(key) {
-    let textureResource = this.texture0.createView();
+  createBindGroupForRender(key, forceNew = false) {
+    const baseTexture = this.texture0 || this.defaultBaseTexture;
+    let textureResource = baseTexture.createView();
+    let metallicRoughnessTextureView = this.metallicRoughnessTextureView;
+    let normalTextureView = this.normalTextureView;
+    let imageSampler = this.imageSampler;
+    let metallicRoughnessSampler = this.metallicRoughnessSampler;
+    let normalSampler = this.normalSampler;
+    const glbMaterial = this.skinnedNode?.mesh?.primitives?.[this.primitiveIndex]?.material;
     if (this.material.useTextureFromGlb === true) {
-      const material = this.skinnedNode.mesh.primitives[0].material;
-      textureResource = material.baseColorTexture.imageView;
+      if (glbMaterial) {
+        textureResource = glbMaterial.baseColorTexture?.imageView ?? this.defaultBaseTexture.createView();
+        metallicRoughnessTextureView = glbMaterial.metallicRoughnessTexture?.linearImageView ?? this.metallicRoughnessTextureView;
+        normalTextureView = glbMaterial.normalTexture?.linearImageView ?? this.normalTextureView;
+        imageSampler = glbMaterial.baseColorTexture?.sampler ?? imageSampler;
+        metallicRoughnessSampler = glbMaterial.metallicRoughnessTexture?.sampler ?? metallicRoughnessSampler;
+        normalSampler = glbMaterial.normalTexture?.sampler ?? normalSampler;
+        const params = this._materialParams;
+        this.setupMaterialPBR(
+          glbMaterial.baseColorFactor,
+          glbMaterial.metallicFactor,
+          glbMaterial.roughnessFactor,
+          params.effectMix,
+          params.lightingEnabled,
+          params.ambientColor
+        );
+      }
     }
     if (this.isVideo == true) return;
     key = JSON.stringify(key);
-    if (typeof this.material.share !== "undefined" && this.material.share == true) {
+    if (this.material.useTextureFromGlb !== true && !forceNew && typeof this.material.share !== "undefined" && this.material.share == true) {
       if (!this.materialBindGroupCache._cache.has(key)) {
         this.materialBindGroupCache._cache.set(
           key,
@@ -9342,12 +9373,12 @@ var Materials = class {
             layout: this.materialBGL,
             entries: [
               { binding: 0, resource: textureResource },
-              { binding: 1, resource: this.imageSampler },
-              { binding: 2, resource: this.metallicRoughnessTextureView },
-              { binding: 3, resource: this.metallicRoughnessSampler },
+              { binding: 1, resource: imageSampler },
+              { binding: 2, resource: metallicRoughnessTextureView },
+              { binding: 3, resource: metallicRoughnessSampler },
               { binding: 4, resource: { buffer: this.materialPBRBuffer } },
-              { binding: 5, resource: this.normalTextureView },
-              { binding: 6, resource: this.normalSampler }
+              { binding: 5, resource: normalTextureView },
+              { binding: 6, resource: normalSampler }
             ]
           })
         );
@@ -9361,12 +9392,12 @@ var Materials = class {
         layout: this.materialBGL,
         entries: [
           { binding: 0, resource: textureResource },
-          { binding: 1, resource: this.imageSampler },
-          { binding: 2, resource: this.metallicRoughnessTextureView },
-          { binding: 3, resource: this.metallicRoughnessSampler },
+          { binding: 1, resource: imageSampler },
+          { binding: 2, resource: metallicRoughnessTextureView },
+          { binding: 3, resource: metallicRoughnessSampler },
           { binding: 4, resource: { buffer: this.materialPBRBuffer } },
-          { binding: 5, resource: this.normalTextureView },
-          { binding: 6, resource: this.normalSampler }
+          { binding: 5, resource: normalTextureView },
+          { binding: 6, resource: normalSampler }
         ]
       });
     }
@@ -11173,6 +11204,20 @@ var GeometryFactory = class _GeometryFactory {
     switch (type2) {
       case "heightfield":
         return _GeometryFactory.heightfield(options2.heightData, options2.columns, options2.rows, options2.elementSize || 1);
+      case "terrain":
+        return _GeometryFactory.createTerrain(options2.preset || "rollingHills", options2);
+      case "rollingHills":
+        return _GeometryFactory.createRollingHills(options2);
+      case "halfPipe":
+        return _GeometryFactory.createHalfPipe(options2);
+      case "bigHill":
+        return _GeometryFactory.createBigHill(options2);
+      case "valley":
+        return _GeometryFactory.createValley(options2);
+      case "ridge":
+        return _GeometryFactory.createRidge(options2);
+      case "crater":
+        return _GeometryFactory.createCrater(options2);
       case "quad":
         return _GeometryFactory.quad(size2);
       case "cube":
@@ -11268,6 +11313,115 @@ var GeometryFactory = class _GeometryFactory {
       }
     }
     return { positions, uvs, indices };
+  }
+  /**
+   * Procedural heightmap presets.
+   * All presets return standard heightfield geometry: positions, uvs and indices.
+   * options: columns, rows, elementSize, baseHeight, heightScale, seed-independent shape controls.
+   */
+  static createTerrain(type2 = "rollingHills", options2 = {}) {
+    const columns = options2.columns || 65;
+    const rows = options2.rows || 65;
+    const elementSize = options2.elementSize ?? 2;
+    const baseHeight = options2.baseHeight ?? 2.5;
+    const heightScale = options2.heightScale ?? 1;
+    if (!Number.isInteger(columns) || !Number.isInteger(rows) || columns < 2 || rows < 2) {
+      throw new RangeError("Terrain columns and rows must be integers >= 2");
+    }
+    if (columns * rows > 65535) {
+      throw new RangeError("Terrain must contain <= 65535 vertices for uint16 heightfield indices");
+    }
+    const heights = new Float32Array(columns * rows);
+    const maxX = (columns - 1) * 0.5;
+    const maxZ = (rows - 1) * 0.5;
+    const smooth = (a, b, x2) => {
+      const t2 = Math.max(0, Math.min(1, (x2 - a) / (b - a)));
+      return t2 * t2 * (3 - 2 * t2);
+    };
+    const gauss = (x2, z, cx, cz, sx, sz) => {
+      const dx = (x2 - cx) / sx, dz = (z - cz) / sz;
+      return Math.exp(-(dx * dx + dz * dz) * 0.5);
+    };
+    for (let z = 0; z < rows; z++) {
+      for (let x2 = 0; x2 < columns; x2++) {
+        const nx = (x2 - maxX) / maxX;
+        const nz = (z - maxZ) / maxZ;
+        const radial = Math.sqrt(nx * nx + nz * nz);
+        let h = 0;
+        switch (type2) {
+          case "rollingHills":
+          case "hills":
+            h = Math.sin(nx * 5.2) * Math.cos(nz * 4.4) * 1.15 + Math.sin((nx + nz) * 3.1) * 0.55 + Math.max(0, 1 - radial * radial) * 0.8;
+            break;
+          case "halfPipe": {
+            const edge = Math.abs(nx);
+            const bowl = Math.pow(Math.min(1, edge), 1.75);
+            const wall = smooth(options2.wallStart ?? 0.48, options2.wallEnd ?? 0.9, edge);
+            h = bowl * (options2.depth ?? 3.2) + wall * (options2.wallHeight ?? 1.4);
+            h += Math.sin(nz * 5 + nx * 2) * 0.08;
+            break;
+          }
+          case "bigHill":
+          case "mountain": {
+            const peak = gauss(nx, nz, options2.peakX ?? 0, options2.peakZ ?? 0, options2.width ?? 0.34, options2.depth ?? 0.34);
+            const shoulder = gauss(nx, nz, options2.peakX ?? 0, options2.peakZ ?? 0, 0.68, 0.62);
+            h = peak * (options2.height ?? 7.5) + shoulder * 1.25;
+            h += Math.sin(nx * 10 + nz * 4) * Math.cos(nz * 8) * peak * 0.35;
+            break;
+          }
+          case "valley": {
+            const valleyWidth = options2.valleyWidth ?? 0.24;
+            const ridgeL = gauss(nx, nz, -0.62, 0, 0.36, 0.95);
+            const ridgeR = gauss(nx, nz, 0.62, 0, 0.36, 0.95);
+            const valley = gauss(nx, nz, 0, 0, valleyWidth, 0.95);
+            h = (ridgeL + ridgeR) * (options2.ridgeHeight ?? 4.5) - valley * (options2.valleyDepth ?? 1.2);
+            h += Math.sin(nz * 6 + nx * 2) * 0.22;
+            break;
+          }
+          case "ridge": {
+            const ridgeLine = Math.sin(nz * (options2.winding ?? 2.4)) * 0.28;
+            const distance2 = Math.abs(nx - ridgeLine);
+            h = Math.exp(-distance2 * (options2.sharpness ?? 10)) * (options2.height ?? 5);
+            h += Math.sin(nz * 9) * Math.exp(-distance2 * 4) * 0.35;
+            break;
+          }
+          case "crater": {
+            const radius = options2.radius ?? 0.48;
+            const rim = Math.exp(-Math.pow((radial - radius) / (options2.rimWidth ?? 0.09), 2)) * (options2.rimHeight ?? 2.4);
+            const basin = -Math.exp(-Math.pow(radial / (radius * 0.72), 2)) * (options2.craterDepth ?? 2.2);
+            h = rim + basin + gauss(nx, nz, 0, 0, 0.95, 0.95) * 0.4;
+            break;
+          }
+          default:
+            throw new Error(`Unknown terrain preset: ${type2}`);
+        }
+        heights[z * columns + x2] = baseHeight + h * heightScale;
+      }
+    }
+    const geometry = _GeometryFactory.heightfield(heights, columns, rows, elementSize);
+    geometry.heightData = heights;
+    geometry.columns = columns;
+    geometry.rows = rows;
+    geometry.elementSize = elementSize;
+    return geometry;
+  }
+  static createRollingHills(options2 = {}) {
+    return _GeometryFactory.createTerrain("rollingHills", options2);
+  }
+  static createHalfPipe(options2 = {}) {
+    return _GeometryFactory.createTerrain("halfPipe", options2);
+  }
+  static createBigHill(options2 = {}) {
+    return _GeometryFactory.createTerrain("bigHill", options2);
+  }
+  static createValley(options2 = {}) {
+    return _GeometryFactory.createTerrain("valley", options2);
+  }
+  static createRidge(options2 = {}) {
+    return _GeometryFactory.createTerrain("ridge", options2);
+  }
+  static createCrater(options2 = {}) {
+    return _GeometryFactory.createTerrain("crater", options2);
   }
   static computeFlatNormals(positions, indices) {
     const normals = new Float32Array(positions.length);
@@ -14616,7 +14770,7 @@ var MEMeshObj = class extends Materials {
         });
       });
     };
-    this.runProgram(o2).then((o_) => {
+    this.ready = this.runProgram(o2).then((o_) => {
       this.context.configure({
         device: this.device,
         format: this.presentationFormat,
@@ -14998,7 +15152,7 @@ var MEMeshObj = class extends Materials {
       this.done = true;
       this.updateModelUniformBuffer();
       if (this.texturesPaths.length > 1 && this.material.type == "mirror") {
-        this.loadEnvMap(this.texturesPaths, true).then((envTexture) => {
+        this._envMapReady = this.loadEnvMap(this.texturesPaths, true).then((envTexture) => {
           try {
             this.envMapParams.envTexture = envTexture;
           } catch (err) {
@@ -15017,10 +15171,14 @@ var MEMeshObj = class extends Materials {
           console.log("Err[create pipeline]:", err);
         }
       }
-    }).then(() => {
+    }).then(async () => {
+      if (this._envMapReady) await this._envMapReady;
       if (typeof this.objAnim !== "undefined" && this.objAnim !== null) {
         this.updateMeshListBuffers();
       }
+      return this;
+    });
+    this.ready.catch(() => {
     });
   }
   setUVScale(x2, y2 = x2) {
@@ -16245,6 +16403,7 @@ struct VertexAnimParams {
 @group(2) @binding(2) var<uniform> vertexAnim: VertexAnimParams;
 @group(2) @binding(3) var<uniform> morphBlend: f32;
 @group(2) @binding(4) var<storage, read> clothBuffer: array<vec4f>;
+@group(2) @binding(5) var<uniform> uvScale: vec2f;
 
 const ANIM_WAVE: u32 = 1u;
 const ANIM_WIND: u32 = 2u;
@@ -16258,6 +16417,7 @@ struct VertexInput {
   @location(0) position:  vec3f,
   @location(1) normal:    vec3f,
   @location(2) uv:        vec2f,
+  @location(3) color:      vec4f,
   @location(6) positionB: vec3f,
   @location(7) normalB:   vec3f,
 };
@@ -16267,6 +16427,7 @@ struct VertexOutput {
   @location(1) fragPos:   vec3f,
   @location(2) fragNorm:  vec3f,
   @location(3) uv:        vec2f,
+  @location(4) vertexColor: vec4f,
   @builtin(position) Position: vec4f,
 }
 
@@ -16355,7 +16516,8 @@ fn main(@builtin(vertex_index) vertexIndex: u32, input: VertexInput) -> VertexOu
     output.shadowPos = scene.lightViewProjMatrix * worldPos;
     // output.fragNorm  = norm;
     output.fragNorm  = normalize(normalMatrix*blendedNormal);
-    output.uv        = input.uv;
+    output.uv        = input.uv * uvScale;
+    output.vertexColor = input.color;
     return output;
   }
 
@@ -16381,7 +16543,8 @@ fn main(@builtin(vertex_index) vertexIndex: u32, input: VertexInput) -> VertexOu
   output.fragPos   = worldPos.xyz;
   output.shadowPos = scene.lightViewProjMatrix * worldPos;
   output.fragNorm  = normalize(normalMatrix * blendedNormal);
-  output.uv        = input.uv;
+  output.uv        = input.uv * uvScale;
+  output.vertexColor = input.color;
 
   return output;
 }
@@ -16747,7 +16910,10 @@ var SpotLight = class {
         // vertexAnim
         { binding: 3, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } },
         // morphBlend
-        { binding: 4, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } }
+        { binding: 4, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },
+        // Procedural meshes carry UV scale at binding 5; keep the morph shadow
+        // layout compatible with their model bind group.
+        { binding: 5, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } }
       ]
     });
     this.shadowPipeline = this.device.createRenderPipeline({
@@ -19871,6 +20037,11 @@ var GLTFTextureFilter = {
   NEAREST_MIPMAP_LINEAR: 9986,
   LINEAR_MIPMAP_LINEAR: 9987
 };
+var GLTFTextureWrap = {
+  REPEAT: 10497,
+  CLAMP_TO_EDGE: 33071,
+  MIRRORED_REPEAT: 33648
+};
 function alignTo(val, align) {
   return Math.floor((val + align - 1) / align) * align;
 }
@@ -20077,6 +20248,8 @@ var GLTFMaterial = class {
   constructor(material, textures) {
     this.baseColorFactor = [1, 1, 1, 1];
     this.baseColorTexture = null;
+    this.metallicRoughnessTexture = null;
+    this.normalTexture = null;
     this.emissiveFactor = [0, 0, 0, 1];
     this.metallicFactor = 1;
     this.roughnessFactor = 1;
@@ -20087,6 +20260,9 @@ var GLTFMaterial = class {
       }
       if (pbr["baseColorTexture"] !== void 0) {
         this.baseColorTexture = textures[pbr["baseColorTexture"]["index"]];
+      }
+      if (pbr["metallicRoughnessTexture"] !== void 0) {
+        this.metallicRoughnessTexture = textures[pbr["metallicRoughnessTexture"]["index"]];
       }
       if (pbr["metallicFactor"] !== void 0) {
         this.metallicFactor = pbr["metallicFactor"];
@@ -20099,6 +20275,9 @@ var GLTFMaterial = class {
       this.emissiveFactor[0] = material["emissiveFactor"][0];
       this.emissiveFactor[1] = material["emissiveFactor"][1];
       this.emissiveFactor[2] = material["emissiveFactor"][2];
+    }
+    if (material["normalTexture"] !== void 0) {
+      this.normalTexture = textures[material["normalTexture"]["index"]];
     }
     this.gpuBuffer = null;
     this.bindGroupLayout = null;
@@ -20142,13 +20321,31 @@ var GLTFMaterial = class {
 };
 var GLTFSampler = class {
   constructor(sampler, device2) {
-    var magFilter = sampler["magFilter"] === void 0 || sampler["magFilter"] == GLTFTextureFilter.LINEAR ? "linear" : "nearest";
-    var minFilter = sampler["minFilter"] === void 0 || sampler["minFilter"] == GLTFTextureFilter.LINEAR ? "linear" : "nearest";
+    const magFilter = sampler.magFilter === GLTFTextureFilter.NEAREST ? "nearest" : "linear";
+    let minFilter = "linear";
+    let mipmapFilter = "nearest";
+    switch (sampler.minFilter) {
+      case GLTFTextureFilter.NEAREST:
+      case GLTFTextureFilter.NEAREST_MIPMAP_NEAREST:
+        minFilter = "nearest";
+        break;
+      case GLTFTextureFilter.LINEAR_MIPMAP_NEAREST:
+        minFilter = "linear";
+        break;
+      case GLTFTextureFilter.NEAREST_MIPMAP_LINEAR:
+        minFilter = "nearest";
+        mipmapFilter = "linear";
+        break;
+      case GLTFTextureFilter.LINEAR_MIPMAP_LINEAR:
+        minFilter = "linear";
+        mipmapFilter = "linear";
+        break;
+    }
     var wrapS = "repeat";
     if (sampler["wrapS"] !== void 0) {
-      if (sampler["wrapS"] == GLTFTextureFilter.REPEAT) {
+      if (sampler["wrapS"] == GLTFTextureWrap.REPEAT) {
         wrapS = "repeat";
-      } else if (sampler["wrapS"] == GLTFTextureFilter.CLAMP_TO_EDGE) {
+      } else if (sampler["wrapS"] == GLTFTextureWrap.CLAMP_TO_EDGE) {
         wrapS = "clamp-to-edge";
       } else {
         wrapS = "mirror-repeat";
@@ -20156,9 +20353,9 @@ var GLTFSampler = class {
     }
     var wrapT = "repeat";
     if (sampler["wrapT"] !== void 0) {
-      if (sampler["wrapT"] == GLTFTextureFilter.REPEAT) {
+      if (sampler["wrapT"] == GLTFTextureWrap.REPEAT) {
         wrapT = "repeat";
-      } else if (sampler["wrapT"] == GLTFTextureFilter.CLAMP_TO_EDGE) {
+      } else if (sampler["wrapT"] == GLTFTextureWrap.CLAMP_TO_EDGE) {
         wrapT = "clamp-to-edge";
       } else {
         wrapT = "mirror-repeat";
@@ -20167,6 +20364,7 @@ var GLTFSampler = class {
     this.sampler = device2.createSampler({
       magFilter,
       minFilter,
+      mipmapFilter,
       addressModeU: wrapS,
       addressModeV: wrapT
     });
@@ -20178,6 +20376,7 @@ var GLTFTexture = class {
     this.sampler = sampler.sampler;
     this.image = image;
     this.imageView = image.createView();
+    this.linearImageView = image.createView({ format: "rgba8unorm" });
   }
 };
 var GLBModel = class {
@@ -20215,11 +20414,12 @@ async function uploadGLBModel(buffer, device2) {
         glbBuffer,
         glbJsonData.bufferViews[imgJson.bufferView]
       );
-      const blob = new Blob([view.buffer], { type: imgJson["mime/type"] });
+      const blob = new Blob([view.buffer], { type: imgJson.mimeType });
       const img = await createImageBitmap(blob);
       const gpuImg = device2.createTexture({
         size: [img.width, img.height, 1],
         format: "rgba8unorm-srgb",
+        viewFormats: ["rgba8unorm"],
         usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT
       });
       device2.queue.copyExternalImageToTexture(
@@ -20235,9 +20435,14 @@ async function uploadGLBModel(buffer, device2) {
   const samplers = (glbJsonData.samplers || []).map(
     (s) => new GLTFSampler(s, device2)
   );
-  const textures = (glbJsonData.textures || []).map((tex) => {
+  const textures = (glbJsonData.textures || []).map((tex, textureIndex) => {
     const sampler = tex.sampler !== void 0 ? samplers[tex.sampler] : defaultSampler;
-    return new GLTFTexture(sampler, images[tex.source]);
+    const sourceIndex = tex.source ?? tex.extensions?.EXT_texture_webp?.source;
+    const image = images[sourceIndex];
+    if (!image) {
+      throw new Error(`GLB texture ${textureIndex} has no supported image source`);
+    }
+    return new GLTFTexture(sampler, image);
   });
   const defaultMaterial = new GLTFMaterial({});
   const materials = (glbJsonData.materials || []).map(
@@ -21098,7 +21303,7 @@ fn main(input: FragmentInput) -> FragOut {
       lightContribution += contrib * visibility;
   }
   let texColor = textureSample(meshTexture, meshSampler, input.uv);
-  var finalColor = texColor.rgb * ( material.ambientColor + scene.globalAmbient + lightContribution);
+  var finalColor = materialData.baseColor * ( material.ambientColor + scene.globalAmbient + lightContribution);
   finalColor *= input.colorMult.rgb;
   let N = normalize(input.fragNorm);
   let V = normalize(scene.cameraPos - input.fragPos);
@@ -21389,7 +21594,7 @@ fn main(input: FragmentInput) -> FragOut {
                     mix(vec3f(0.04), vec3f(1.0), vec3f(materialData.metallic)));
   let texColor   = textureSample(meshTexture, meshSampler, input.uv);
   // var finalColor = texColor.rgb * (scene.globalAmbient + lightContribution);
-  var finalColor = texColor.rgb * ( material.ambientColor + scene.globalAmbient + lightContribution);
+  var finalColor = materialData.baseColor * ( material.ambientColor + scene.globalAmbient + lightContribution);
 
   finalColor = mix(envColor, finalColor, mirrorParams.baseColorMix);
   finalColor = mix(finalColor, envColor, envFresn * mirrorParams.reflectivity);
@@ -21461,6 +21666,7 @@ var MaterialsInstanced = class {
       { bytesPerRow: 4 },
       [1, 1, 1]
     );
+    this.defaultBaseTexture = mrDummyTex;
     this.metallicRoughnessTextureView = mrDummyTex.createView();
     this.metallicRoughnessSampler = this.device.createSampler({
       magFilter: "linear",
@@ -21488,35 +21694,23 @@ var MaterialsInstanced = class {
     ]);
     this.device.queue.writeBuffer(this.materialPBRBuffer, 0, materialArray.buffer);
     this._materialParams = { baseColorFactor, metallicFactor, roughnessFactor, effectMix, lightingEnabled, ambientColor };
-    if (this.material.type == "normalmap") {
-      const normalTexInfo = this.glb.glbJsonData.materials[0].normalTexture;
-      if (normalTexInfo) {
-        const tex = this.glb.glbJsonData.glbTextures[normalTexInfo.index];
-        this.normalTextureView = tex.createView();
-        this.normalSampler = this.device.createSampler({
-          magFilter: "linear",
-          minFilter: "linear"
-        });
-      }
-    } else {
-      this.normalDummyTex = device2.createTexture({
-        size: [1, 1, 1],
-        format: "rgba8unorm",
-        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
-      });
-      const neutralNormal = new Uint8Array([128, 128, 255, 255]);
-      this.device.queue.writeTexture(
-        { texture: this.normalDummyTex },
-        neutralNormal,
-        { bytesPerRow: 4 },
-        [1, 1, 1]
-      );
-      this.normalTextureView = this.normalDummyTex.createView();
-      this.normalSampler = this.device.createSampler({
-        magFilter: "linear",
-        minFilter: "linear"
-      });
-    }
+    this.normalDummyTex = device2.createTexture({
+      size: [1, 1, 1],
+      format: "rgba8unorm",
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
+    });
+    const neutralNormal = new Uint8Array([128, 128, 255, 255]);
+    this.device.queue.writeTexture(
+      { texture: this.normalDummyTex },
+      neutralNormal,
+      { bytesPerRow: 4 },
+      [1, 1, 1]
+    );
+    this.normalTextureView = this.normalDummyTex.createView();
+    this.normalSampler = this.device.createSampler({
+      magFilter: "linear",
+      minFilter: "linear"
+    });
     if (this.material.type == "water") {
       this.createBufferForWater();
     }
@@ -21735,9 +21929,9 @@ var MaterialsInstanced = class {
     }
   }
   setupMaterialPBR(baseColorFactor, metallicFactor, roughnessFactor, effectMix = 0, lightingEnabled = 1, ambientColor = [1, 1, 1]) {
-    if (!metallicFactor) metallicFactor = 0.5;
+    if (metallicFactor === void 0 || metallicFactor === null) metallicFactor = 0.5;
     if (!baseColorFactor) baseColorFactor = [0.5, 0.5, 0.5, 1];
-    if (!roughnessFactor) roughnessFactor = 0.5;
+    if (roughnessFactor === void 0 || roughnessFactor === null) roughnessFactor = 0.5;
     const materialArray = new Float32Array([
       ...baseColorFactor,
       // 4 floats
@@ -21933,13 +22127,35 @@ var MaterialsInstanced = class {
     return this.glb.glbTextures[texIndex].createView();
   }
   createBindGroupForRender(key) {
-    let textureResource = this.texture0.createView();
+    const baseTexture = this.texture0 || this.defaultBaseTexture;
+    let textureResource = baseTexture.createView();
+    let metallicRoughnessTextureView = this.metallicRoughnessTextureView;
+    let normalTextureView = this.normalTextureView;
+    let imageSampler = this.imageSampler;
+    let metallicRoughnessSampler = this.metallicRoughnessSampler;
+    let normalSampler = this.normalSampler;
+    const glbMaterial = this.skinnedNode?.mesh?.primitives?.[this.primitiveIndex]?.material;
     if (this.material.useTextureFromGlb === true) {
-      const material = this.skinnedNode.mesh.primitives[0].material;
-      textureResource = material.baseColorTexture.imageView;
+      if (glbMaterial) {
+        textureResource = glbMaterial.baseColorTexture?.imageView ?? this.defaultBaseTexture.createView();
+        metallicRoughnessTextureView = glbMaterial.metallicRoughnessTexture?.linearImageView ?? this.metallicRoughnessTextureView;
+        normalTextureView = glbMaterial.normalTexture?.linearImageView ?? this.normalTextureView;
+        imageSampler = glbMaterial.baseColorTexture?.sampler ?? imageSampler;
+        metallicRoughnessSampler = glbMaterial.metallicRoughnessTexture?.sampler ?? metallicRoughnessSampler;
+        normalSampler = glbMaterial.normalTexture?.sampler ?? normalSampler;
+        const params = this._materialParams;
+        this.setupMaterialPBR(
+          glbMaterial.baseColorFactor,
+          glbMaterial.metallicFactor,
+          glbMaterial.roughnessFactor,
+          params.effectMix,
+          params.lightingEnabled,
+          params.ambientColor
+        );
+      }
     }
     key = JSON.stringify(key);
-    if (typeof this.material.share !== "undefined" && this.material.share == true) {
+    if (this.material.useTextureFromGlb !== true && typeof this.material.share !== "undefined" && this.material.share == true) {
       if (!this.materialBindGroupCache._cache.has(key)) {
         this.materialBindGroupCache._cache.set(
           key,
@@ -21947,12 +22163,12 @@ var MaterialsInstanced = class {
             layout: this.materialBGL,
             entries: [
               { binding: 0, resource: textureResource },
-              { binding: 1, resource: this.imageSampler },
-              { binding: 2, resource: this.metallicRoughnessTextureView },
-              { binding: 3, resource: this.metallicRoughnessSampler },
+              { binding: 1, resource: imageSampler },
+              { binding: 2, resource: metallicRoughnessTextureView },
+              { binding: 3, resource: metallicRoughnessSampler },
               { binding: 4, resource: { buffer: this.materialPBRBuffer } },
-              { binding: 5, resource: this.normalTextureView },
-              { binding: 6, resource: this.normalSampler }
+              { binding: 5, resource: normalTextureView },
+              { binding: 6, resource: normalSampler }
             ]
           })
         );
@@ -21964,12 +22180,12 @@ var MaterialsInstanced = class {
           layout: this.materialBGL,
           entries: [
             { binding: 0, resource: textureResource },
-            { binding: 1, resource: this.imageSampler },
-            { binding: 2, resource: this.metallicRoughnessTextureView },
-            { binding: 3, resource: this.metallicRoughnessSampler },
+            { binding: 1, resource: imageSampler },
+            { binding: 2, resource: metallicRoughnessTextureView },
+            { binding: 3, resource: metallicRoughnessSampler },
             { binding: 4, resource: { buffer: this.materialPBRBuffer } },
-            { binding: 5, resource: this.normalTextureView },
-            { binding: 6, resource: this.normalSampler }
+            { binding: 5, resource: normalTextureView },
+            { binding: 6, resource: normalSampler }
           ]
         });
       }
@@ -21979,12 +22195,12 @@ var MaterialsInstanced = class {
         layout: this.materialBGL,
         entries: [
           { binding: 0, resource: textureResource },
-          { binding: 1, resource: this.imageSampler },
-          { binding: 2, resource: this.metallicRoughnessTextureView },
-          { binding: 3, resource: this.metallicRoughnessSampler },
+          { binding: 1, resource: imageSampler },
+          { binding: 2, resource: metallicRoughnessTextureView },
+          { binding: 3, resource: metallicRoughnessSampler },
           { binding: 4, resource: { buffer: this.materialPBRBuffer } },
-          { binding: 5, resource: this.normalTextureView },
-          { binding: 6, resource: this.normalSampler }
+          { binding: 5, resource: normalTextureView },
+          { binding: 6, resource: normalSampler }
         ]
       });
     }
@@ -23648,7 +23864,7 @@ var MEMeshObjInstances = class extends MaterialsInstanced {
         });
       });
     };
-    this.runProgram().then(() => {
+    this.ready = this.runProgram().then(() => {
       this.context.configure({
         device: this.device,
         format: this.presentationFormat,
@@ -24202,6 +24418,9 @@ var MEMeshObjInstances = class extends MaterialsInstanced {
       if (typeof this.objAnim !== "undefined" && this.objAnim !== null) {
         this.updateMeshListBuffers();
       }
+      return this;
+    });
+    this.ready.catch(() => {
     });
   }
   setUVScale(x2, y2 = x2) {
@@ -28864,6 +29083,7 @@ var FluxCodexVertex = class {
     <hr>
     <span>Scene</span>
     <button onclick="app.editor.fluxCodexVertex.addNode('getSceneObject')">Get Scene Object</button>
+    <button onclick="app.editor.fluxCodexVertex.addNode('getRuntimeSceneObject')">Get Runtime Scene Object</button>
     <button onclick="app.editor.fluxCodexVertex.addNode('getSceneLight')">Get Scene Light</button>
     <button onclick="app.editor.fluxCodexVertex.addNode('getObjectAnimation')">Get Object Animation</button>
     <button onclick="app.editor.fluxCodexVertex.addNode('setPosition')">Set Position</button>
@@ -28881,6 +29101,7 @@ var FluxCodexVertex = class {
     <button onclick="app.editor.fluxCodexVertex.addNode('setRotateZ')">Set RotateZ</button>
     <button onclick="app.editor.fluxCodexVertex.addNode('setTexture')">Set Texture</button>
     <button onclick="app.editor.fluxCodexVertex.addNode('onTargetPositionReach')">onTargetPositionReach</button>
+    <button onclick="app.editor.fluxCodexVertex.addNode('bindTargetPositionReach')">Bind Target Position Reach</button>
     <button onclick="app.editor.fluxCodexVertex.addNode('dynamicFunction')">Function Dinamic</button>
     <button onclick="app.editor.fluxCodexVertex.addNode('refFunction')">Function by Ref</button>
     <button onclick="app.editor.fluxCodexVertex.addNode('getSubObject')">Get Sub Object</button>
@@ -30171,7 +30392,9 @@ var FluxCodexVertex = class {
           { name: "delay", type: "number" }
         ],
         outputs: [
-          { name: "execOut", type: "action" }
+          { name: "execOut", type: "action" },
+          { name: "complete", type: "action" },
+          { name: "objects", type: "any" }
         ],
         fields: [
           { key: "material", value: "standard" },
@@ -31178,6 +31401,22 @@ var FluxCodexVertex = class {
         accessObjectLiteral: "window.app?.mainRenderBundle",
         exposeProps: ["name", "position", "rotation", "scale"]
       }),
+      getRuntimeSceneObject: (id2, x2, y2) => ({
+        noExec: true,
+        id: id2,
+        title: "Get Runtime Scene Object",
+        x: x2,
+        y: y2,
+        category: "scene",
+        inputs: [{ name: "objectName", type: "string" }],
+        outputs: [
+          { name: "object", type: "object" },
+          { name: "position", type: "object" },
+          { name: "name", type: "string" }
+        ],
+        fields: [{ key: "objectName", value: "" }],
+        builtIn: true
+      }),
       getShaderGraph: (id2, x2, y2) => ({
         noExec: true,
         id: id2,
@@ -31658,6 +31897,22 @@ var FluxCodexVertex = class {
         outputs: [{ name: "exec", type: "action" }],
         _listenerAttached: false
       }),
+      bindTargetPositionReach: (id2, x2, y2) => ({
+        id: id2,
+        x: x2,
+        y: y2,
+        title: "Bind Target Position Reach",
+        category: "action",
+        inputs: [
+          { name: "exec", type: "action" },
+          { name: "position", type: "object" }
+        ],
+        outputs: [
+          { name: "execOut", type: "action" },
+          { name: "reached", type: "action" }
+        ],
+        _listenerAttached: false
+      }),
       fetch: (id2, x2, y2) => ({
         id: id2,
         title: "Fetch",
@@ -32081,6 +32336,7 @@ LIST OF INTEREST OBJECT:
     if (node2.title === "On Key" && pinName == "keyCode") return node2.lastKey;
     if (node2.title === "Generator Pyramid" && pinName == "objectNames") return node2._returnCache;
     if (node2.title === "Generator Wall" && pinName == "objectNames") return node2._returnCache;
+    if (node2.title === "Generator" && pinName === "objects") return node2._returnCache;
     if (node2.title === "Audio Reactive Node") {
       if (pinName === "low") {
         return node2._returnCache[0];
@@ -32158,6 +32414,20 @@ LIST OF INTEREST OBJECT:
     if (field) return field.value;
     const inputPin = node2.inputs?.find((p) => p.name === pinName);
     if (inputPin) return inputPin.default ?? 0;
+    if (node2.title === "Get Runtime Scene Object") {
+      const nameLink = this.links.find(
+        (l) => l.to.node === nodeId2 && l.to.pin === "objectName"
+      );
+      const nameField = node2.fields?.find((f) => f.key === "objectName");
+      const objectName2 = nameLink ? this.getValue(nameLink.from.node, nameLink.from.pin, visited) : nameField?.value;
+      if (!objectName2 || !app?.getSceneObjectByName) return void 0;
+      const runtimeObject = app.getSceneObjectByName(objectName2);
+      if (!runtimeObject) return void 0;
+      if (pinName === "object") return runtimeObject;
+      if (pinName === "position") return runtimeObject.position;
+      if (pinName === "name") return runtimeObject.name;
+      return void 0;
+    }
     if (node2.title === "Get Scene Object" || node2.title === "Get Scene Animation" || node2.title === "Get Scene Light") {
       const objName = this._getSceneSelectedName(node2);
       if (!objName) return void 0;
@@ -32529,7 +32799,33 @@ LIST OF INTEREST OBJECT:
       n.finished = true;
       return;
     }
-    if (n.title === "On Target Position Reach") {
+    if (n.title === "Bind Target Position Reach") {
+      let pos2 = this.getValue(nodeId, "position");
+      if (pos2 && typeof pos2.onTargetPositionReach !== "function" && pos2.position) {
+        pos2 = pos2.position;
+      }
+      if (!pos2 || typeof pos2.onTargetPositionReach !== "function") {
+        console.warn("[Bind Target Position Reach] Expected a live Position reference.");
+        this.enqueueOutputs(n, "execOut");
+        return;
+      }
+      if (!n._boundPositions || typeof n._boundPositions.has !== "function") {
+        n._boundPositions = /* @__PURE__ */ new WeakSet();
+      }
+      if (!n._boundPositions.has(pos2)) {
+        const graph = this;
+        const previousHandler = pos2.onTargetPositionReach;
+        const handler = function(...args2) {
+          if (typeof previousHandler === "function") previousHandler.apply(this, args2);
+          graph.enqueueOutputs(n, "reached");
+        };
+        pos2.onTargetPositionReach = handler;
+        n._boundPositions.add(pos2);
+      }
+      n._listenerAttached = true;
+      this.enqueueOutputs(n, "execOut");
+      return;
+    } else if (n.title === "On Target Position Reach") {
       const pos2 = this.getValue(nodeId, "position");
       console.info("On Target Position Reach ", pos2);
       if (!pos2) return;
@@ -32708,7 +33004,16 @@ LIST OF INTEREST OBJECT:
         const createdField = n.fields.find((f) => f.key === "created");
         if (createdField.value == "false" || createdField.value == false) {
           console.log("!GEN! ONCE!");
-          app.physicsBodiesGenerator(mat, pos, rot, texturePath, name, geo, raycast, scale, sum, delay);
+          app.physicsBodiesGenerator(mat, pos, rot, texturePath, name, geo, raycast, scale, sum, delay).then(() => {
+            const generatedObjects = Array.from(
+              { length: Math.max(0, Number(sum) || 0) },
+              (_, index) => app.getSceneObjectByName(`${name}_${index}`)
+            ).filter(Boolean);
+            n._returnCache = generatedObjects;
+            this.enqueueOutputs(n, "complete");
+          }).catch((error) => {
+            console.error("[Generator] Runtime object generation failed:", error);
+          });
         }
         this.enqueueOutputs(n, "execOut");
         return;
@@ -33371,14 +33676,14 @@ LIST OF INTEREST OBJECT:
     } else if (n.title === "Translate By Y") {
       const pos2 = this.getValue(nodeId, "position");
       if (pos2?.translateByY) {
-        pos2.translateByX(this.getValue(nodeId, "y"));
+        pos2.translateByY(this.getValue(nodeId, "y"));
       }
       this.enqueueOutputs(n, "execOut");
       return;
     } else if (n.title === "Translate By Z") {
       const pos2 = this.getValue(nodeId, "position");
       if (pos2?.translateByZ) {
-        pos2.translateByX(this.getValue(nodeId, "z"));
+        pos2.translateByZ(this.getValue(nodeId, "z"));
       }
       this.enqueueOutputs(n, "execOut");
       return;
@@ -35644,7 +35949,6 @@ var Editor = class {
       <button class="btn4 btnLeftBox themePhysics" onclick="app.editor.fluxCodexVertex.addNode('setForceOnHit')">Set Force On Hit</button>
       <span>String Operations</span>
       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('startsWith')">Starts With</button>
-      <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('startsWith')">Starts With</button>
       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('endsWith')">Ends With</button>
       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('includes')">includes</button>
       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('toUpperCase')">toUpperCase</button>
@@ -35652,8 +35956,8 @@ var Editor = class {
       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('trim')">Trim</button>
       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('length')">Length</button>
       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('substring')">Substring</button>
-      <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('startsWith')">Replace</button>
-      <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('startsWith')">Split</button>
+      <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('replace')">Replace</button>
+      <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('split')">Split</button>
       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('concat')">Concat</button>
       <button class="btn4 btnLeftBox themeStrings" onclick="app.editor.fluxCodexVertex.addNode('isEmpty')">isEmpty</button>
 
@@ -36208,11 +36512,23 @@ var ProceduralMeshObj = class extends Materials {
     this.shadowsCast = true;
     this.sceneBGL = o2.sceneBGL;
     this.materialBGL = o2.materialBGL;
-    this.uniformBufferBindGroupLayout = o2.uniformBufferBindGroupLayout;
+    this.uniformBufferBindGroupLayout = this.device.createBindGroupLayout({
+      label: "proceduralMeshUniformBufferBindGroupLayout",
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } },
+        { binding: 1, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } },
+        { binding: 2, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } },
+        { binding: 3, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } },
+        { binding: 4, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },
+        { binding: 5, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } }
+      ]
+    });
     if (o2.physics.geometry !== "Cloth" && o2.physics.geometry !== "SoftBody") {
       this.dummyClothBuffer = o2.dummyClothBuffer;
     }
     this._o = o2;
+    this.vertexColorsEnabled = o2.vertexColorsEnabled !== false;
+    this.vertexColors = this.vertexColorsEnabled && (Array.isArray(o2.vertexColors) || ArrayBuffer.isView(o2.vertexColors)) ? Float32Array.from(o2.vertexColors) : null;
     if (o2.meshA && o2.meshB) {
       const pair = MeshMorpher.createMatchedPair(o2.meshA, o2.meshB, o2.resolutionU || 32, o2.resolutionV || 32);
       this.meshA = pair.meshA;
@@ -36224,6 +36540,9 @@ var ProceduralMeshObj = class extends Materials {
       this.meshA = this._loadGeometry(o2.geometryA);
       this.meshB = o2.geometryB ? this._loadGeometry(o2.geometryB) : this._loadGeometry(o2.geometryA);
       this._validateMorphCompatibility();
+    }
+    if (!Number.isInteger(this.vertexCount) && this.meshA) {
+      this.vertexCount = this.meshA.vertexCount;
     }
     this.morphBlend = o2.morphBlend ?? 0;
     this.morphAnimation = {
@@ -36277,6 +36596,7 @@ var ProceduralMeshObj = class extends Materials {
         frontFace: o2.primitive.frontFace ? o2.primitive.frontFace : "ccw"
       };
     }
+    this.texturesPaths = [];
     this.runProgram = () => {
       return new Promise(async (resolve) => {
         this.shadowDepthTextureSize = 512;
@@ -36436,6 +36756,16 @@ var ProceduralMeshObj = class extends Materials {
     this.normalBufferA = createBuffer(this.meshA.normals);
     this.normalBufferB = createBuffer(this.meshB.normals);
     this.uvBuffer = createBuffer(this.meshA.uvs);
+    const expectedColorLength = this.vertexCount * 4;
+    let vertexColors = this.vertexColors;
+    if (vertexColors && vertexColors.length !== expectedColorLength) {
+      throw new RangeError(`Procedural vertexColors must contain vertexCount * 4 values (expected ${expectedColorLength}, got ${vertexColors.length})`);
+    }
+    if (!vertexColors) {
+      vertexColors = new Float32Array(expectedColorLength);
+      vertexColors.fill(1);
+    }
+    this.vertexColorBuffer = createBuffer(vertexColors);
     this.indexCount = this.meshA.indices.length;
     this.indexBuffer = createBuffer(this.meshA.indices, GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST);
     const dummyJoints = new Uint32Array(this.vertexCount * 4).fill(0);
@@ -36452,8 +36782,10 @@ var ProceduralMeshObj = class extends Materials {
       // uv
       { arrayStride: 3 * 4, attributes: [{ shaderLocation: 6, offset: 0, format: "float32x3" }] },
       // posB
-      { arrayStride: 3 * 4, attributes: [{ shaderLocation: 7, offset: 0, format: "float32x3" }] }
+      { arrayStride: 3 * 4, attributes: [{ shaderLocation: 7, offset: 0, format: "float32x3" }] },
       // normalB
+      { arrayStride: 4 * 4, attributes: [{ shaderLocation: 3, offset: 0, format: "float32x4" }] }
+      // vertex color
     ];
   }
   _setupUniforms() {
@@ -36539,7 +36871,8 @@ var ProceduralMeshObj = class extends Materials {
         // vertexAnim
         { binding: 3, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } },
         // morphBlend
-        { binding: 4, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } }
+        { binding: 4, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage" } },
+        { binding: 5, visibility: GPUShaderStage.VERTEX, buffer: { type: "uniform" } }
       ]
     });
     this.shadowBindGroupLayout = this.device.createBindGroupLayout({
@@ -36702,12 +37035,14 @@ var ProceduralMeshObj = class extends Materials {
       size: 8,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
     });
+    this.device.queue.writeBuffer(this.uvScaleBuffer, 0, new Float32Array([1, 1]));
     const entries = [
       { binding: 0, resource: { buffer: this.modelUniformBuffer } },
       { binding: 1, resource: { buffer: this.bonesBuffer } },
       { binding: 2, resource: { buffer: this.vertexAnimBuffer } },
       { binding: 3, resource: { buffer: this.morphBlendBuffer } },
-      { binding: 4, resource: { buffer: this.vertexAnim.clothBuffer, offset: 0, size: this.vertexAnim.clothBuffer.size } }
+      { binding: 4, resource: { buffer: this.vertexAnim.clothBuffer, offset: 0, size: this.vertexAnim.clothBuffer.size } },
+      { binding: 5, resource: { buffer: this.uvScaleBuffer } }
     ];
     this.modelBindGroup = this.device.createBindGroup({
       label: "modelBindGroup mesh",
@@ -36723,9 +37058,9 @@ var ProceduralMeshObj = class extends Materials {
   setupPipeline() {
     const pm = PipelineManager.get();
     const vertexCode = this.vertexWGSL ? this.vertexWGSL : vertexMorphWGSL();
-    const fragmentCode = this.fragmentWGSL ? this.fragmentWGSL : this.isVideo == true ? fragmentVideoWGSL() : this.getMaterial();
+    const fragmentCode = this.fragmentWGSL ? this.fragmentWGSL : this.isVideo == true ? fragmentVideoWGSL() : this.vertexColorsEnabled && this.vertexColors && !this.vertexWGSL ? fragmentWGSLWithVertexColors() : this.getMaterial();
     const vertexId = this.vertexWGSL ? "custom_proc" : "proc_morph";
-    const fragmentId = this.fragmentWGSL ? "custom_frag" : this.isVideo == true ? "video" : this.material.type;
+    const fragmentId = this.fragmentWGSL ? "custom_frag" : this.isVideo == true ? "video" : this.vertexColorsEnabled && this.vertexColors && !this.vertexWGSL ? `${this.material.type}_vertex_color` : this.material.type;
     const isMirror = this.material.type === "mirror";
     const isWater = this.material.type === "water";
     const isNormalMap = this.material.type === "normalmap";
@@ -36834,6 +37169,17 @@ var ProceduralMeshObj = class extends Materials {
     });
     dispatchEvent(this.buildPipelineBucketsEvent);
   }
+  setUVScale(x2, y2 = x2) {
+    if (!this.uvScaleBuffer || typeof this.uvScaleBuffer.destroy !== "function") {
+      this.uvScaleBuffer = this.device.createBuffer({
+        label: "Procedural Mesh UV Scale",
+        size: 8,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
+      });
+      this.device.queue.writeBuffer(this.uvScaleBuffer, 0, new Float32Array([1, 1]));
+    }
+    this.device.queue.writeBuffer(this.uvScaleBuffer, 0, new Float32Array([x2, y2]));
+  }
   setMorphBlend(t2) {
     this.morphBlend = Math.max(0, Math.min(1, t2));
     if (this.morphBlendBuffer) {
@@ -36901,6 +37247,7 @@ var ProceduralMeshObj = class extends Materials {
     this.normalBufferA?.destroy();
     this.normalBufferB?.destroy();
     this.uvBuffer?.destroy();
+    this.vertexColorBuffer?.destroy();
     this.indexBuffer?.destroy();
     this._setupBuffers();
     this.setMorphBlend(0);
@@ -36957,6 +37304,7 @@ var ProceduralMeshObj = class extends Materials {
     pass.setVertexBuffer(2, this.uvBuffer);
     pass.setVertexBuffer(3, this.vertexBufferB);
     pass.setVertexBuffer(4, this.normalBufferB);
+    pass.setVertexBuffer(5, this.vertexColorBuffer);
     pass.setIndexBuffer(this.indexBuffer, "uint16");
     pass.drawIndexed(this.indexCount);
   }
@@ -36966,6 +37314,7 @@ var ProceduralMeshObj = class extends Materials {
     pass.setVertexBuffer(2, this.uvBuffer);
     pass.setVertexBuffer(3, this.vertexBufferB);
     pass.setVertexBuffer(4, this.normalBufferB);
+    pass.setVertexBuffer(5, this.vertexColorBuffer);
     pass.setIndexBuffer(this.indexBuffer, "uint16");
     pass.drawIndexedIndirect(indirectBuffer, indirectOffset);
   };
@@ -36975,6 +37324,7 @@ var ProceduralMeshObj = class extends Materials {
     shadowPass.setVertexBuffer(2, this.uvBuffer);
     shadowPass.setVertexBuffer(3, this.vertexBufferB);
     shadowPass.setVertexBuffer(4, this.normalBufferB);
+    shadowPass.setVertexBuffer(5, this.vertexColorBuffer);
     shadowPass.setIndexBuffer(this.indexBuffer, "uint16");
     shadowPass.drawIndexed(this.indexCount);
   }
@@ -39435,14 +39785,13 @@ var PhysicsBridge = class {
     }
     this._queue = [];
     setTimeout(() => {
+      console.log("DISPATC");
       dispatchEvent(new CustomEvent("PhysicsReady", {}));
       setTimeout(() => {
         if (app.mainRenderBundle.length == 0) {
-          setTimeout(() => {
-            dispatchEvent(new CustomEvent("PhysicsReady", {}));
-          }, 750);
+          dispatchEvent(new CustomEvent("PhysicsReady", {}));
         }
-      }, 200);
+      }, 600);
     }, 450);
   }
   addPhysics(MEObject, pOptions) {
@@ -39730,6 +40079,9 @@ var PhysicsBridge = class {
       meObj.position.x = x2;
       meObj.position.y = y2;
       meObj.position.z = z;
+      meObj.position.targetX = x2;
+      meObj.position.targetY = y2;
+      meObj.position.targetZ = z;
     }
   }
   _send(cmd, extra = {}) {
@@ -41033,6 +41385,40 @@ var GPUCapabilities = class {
 };
 
 // src/engine/indirect-core.js
+function updateConservativeInstanceBounds(instanceData, instanceCount, stride, baseRadius, bounds) {
+  const firstOffset = 12;
+  let minX = Infinity, minY = Infinity, minZ = Infinity;
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  let maxScale = 0;
+  for (let i = 0; i < instanceCount; i++) {
+    const offset = i * stride;
+    const x2 = instanceData[offset + firstOffset];
+    const y2 = instanceData[offset + firstOffset + 1];
+    const z = instanceData[offset + firstOffset + 2];
+    minX = Math.min(minX, x2);
+    maxX = Math.max(maxX, x2);
+    minY = Math.min(minY, y2);
+    maxY = Math.max(maxY, y2);
+    minZ = Math.min(minZ, z);
+    maxZ = Math.max(maxZ, z);
+    maxScale = Math.max(
+      maxScale,
+      Math.hypot(instanceData[offset], instanceData[offset + 1], instanceData[offset + 2]),
+      Math.hypot(instanceData[offset + 4], instanceData[offset + 5], instanceData[offset + 6]),
+      Math.hypot(instanceData[offset + 8], instanceData[offset + 9], instanceData[offset + 10])
+    );
+  }
+  const center = bounds.center;
+  center[0] = (minX + maxX) * 0.5;
+  center[1] = (minY + maxY) * 0.5;
+  center[2] = (minZ + maxZ) * 0.5;
+  bounds.radius = Math.hypot(
+    (maxX - minX) * 0.5,
+    (maxY - minY) * 0.5,
+    (maxZ - minZ) * 0.5
+  ) + baseRadius * maxScale;
+  return bounds;
+}
 var ComputeCullingSystem = class {
   constructor(device2, gpuCapabilities, maxInstances = 4096) {
     this.device = device2;
@@ -41119,8 +41505,8 @@ struct DrawCommand {
 fn isInFrustum(pos: vec3f, radius: f32) -> bool {
   let viewPos = (params.viewMatrix * vec4f(pos, 1.0)).xyz;
   let clipPos = params.projMatrix * vec4f(viewPos, 1.0);
-  if(clipPos.w <= 0.0) {
-    return false;
+  if(clipPos.w <= radius) {
+    return true;
   }
   let ndc = clipPos.xyz / clipPos.w;
   let safeW = max(clipPos.w, 0.0001);
@@ -41132,9 +41518,9 @@ fn isInFrustum(pos: vec3f, radius: f32) -> bool {
          ndc.z >= -marginZ && ndc.z <= 1.0 + marginZ;
 }
 
-fn isInDistance(pos: vec3f) -> bool {
+fn isInDistance(pos: vec3f, radius: f32) -> bool {
   let dist = distance(pos, params.cameraPos);
-  return dist < params.maxDistance;
+  return dist - radius < params.maxDistance;
 }
 
 @compute @workgroup_size(128)
@@ -41147,7 +41533,7 @@ fn main(@builtin(global_invocation_id) gid: vec3u) {
   let position = inst.model[3].xyz;
   let radius = max(inst.colorMult.x, 0.0);
   let meshIdx = instanceMeshMap[idx];
-  if(isInFrustum(position, radius) && isInDistance(position)) {
+  if(isInFrustum(position, radius) && isInDistance(position, radius)) {
     let visIdx = atomicAdd(&visibleCounter, 1u);
     if(visIdx < arrayLength(&visibleIndices)) {visibleIndices[visIdx] = idx;}
   } else {
@@ -41277,8 +41663,8 @@ var IndirectRenderingManager = class {
 async function GPUIndirectDraws() {
   const now2 = performance.now();
   this.now = now2 * 1e-3;
-  const camera = this.getCamera();
   this.autoUpdate.forEach((_) => _.update(this.now));
+  const camera = this.getCamera();
   requestAnimationFrame(this.frame);
   try {
     let commandEncoder = this.device.createCommandEncoder();
@@ -41289,7 +41675,7 @@ async function GPUIndirectDraws() {
     if (camera._digital) {
       camera._applyDigitalMovement(this.now);
     }
-    if (camera._dirtyAngle) {
+    if (camera._dirtyAngle || camera._dirty) {
       camera.update();
       this.getTransformationMatrix(camera, now2);
     }
@@ -41348,26 +41734,10 @@ async function GPUIndirectDraws() {
       const instanceData = mesh.instanceData;
       const stride = mesh.floatsPerInstance || 20;
       if (instanceData && instanceCount >= 1 && instanceData.length >= instanceCount * stride) {
-        let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
-        for (let j = 0; j < instanceCount; j++) {
-          const o2 = j * stride + 12;
-          minX = Math.min(minX, instanceData[o2]);
-          maxX = Math.max(maxX, instanceData[o2]);
-          minY = Math.min(minY, instanceData[o2 + 1]);
-          maxY = Math.max(maxY, instanceData[o2 + 1]);
-          minZ = Math.min(minZ, instanceData[o2 + 2]);
-          maxZ = Math.max(maxZ, instanceData[o2 + 2]);
-        }
-        center = [(minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5];
-        radius = 0;
-        for (let j = 0; j < instanceCount; j++) {
-          const o2 = j * stride;
-          const dx = instanceData[o2 + 12] - center[0], dy = instanceData[o2 + 13] - center[1], dz = instanceData[o2 + 14] - center[2];
-          const sx = Math.hypot(instanceData[o2], instanceData[o2 + 1], instanceData[o2 + 2]);
-          const sy = Math.hypot(instanceData[o2 + 4], instanceData[o2 + 5], instanceData[o2 + 6]);
-          const sz = Math.hypot(instanceData[o2 + 8], instanceData[o2 + 9], instanceData[o2 + 10]);
-          radius = Math.max(radius, Math.hypot(dx, dy, dz) + (mesh.boundingSphere?.radius || 1) * Math.max(sx, sy, sz));
-        }
+        const bounds = mesh._indirectCullingBounds ??= { center: new Float32Array(3), radius: 0 };
+        updateConservativeInstanceBounds(instanceData, instanceCount, stride, mesh.boundingSphere?.radius || 1, bounds);
+        center = bounds.center;
+        radius = bounds.radius;
       } else {
         const matrix = mesh.modelMatrix || mesh._modelMatrix;
         center = matrix ? [matrix[12], matrix[13], matrix[14]] : [mesh.position?.x ?? 0, mesh.position?.y ?? 0, mesh.position?.z ?? 0];
@@ -43982,6 +44352,250 @@ function motionBlurWGSL() {
   );
 }
 
+// src/engine/postprocessing/lens.js
+var SunFlarePass = class {
+  constructor(width, height, device2, mainDepthView, intensity = 1) {
+    this.enabled = false;
+    this.device = device2;
+    this.width = width;
+    this.height = height;
+    this.mainDepthView = mainDepthView;
+    this.sampler = device2.createSampler({ magFilter: "linear", minFilter: "linear" });
+    this.params = {
+      sunScreenX: 0.5,
+      sunScreenY: 0.5,
+      sunClipDepth: 1,
+      // sun's own clip-space depth (0..1), NOT linear
+      aspect: width / height,
+      intensity,
+      threshold: 0.02,
+      // occlusion ring radius, UV space
+      edgeFade: 0,
+      // starts at 0 → pass is a no-op until updateSun() runs
+      _pad: 0
+    };
+    this.paramBuffer = this.device.createBuffer({
+      size: 32,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
+    });
+    this._paramScratch = new Float32Array(8);
+    this._updateParams();
+    this.flarePipeline = this._createPipeline(
+      sunFlareWGSL(),
+      [
+        { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "depth" } },
+        { binding: 1, visibility: GPUShaderStage.FRAGMENT, buffer: { type: "uniform" } }
+      ]
+    );
+    this._lastInputView = null;
+    this._flareBG = null;
+  }
+  _createPipeline(fragmentWGSL2, bindGroupLayoutEntries) {
+    const bindGroupLayout = this.device.createBindGroupLayout({ entries: bindGroupLayoutEntries });
+    return this.device.createRenderPipeline({
+      label: "sun flare pipeline",
+      layout: this.device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayout] }),
+      vertex: {
+        module: this.device.createShaderModule({ code: fullscreenQuadWGSL2() }),
+        entryPoint: "vert"
+      },
+      fragment: {
+        module: this.device.createShaderModule({ code: fragmentWGSL2 }),
+        entryPoint: "main",
+        targets: [{
+          format: "rgba16float",
+          blend: {
+            color: { srcFactor: "one", dstFactor: "one", operation: "add" },
+            alpha: { srcFactor: "one", dstFactor: "zero", operation: "add" }
+          }
+        }]
+      },
+      primitive: { topology: "triangle-list" }
+    });
+  }
+  _updateParams() {
+    const p = this.params;
+    this._paramScratch.set([
+      p.sunScreenX,
+      p.sunScreenY,
+      p.sunClipDepth,
+      p.aspect,
+      p.intensity,
+      p.threshold,
+      p.edgeFade,
+      p._pad
+    ]);
+    this.device.queue.writeBuffer(this.paramBuffer, 0, this._paramScratch);
+  }
+  // note: no scene color texture bound at all — this pass only needs depth
+  // (for occlusion) and additively blends straight into whatever target it's given,
+  // so there's no scene-view bind group to invalidate on chain changes. One less
+  // dependency than bloom/volumetric.
+  _ensureBindGroup() {
+    if (this._flareBG) return;
+    this._flareBG = this.device.createBindGroup({
+      layout: this.flarePipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: this.mainDepthView },
+        { binding: 1, resource: { buffer: this.paramBuffer } }
+      ]
+    });
+  }
+  // Call once per frame. ndcX/ndcY in [-1,1] from viewProjMatrix * sunWorldPos.
+  // clipDepth = clip.z / clip.w (perspective depth, same space as the depth buffer).
+  // edgeFade: precompute as dot(camForward, normalize(sunWorldPos - camPos)) smoothstepped,
+  // pass 0 to fully disable for this frame (sun behind camera) without touching `enabled`.
+  updateSun(ndcX, ndcY, clipDepth, edgeFade) {
+    this.params.sunScreenX = ndcX * 0.5 + 0.5;
+    this.params.sunScreenY = 1 - (ndcY * 0.5 + 0.5);
+    this.params.sunClipDepth = clipDepth;
+    this.params.edgeFade = edgeFade;
+    this._updateParams();
+  }
+  setIntensity = (v) => {
+    this.params.intensity = v;
+    this._updateParams();
+  };
+  setThreshold = (v) => {
+    this.params.threshold = v;
+    this._updateParams();
+  };
+  // targetView: bloomOutputTex view if bloom is enabled, else sceneTextureView —
+  // same slot bloom already writes into, so no new full-res texture is allocated for this pass.
+  render(commandEncoder, targetView) {
+    if (this.enabled === false) return;
+    if (this.params.edgeFade < 0.01) return;
+    this._ensureBindGroup();
+    const pass = commandEncoder.beginRenderPass({
+      colorAttachments: [{
+        view: targetView,
+        loadOp: "load",
+        storeOp: "store"
+      }]
+    });
+    pass.setPipeline(this.flarePipeline);
+    pass.setBindGroup(0, this._flareBG);
+    pass.draw(6);
+    pass.end();
+  }
+};
+function fullscreenQuadWGSL2() {
+  return `
+@vertex
+fn vert(@builtin(vertex_index) i : u32) -> @builtin(position) vec4<f32> {
+  var pos = array<vec2<f32>, 6>(
+    vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(-1.0, 1.0),
+    vec2(-1.0, 1.0), vec2(1.0, -1.0), vec2(1.0, 1.0)
+  );
+  return vec4(pos[i], 0.0, 1.0);
+}
+`;
+}
+function sunFlareWGSL() {
+  return `
+struct FlareParams {
+  sunScreenX: f32,
+  sunScreenY: f32,
+  sunClipDepth: f32,
+  aspect: f32,
+  intensity: f32,
+  threshold: f32,
+  edgeFade: f32,
+  _pad: f32,
+};
+
+@group(0) @binding(0) var depthTex: texture_depth_2d;
+@group(0) @binding(1) var<uniform> flare: FlareParams;
+
+fn ghost(uv: vec2<f32>, sunPos: vec2<f32>, aspect: f32, dist: f32, scale: f32, tint: vec3<f32>) -> vec3<f32> {
+  let center = vec2<f32>(0.5, 0.5);
+  let toCenter = center - sunPos;
+  let ghostPos = sunPos + toCenter * dist;
+  let d = length((uv - ghostPos) * vec2<f32>(aspect, 1.0)) / scale;
+  return tint * pow(clamp(1.0 - d, 0.0, 1.0), 4.0);
+}
+
+fn occlusion(sunUV: vec2<f32>, size: vec2<f32>, aspect: f32) -> f32 {
+  var vis: f32 = 0.0;
+  let sampleCount = 8;
+  for (var i = 0; i < sampleCount; i = i + 1) {
+    let angle = (f32(i) / f32(sampleCount)) * 6.28318;
+    let offset = vec2<f32>(cos(angle), sin(angle)) * flare.threshold / vec2<f32>(aspect, 1.0);
+    let uv = clamp(sunUV + offset, vec2<f32>(0.0), vec2<f32>(1.0));
+    let coord = vec2<i32>(uv * size);
+    let d = textureLoad(depthTex, coord, 0);
+    // clip depth increases with distance in standard (non-reversed-Z) perspective;
+    // if the scene sample is nearer than the sun (minus epsilon), it's occluding
+    if (d > flare.sunClipDepth - 0.002) {
+      vis = vis + 1.0;
+    }
+  }
+  return vis / f32(sampleCount);
+}
+
+@fragment
+fn main(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+  let size = vec2<f32>(textureDimensions(depthTex));
+  let uv = p.xy / size;
+  let sunPos = vec2<f32>(flare.sunScreenX, flare.sunScreenY);
+
+  let vis = occlusion(sunPos, size, flare.aspect) * flare.edgeFade;
+  if (vis < 0.01) {
+    return vec4<f32>(0.0, 0.0, 0.0, 0.0);
+  }
+
+  var flareColor = vec3<f32>(0.0);
+
+  let dSun = length((uv - sunPos) * vec2<f32>(flare.aspect, 1.0));
+  flareColor += vec3<f32>(1.0, 0.9, 0.7) * pow(clamp(1.0 - dSun / 0.4, 0.0, 1.0), 3.0) * 0.8;
+
+  flareColor += ghost(uv, sunPos, flare.aspect, 0.4, 0.05, vec3<f32>(0.9, 0.6, 1.0));
+  flareColor += ghost(uv, sunPos, flare.aspect, 0.8, 0.08, vec3<f32>(0.6, 1.0, 0.8));
+  flareColor += ghost(uv, sunPos, flare.aspect, 1.4, 0.03, vec3<f32>(1.0, 0.8, 0.4));
+  flareColor += ghost(uv, sunPos, flare.aspect, -0.3, 0.06, vec3<f32>(0.5, 0.7, 1.0));
+  flareColor += ghost(uv, sunPos, flare.aspect, 2.2, 0.10, vec3<f32>(1.0, 1.0, 0.9));
+
+  let streakD = abs(uv.y - sunPos.y);
+  let streak = pow(clamp(1.0 - streakD / 0.004, 0.0, 1.0), 2.0)
+             * pow(clamp(1.0 - abs(uv.x - sunPos.x), 0.0, 1.0), 1.5);
+  flareColor += vec3<f32>(0.6, 0.8, 1.0) * streak * 0.5;
+
+  flareColor *= vis * flare.intensity;
+  return vec4<f32>(flareColor, 1.0);
+}
+`;
+}
+var _sunOut = { ndcX: 0, ndcY: 0, clipDepth: 1, edgeFade: 0, visible: false };
+function projectSunToScreen(VP, camPos, camBack, sunPos) {
+  const x2 = sunPos[0], y2 = sunPos[1], z = sunPos[2];
+  const cw = VP[3] * x2 + VP[7] * y2 + VP[11] * z + VP[15];
+  if (cw <= 1e-4) {
+    _sunOut.visible = false;
+    _sunOut.edgeFade = 0;
+    return _sunOut;
+  }
+  const cx = VP[0] * x2 + VP[4] * y2 + VP[8] * z + VP[12];
+  const cy = VP[1] * x2 + VP[5] * y2 + VP[9] * z + VP[13];
+  const cz = VP[2] * x2 + VP[6] * y2 + VP[10] * z + VP[14];
+  const invW = 1 / cw;
+  const ndcX = cx * invW;
+  const ndcY = cy * invW;
+  let dx = x2 - camPos[0], dy = y2 - camPos[1], dz = z - camPos[2];
+  const len2 = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
+  const facing = (dx * -camBack[0] + dy * -camBack[1] + dz * -camBack[2]) / len2;
+  const t1 = Math.min(1, Math.max(0, (facing + 0.1) / 0.25));
+  const fadeFacing = t1 * t1 * (3 - 2 * t1);
+  const edge = Math.max(Math.abs(ndcX), Math.abs(ndcY));
+  const t2 = Math.min(1, Math.max(0, (1.3 - edge) / 0.3));
+  const fadeEdge = t2 * t2 * (3 - 2 * t2);
+  _sunOut.ndcX = ndcX;
+  _sunOut.ndcY = ndcY;
+  _sunOut.clipDepth = Math.min(cz * invW, 0.9999);
+  _sunOut.edgeFade = fadeFacing * fadeEdge;
+  _sunOut.visible = true;
+  return _sunOut;
+}
+
 // src/world.js
 var APP_READY = false;
 if (MEConfig.CACHE !== true && location.hostname != "localhost") {
@@ -44014,7 +44628,7 @@ if ("serviceWorker" in navigator) {
         }
       }).catch((cacheErr2) => {
         APP_READY = true;
-        console.warn("cacheErr[APP_READY forced]:", cacheErr2);
+        console.info("cacheErr[APP_READY forced]:", cacheErr2);
       });
     });
   }
@@ -44170,6 +44784,7 @@ var MatrixEngineWGPU = class {
       }
     }
     this.options = options2;
+    this.sunWorldPos = [0, 1e3, -100];
     this._sceneData = new Float32Array(48);
     this._viewScratch = new Float32Array(16);
     this.blendQueue = [];
@@ -44217,14 +44832,6 @@ var MatrixEngineWGPU = class {
         this.overrideRender = GPUIndirectDraws.bind(this);
       }
     }
-    window.addEventListener("keydown", (e) => {
-      if (e.code == "F4") {
-        e.preventDefault();
-        mb.error(`Activated WebEditor view.`);
-        app.activateEditor();
-        return false;
-      }
-    }, { passive: true });
     if (isMobile() == true) preventZoom();
     this.activateEditor = () => {
       if (this.editor == null || typeof this.editor === "undefined") {
@@ -44516,10 +45123,10 @@ var MatrixEngineWGPU = class {
     console.log("%c ----------------------------------------------------------------------------------------------------------------- ", LOG_FUNNY);
     console.log("%c \u{1F9EC} Matrix-Engine-Wgpu \u{1F9EC} ", LOG_FUNNY_BIG_NEON);
     console.log("%c ----------------------------------------------------------------------------------------------------------------- ", LOG_FUNNY);
-    console.log("%c Version 2.1.0 [The Beast] ", LOG_FUNNY);
+    console.log("%c Version 2.2.2 [The Beast] ", LOG_FUNNY);
     console.log("%c\u{1F47D}", LOG_FUNNY_EXTRABIG);
     console.log(
-      "%cMatrix Engine WGPU - Gate is open \n - Npm ready, codepen fully supported with physics worker.\n - Optimised MediaPipe buildin library implemented (use buildin render or use the beast render).\n - Code Creator - standalone (use engine from npm) ai top level code generator.\n - Creative power with intuitive visual scripting work flow and ai graph generetor.\n - New Features: NUI-Commander Game runner, Mediapipe Face/Pose/Hand, Culling render mode CPU/GPU, FXAA, Horizontal-Z-Buffer ray/reflection, sprite2DPack (effect pass) .\n   2DSprite batch manager, new game template for Jumping Cube game and PlaneCamera (3d projection but follow in 2d plane x/y).\n\u{1F525} Mobile support: chrome-android tested. \u{1F525}",
+      "%cMatrix Engine WGPU - Gate is open \n - Npm ready, codepen fully supported with physics worker.\n - Optimised MediaPipe buildin library implemented (use buildin render or use the beast render).\n - Code Creator - standalone (use engine from npm) ai top level code generator.\n - Creative power with intuitive visual scripting work flow and ai graph generetor.\n - New Features: sunLens, FXAA, gradle, motion blur, NUI-Commander Game runner, Mediapipe Face/Pose/Hand, Culling render mode CPU/GPU, FXAA, Horizontal-Z-Buffer ray/reflection, sprite2DPack (effect pass) .\n   2DSprite batch manager, new game template for Jumping Cube game and PlaneCamera (3d projection but follow in 2d plane x/y).\n\u{1F525} Mobile support: chrome-android tested. \u{1F525}",
       LOG_FUNNY
     );
     console.log(
@@ -44604,6 +45211,7 @@ var MatrixEngineWGPU = class {
       setThreshold: (v) => {
       }
     };
+    this.sunFlarePass = { enabled: false };
     this.ssrPass = { enabled: false };
     this.volumetricPass = { enabled: false };
     this.volumetricPass2 = { enabled: false };
@@ -45055,7 +45663,8 @@ var MatrixEngineWGPU = class {
     if (typeof o2.geometryA === "undefined") {
       o2.geometryA = { type: "cube", size: 1 };
     }
-    if (typeof o2.geometryB === "undefined") {
+    const geometryBWasDefault = typeof o2.geometryB === "undefined";
+    if (geometryBWasDefault) {
       o2.geometryB = o2.geometryA;
     }
     if (typeof o2.texturesPaths === "undefined") o2.texturesPaths = ["https://unpkg.com/matrix-engine-wgpu@latest/public/res/textures/default.png"];
@@ -45081,6 +45690,52 @@ var MatrixEngineWGPU = class {
     }
     if (typeof o2.physics.enabled === "undefined") o2.physics.enabled = true;
     if (typeof o2.physics.geometry === "undefined") o2.physics.geometry = "Cube";
+    const terrainTypes = /* @__PURE__ */ new Set(["terrain", "rollingHills", "halfPipe", "bigHill", "valley", "ridge", "crater"]);
+    const normalizeTerrainGeometry = (spec2) => {
+      if (!spec2 || !terrainTypes.has(spec2.type)) return spec2;
+      const options2 = spec2.options || {};
+      const generated = GeometryFactory.create(spec2.type, spec2.size ?? 1, spec2.segments ?? 16, options2);
+      if (!(generated.heightData instanceof Float32Array)) {
+        throw new TypeError(`GeometryFactory ${spec2.type} must return Float32Array heightData for terrain physics`);
+      }
+      return {
+        type: "heightfield",
+        size: spec2.size ?? 1,
+        segments: generated.columns - 1,
+        options: {
+          heightData: generated.heightData,
+          columns: generated.columns,
+          rows: generated.rows,
+          elementSize: generated.elementSize
+        }
+      };
+    };
+    o2.geometryA = normalizeTerrainGeometry(o2.geometryA);
+    if (geometryBWasDefault) {
+      o2.geometryB = o2.geometryA;
+    } else {
+      o2.geometryB = normalizeTerrainGeometry(o2.geometryB);
+    }
+    const heightfieldOptions = o2.geometryA?.type === "heightfield" ? o2.geometryA.options || {} : null;
+    if (o2.physics.enabled !== false && (heightfieldOptions || o2.physics.geometry === "Heightfield")) {
+      const hf = heightfieldOptions || {};
+      o2.physics.geometry = "Heightfield";
+      o2.physics.heightData ??= hf.heightData;
+      o2.physics.columns ??= hf.columns;
+      o2.physics.rows ??= hf.rows;
+      o2.physics.elementSize ??= hf.elementSize ?? 1;
+      if (typeof o2.physics.mass === "undefined") o2.physics.mass = 0;
+      if (typeof o2.physics.friction === "undefined") o2.physics.friction = 1;
+      if (!(o2.physics.heightData instanceof Float32Array)) {
+        throw new TypeError("Procedural heightfield physics requires Float32Array heightData in geometryA.options");
+      }
+      if (!Number.isInteger(o2.physics.columns) || !Number.isInteger(o2.physics.rows) || o2.physics.columns < 2 || o2.physics.rows < 2 || o2.physics.heightData.length !== o2.physics.columns * o2.physics.rows) {
+        throw new RangeError("Procedural heightfield physics requires a valid rows * columns heightData grid");
+      }
+      if (!Number.isFinite(o2.physics.elementSize) || o2.physics.elementSize <= 0) {
+        throw new RangeError("Procedural heightfield elementSize must be > 0");
+      }
+    }
     if (typeof o2.physics.radius === "undefined") {
       if (o2.physics.geometry === "SoftBody") {
         o2.physics.radius = 0.05;
@@ -45265,7 +45920,7 @@ var MatrixEngineWGPU = class {
         const mesh = this.mainRenderBundle[i];
         mesh.updateInstanceData?.(mesh.modelMatrix);
         if (mesh.vertexAnim?.active) mesh.updateTime(this.now);
-        mesh.position.update();
+        if (!mesh.itIsPhysicsBody) mesh.position.update();
         mesh.updateModelUniformBuffer(i);
         if (mesh.updateMorphAnimation) mesh.updateMorphAnimation(this.now);
         if (mesh.update) mesh.update(now2);
@@ -45370,6 +46025,12 @@ var MatrixEngineWGPU = class {
         this._canvasView = canvasTexture.createView();
       }
       if (this.bloomPass.enabled === true) this.bloomPass.render(commandEncoder, this._bloomOutputView);
+      if (this.sunFlarePass.enabled === true) {
+        const s = projectSunToScreen(camera.VP, camera.position, camera.back, this.sunWorldPos);
+        this.sunFlarePass.updateSun(s.ndcX, s.ndcY, s.clipDepth, s.visible ? s.edgeFade : 0);
+        const flareTarget = this.bloomPass.enabled ? this._bloomOutputView : this.sceneTextureView;
+        this.sunFlarePass.render(commandEncoder, flareTarget);
+      }
       this.finalPS.colorAttachments[0].view = this._canvasView;
       const hdrView = this.bloomPass.enabled ? this._bloomOutputView : this.sceneTextureView;
       const ssrView = this.ssrPass.enabled ? this.ssrPass.ssrOutputView : this._dummySSRView;
@@ -45687,10 +46348,6 @@ var MatrixEngineWGPU = class {
         ]
       });
       this._activeBindGroup = this.bloomPass.enabled ? this.bloomBindGroup : this.noBloomBindGroup;
-      PipelineManager.invalidateAll();
-      for (const mesh of this.mainRenderBundle) {
-        mesh.setupPipeline();
-      }
     }
   };
   activateVolumetricEffect = (arg) => {
@@ -45805,6 +46462,18 @@ var MatrixEngineWGPU = class {
         usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING
       });
       this._ldrView = this._ldrTex.createView();
+    }
+  };
+  activateSunFlare = (arg) => {
+    let p;
+    if (typeof arg === "undefined") {
+      p = { intensity: 1 };
+    } else {
+      p = arg;
+    }
+    if (this.sunFlarePass.enabled != true) {
+      this.sunFlarePass = new SunFlarePass(this.canvas.width, this.canvas.height, this.device, this.mainDepthView, p.intensity);
+      this.sunFlarePass.enabled = true;
     }
   };
 };
@@ -47210,8 +47879,8 @@ var loadFreekyChat = function() {
       freekyChat.net = activateNet2({
         backend: "webrtc",
         sessionName: "beast-room-01",
-        domain: "https://localhost",
-        signalingUrl: "ws://localhost:2020",
+        domain: "https://maximumroulette.com:2020",
+        signalingUrl: "wss://maximumroulette.com:2020",
         media: { audio: true, video: true }
       });
       freekyChat.physicsReplication = activatePhysicsReplication(freekyChat, freekyChat.net);
@@ -47229,7 +47898,8 @@ var loadFreekyChat = function() {
         name: "test",
         resolutionU: NX,
         resolutionV: NY,
-        texturesPaths: ["./res/meshes/obj/modelpack19/hand-logo.webp"],
+        // texturesPaths: ['./res/meshes/obj/modelpack19/hand-logo.webp'],
+        texturesPaths: ["./res/icons/512.webp"],
         meshA: MeshMorpher.clothPlane(W, H),
         meshB: MeshMorpher.clothPlane(W, H),
         physics: {
@@ -47322,7 +47992,7 @@ var loadFreekyChat = function() {
         },
         raycast: { enabled: true, radius: 1 },
         physics: {
-          enabled: false,
+          enabled: true,
           mass: 0,
           geometry: "Cube"
         }

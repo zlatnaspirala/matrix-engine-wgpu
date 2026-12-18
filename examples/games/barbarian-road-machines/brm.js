@@ -42,6 +42,8 @@ export var racegame = function() {
     addRaycastsListener();
     raceGame.addLight();
 
+    app.activateSunFlare();
+
     let prevent = false;
     addEventListener('PhysicsReady', () => {
       if(prevent == true) return;

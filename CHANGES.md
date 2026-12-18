@@ -3,6 +3,10 @@
 
 [2.2.x]
 
+ - Sync real physics networking system done. Example in chat app demo.
+
+ - Test SunFlarePass  - app.activateSunFlare() passed.
+
  - Removed Limitation: glb loader not handled for non animation case. Use obj loader for static mesh.
 
  - fixxed mult material in glb loader and passed pipeline nice.
@@ -12,7 +16,7 @@
 
  New postproccessing
 
- - Added Google AI Studio projects:
+ - Added Google AI Studio projects as external tools:
 
    - https://github.com/zlatnaspirala/the-beast-animator
    

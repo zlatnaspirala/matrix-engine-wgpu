@@ -2,13 +2,13 @@
 
 **Author:** Nikola Lukić
 📧 [zlatnaspirala@gmail.com](mailto:zlatnaspirala@gmail.com)
-📅 Version: 2.2.1 2026 Alias `The Beast`
+📅 Version: 2.2.2 2026 Alias `The Beast`
 
 ---
 
 ## Logo
 
-<img width="400" height="400" src="https://raw.githubusercontent.com/zlatnaspirala/matrix-engine-wgpu/refs/heads/main/non-project-files/logo-origin.png?raw=true" />
+<img width="369" height="369" src="https://raw.githubusercontent.com/zlatnaspirala/matrix-engine-wgpu/refs/heads/main/non-project-files/logo-origin.png?raw=true" />
 
 > _Logo includes the official WebGPU logo. WebGPU logo by W3C Licensed under Creative Commons Attribution 4.0_
 
@@ -47,8 +47,10 @@ You can also use public providers like `unpkg.com`, etc. You can use `PREFIX` fo
 - ✔️ Support for 3D objects (scene object) standard TRS transformations.
 - ✔️ Ammo.js, cannonES, Jolt and matter.js physics libs integration (app<->bridge<->worker).
   Physics uses Web Workers by default. The cross-origin worker issue has been fixed.
+- ✔️ Dedicated singnaling server to avoid kurento, work perfect on 5$ VPS.
 - ✔️ Networking with Kurento/OpenVidu/Own middleware Nodejs -> frontend.
-- ✔️ Bloom, HZB, FXAA and Volumetric post processing.
+- ✔️ Networking synced real physics body.
+- ✔️ Bloom, HZB, FXAA, Lens, Grade and Volumetric post processing.
 - ✔️ GPU Features: `texture-compression-bc` - (Not active by default).
 - ✔️ Scene Culling feature (see maze example for CPU Culling).
 - ✔️ Effects (a sub-draw system) use cached pipelines. An effect is a standalone WebGPU entity with its own

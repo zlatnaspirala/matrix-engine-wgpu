@@ -1,0 +1,16 @@
+{
+  "name": "matrix-engine-webrtc-signaling",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Minimal multi-room WebRTC signaling server for internal server deployment, used in matrix-engine-wgpu",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

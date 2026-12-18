@@ -196,11 +196,19 @@ export var loadFreekyChat = function() {
 
       freekyChat.matrixPhysics.speedUpSimulation(2);
 
+      // freekyChat.net = activateNet2({
+      //   backend: 'webrtc',
+      //   sessionName: 'beast-room-01',
+      //   domain: "https://localhost",
+      //   signalingUrl: 'ws://localhost:2020',
+      //   media: {audio: true, video: true}
+      // });
+
       freekyChat.net = activateNet2({
         backend: 'webrtc',
         sessionName: 'beast-room-01',
-        domain: "https://localhost",
-        signalingUrl: 'ws://localhost:2020',
+        domain: "https://maximumroulette.com:2020",
+        signalingUrl: 'wss://maximumroulette.com:2020',
         media: {audio: true, video: true}
       });
 
@@ -225,7 +233,8 @@ export var loadFreekyChat = function() {
         name: 'test',
         resolutionU: NX,
         resolutionV: NY,
-        texturesPaths: ['./res/meshes/obj/modelpack19/hand-logo.webp'],
+        // texturesPaths: ['./res/meshes/obj/modelpack19/hand-logo.webp'],
+        texturesPaths: ['./res/icons/512.webp'],
         meshA: MeshMorpher.clothPlane(W, H),
         meshB: MeshMorpher.clothPlane(W, H),
         physics: {
@@ -346,7 +355,7 @@ export var loadFreekyChat = function() {
         },
         raycast: {enabled: true, radius: 1},
         physics: {
-          enabled: false,
+          enabled: true,
           mass: 0,
           geometry: "Cube"
         }

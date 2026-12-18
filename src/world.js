@@ -43,6 +43,7 @@ import {CloudsVolumetric2} from "./engine/postprocessing/cloudes-volumetric-2.js
 import {FXAAPass} from "./engine/postprocessing/fxaa.js";
 import {GradePass} from "./engine/postprocessing/grade.js";
 import {MotionBlurPass} from "./engine/postprocessing/motion-blur.js";
+import {projectSunToScreen, SunFlarePass} from "./engine/postprocessing/lens.js";
 
 /**
  * The world of Beast.
@@ -240,6 +241,9 @@ export default class MatrixEngineWGPU {
       }
     }
     this.options = options;
+
+    // Can be used for other
+    this.sunWorldPos = [0,1000,-100];
     // cache
     this._sceneData = new Float32Array(48);
     this._viewScratch = new Float32Array(16);
@@ -611,7 +615,7 @@ export default class MatrixEngineWGPU {
     console.log("%c ----------------------------------------------------------------------------------------------------------------- ", LOG_FUNNY);
     console.log("%c 🧬 Matrix-Engine-Wgpu 🧬 ", LOG_FUNNY_BIG_NEON);
     console.log("%c ----------------------------------------------------------------------------------------------------------------- ", LOG_FUNNY);
-    console.log("%c Version 2.2.0 [The Beast] ", LOG_FUNNY);
+    console.log("%c Version 2.2.2 [The Beast] ", LOG_FUNNY);
     console.log("%c👽", LOG_FUNNY_EXTRABIG);
     console.log(
       "%cMatrix Engine WGPU - Gate is open \n" +
@@ -619,7 +623,7 @@ export default class MatrixEngineWGPU {
       " - Optimised MediaPipe buildin library implemented (use buildin render or use the beast render).\n" +
       " - Code Creator - standalone (use engine from npm) ai top level code generator.\n" +
       " - Creative power with intuitive visual scripting work flow and ai graph generetor.\n" +
-      " - New Features: FXAA, gradle, motion blur, NUI-Commander Game runner, Mediapipe Face/Pose/Hand, Culling render mode CPU/GPU, FXAA, Horizontal-Z-Buffer ray/reflection, sprite2DPack (effect pass) .\n" +
+      " - New Features: sunLens, FXAA, gradle, motion blur, NUI-Commander Game runner, Mediapipe Face/Pose/Hand, Culling render mode CPU/GPU, FXAA, Horizontal-Z-Buffer ray/reflection, sprite2DPack (effect pass) .\n" +
       "   2DSprite batch manager, new game template for Jumping Cube game and PlaneCamera (3d projection but follow in 2d plane x/y).\n" +
       "🔥 Mobile support: chrome-android tested. 🔥", LOG_FUNNY);
     console.log(
@@ -715,6 +719,7 @@ export default class MatrixEngineWGPU {
       setThreshold: (v) => {},
     };
 
+    this.sunFlarePass = {enabled: false};
     this.ssrPass = {enabled: false};
     this.volumetricPass = {enabled: false};
     this.volumetricPass2 = {enabled: false};
@@ -1533,6 +1538,14 @@ export default class MatrixEngineWGPU {
       }
 
       if(this.bloomPass.enabled === true) this.bloomPass.render(commandEncoder, this._bloomOutputView);
+
+      if(this.sunFlarePass.enabled === true) {
+        const s = projectSunToScreen(camera.VP, camera.position, camera.back, this.sunWorldPos);
+        this.sunFlarePass.updateSun(s.ndcX, s.ndcY, s.clipDepth, s.visible ? s.edgeFade : 0.0);
+        const flareTarget = this.bloomPass.enabled ? this._bloomOutputView : this.sceneTextureView;
+        this.sunFlarePass.render(commandEncoder, flareTarget);
+      }
+
       this.finalPS.colorAttachments[0].view = this._canvasView;
       const hdrView = this.bloomPass.enabled ? this._bloomOutputView : this.sceneTextureView;
       const ssrView = this.ssrPass.enabled ? this.ssrPass.ssrOutputView : this._dummySSRView;
@@ -1902,6 +1915,17 @@ export default class MatrixEngineWGPU {
         usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
       });
       this._ldrView = this._ldrTex.createView();
+    }
+  }
+
+  activateSunFlare = (arg) => {
+    let p;
+    if(typeof arg === 'undefined') {
+      p = {intensity: 1.0};
+    } else {p = arg;}
+    if(this.sunFlarePass.enabled != true) {
+      this.sunFlarePass = new SunFlarePass(this.canvas.width, this.canvas.height, this.device, this.mainDepthView, p.intensity);
+      this.sunFlarePass.enabled = true;
     }
   }
 }
