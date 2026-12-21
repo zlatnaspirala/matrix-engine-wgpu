@@ -5,17 +5,46 @@ import {addRaycastsListener} from "../../../src/engine/raycast.js";
 import {isMobile, PATHS, sleep} from "../../../src/engine/utils.js";
 import {loadMapTrace} from "./map-trace.js";
 import {MobileDOM} from "../../../src/engine/cameras.js";
+import {activateNet2} from "../../../src/engine/networking/net.js";
 
 // https://heyheythere.itch.io/vehicle-sfx
 
 let ground1;
+
+const multiplayerQuery = new URLSearchParams(window.location.search);
+const multiplayerDefaults = {
+  room: multiplayerQuery.get('room') || 'barbarian-road-machines',
+  signalingUrl: multiplayerQuery.get('signal') || `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.hostname}:2020`
+};
+
+function quaternionToEulerDegrees(q) {
+  if(!q || ![q.x, q.y, q.z, q.w].every(Number.isFinite)) return {x: 0, y: 0, z: 0};
+  // Match mesh-obj's X -> Y -> Z Euler composition (rotations are degrees).
+  const sinX = 2 * (q.w * q.x - q.y * q.z);
+  const cosX = 1 - 2 * (q.x * q.x + q.y * q.y);
+  const sinY = Math.max(-1, Math.min(1, 2 * (q.x * q.z + q.w * q.y)));
+  const sinZ = 2 * (q.w * q.z - q.x * q.y);
+  const cosZ = 1 - 2 * (q.y * q.y + q.z * q.z);
+  const degrees = 180 / Math.PI;
+  return {
+    x: Math.atan2(sinX, cosX) * degrees,
+    y: Math.asin(sinY) * degrees,
+    z: Math.atan2(sinZ, cosZ) * degrees
+  };
+}
+
+function angleDelta(from, to) {
+  return ((to - from + 540) % 360) - 180;
+}
 
 export var racegame = function() {
 
   console.log('RACE ');
   const raceGame = new MatrixEngineWGPU({
     canvasSize: 'fullscreen',
-    useCannon: true,
+    // useJolt: true,
+    // useCannon: true,
+    useAmmo: true,
     fastRender: 0.9,
     MAX_SPOTLIGHTS: 2,
     GPUCullingRad: 1510,
@@ -41,9 +70,7 @@ export var racegame = function() {
 
     addRaycastsListener();
     raceGame.addLight();
-
     raceGame.activateSunFlare();
-
 
     let prevent = false;
     addEventListener('PhysicsReady', () => {
@@ -64,17 +91,18 @@ export var racegame = function() {
       // Spawn the car above the imported heightfield at its starting X/Z.
       const vehicleSpawnY = mapInfo.spawnHeight + 5.2;
 
-      // test
+      // testa
+      
       const ramp1 = raceGame.addMeshObj({
         material: {type: 'standard', share: true},
-        position: {x: 4.5, y: 1, z: -36},
-        scale: [11, 11, 11],
+        position: {x: 4.5, y: 21, z: -36},
+        scale: [10, 10, 10],
         texturesPaths: ['./res/textures/blankgray2.webp'],
         name: 'ramp1',
         mesh: meshes.ramp1,
         physics: {
           enabled: true,
-          mass: 1,
+          mass: 111,
           geometry: "ConvexHull",
           vertices: meshes.ramp1.vertices
         }
@@ -98,22 +126,42 @@ export var racegame = function() {
         physics: {enabled: false}
       }));
 
+
+      // jolt setup
       const vehicleId = await raceGame.matrixPhysics.addVehicle(chassis, wheelMeshes, {
-        name: 'cannon-heightfield-car',
+        name: 'car',
         position: {x: 0, y: vehicleSpawnY, z: -10},
         rotation: {x: 0, y: 180, z: 0},
         scale: [2, 1, 3],
-        mass: 180,
+        mass: 500, // 180,
         friction: 0.5,
         vehicle: {
           wheelRadius: 0.9,
           suspensionRestLength: 0.6,
           wheelConnectionY: -0.5,
           suspensionStiffness: 30,
-          frictionSlip: 5,
-          rollInfluence: 0.01
+          frictionSlip: 15,
+          rollInfluence: 0.001
         }
       });
+
+      // ammo and cannosjs setup
+      // const vehicleId = await raceGame.matrixPhysics.addVehicle(chassis, wheelMeshes, {
+      //   name: 'car',
+      //   position: {x: 0, y: vehicleSpawnY, z: -10},
+      //   rotation: {x: 0, y: 180, z: 0},
+      //   scale: [2, 1, 3],
+      //   mass: 180,
+      //   friction: 0.5,
+      //   vehicle: {
+      //     wheelRadius: 0.9,
+      //     suspensionRestLength: 0.6,
+      //     wheelConnectionY: -0.5,
+      //     suspensionStiffness: 30,
+      //     frictionSlip: 5,
+      //     rollInfluence: 0.01
+      //   }
+      // });
 
       const camera = raceGame.cameras.WASD;
       // Simple position-only chase: follow the chassis position directly.
@@ -127,7 +175,7 @@ export var racegame = function() {
       camera.setFollow(null);
 
       let lastEngine = 0, lastSteering = 0, lastBrake = 0,
-        CAMERA_DISTANCE = 5, CAMERA_HEIGHT = 5;
+        CAMERA_DISTANCE = 7, CAMERA_HEIGHT = 5;
       raceGame.autoUpdate.push({
         update: () => {
           // Front and rear axle centers from live physics wheel positions.
@@ -163,7 +211,12 @@ export var racegame = function() {
           }
 
           const digital = camera._digital;
-          const engine = digital & 2 ? 1500 : digital & 1 ? -800 : 0;
+
+
+          // ammo and cannonjs vehicle control
+          // const engine = digital & 2 ? 1500 : digital & 1 ? -800 : 0;
+          const engine = digital & 2 ? -800 : digital & 1 ? 1500 : 0;
+
           const steering = digital & 4 ? 0.4 : digital & 8 ? -0.4 : 0;
           const brake = digital & 16 ? 60 : 0;
 
@@ -188,6 +241,215 @@ export var racegame = function() {
         carFollowLight.setPosition(p.x, p.y + 142, p.z);
         carFollowLight.setTarget(p.x, p.y, p.z);
       });
+
+      // Multiplayer is opt-in: the network panel exposes room selection and
+      // join/leave controls. Simulation remains local; peers exchange car poses.
+      const remoteCars = new Map();
+      const remoteCarPool = [];
+      const MAX_REMOTE_CARS = 8;
+      const POSE_INTERVAL_MS = 80;
+      let poseTimer = null;
+      let posePublishInFlight = false;
+      let poseSequence = 0;
+      let remoteCarSerial = 0;
+      let multiplayerButton;
+      let lastRemoteUpdate = raceGame.now || 0;
+      const localCarParts = [chassis, ...wheelMeshes];
+      const localBodyIndices = localCarParts.map(part => raceGame.matrixPhysics.getBodyByName(part.name));
+
+      const setMultiplayerLabel = (text) => {
+        if(multiplayerButton) multiplayerButton.textContent = text;
+      };
+
+      const makeRemoteCar = () => {
+        const remoteChassis = raceGame.addMeshObj({
+          position: {x: 0, y: -10000, z: 0},
+          scale: [2, 2, 2],
+          texturesPaths: ['./res/textures/rust.jpg'],
+          name: `brm-remote-car-${++remoteCarSerial}`,
+          mesh: meshes.vehicle,
+          physics: {enabled: false}
+        });
+        const remoteWheels = [0, 1, 2, 3].map(i => raceGame.addMeshObj({
+          position: {x: 0, y: -10000, z: 0},
+          scale: [0.2, 0.2, 0.2],
+          texturesPaths: ['./res/textures/gold-1.webp'],
+          name: `brm-remote-wheel-${remoteCarSerial}-${i}`,
+          mesh: meshes.wheel,
+          physics: {enabled: false}
+        }));
+        return {parts: [remoteChassis, ...remoteWheels], targets: null};
+      };
+
+      const acquireRemoteCar = (peerId) => {
+        let remote = remoteCars.get(peerId);
+        if(remote) return remote;
+        if(remoteCarPool.length) remote = remoteCarPool.pop();
+        else if(remoteCarCount() < MAX_REMOTE_CARS) remote = makeRemoteCar();
+        else return null;
+        remote.targets = null;
+        remote.initialized = false;
+        remoteCars.set(peerId, remote);
+        return remote;
+      };
+
+      const remoteCarCount = () => remoteCars.size + remoteCarPool.length;
+
+      const parkRemoteCar = (peerId) => {
+        const remote = remoteCars.get(peerId);
+        if(!remote) return;
+        remote.parts.forEach(part => part.position.setPosition(0, -10000, 0));
+        remote.targets = null;
+        remote.initialized = false;
+        remoteCars.delete(peerId);
+        remoteCarPool.push(remote);
+      };
+
+      const receiveCarPose = (event) => {
+        const message = event.detail?.data;
+        const peerId = String(event.detail?.peerId || '');
+        if(!raceGame.net || !peerId || peerId === String(raceGame.net.id || '') ||
+           message?.type !== 'brm-car-pose' || message.version !== 1 ||
+           message.room !== raceGame.net.sessionName || !Array.isArray(message.parts) || message.parts.length !== 5) return;
+
+        const validParts = message.parts.every(part =>
+          part?.position && [part.position.x, part.position.y, part.position.z].every(Number.isFinite) &&
+          part?.rotation && [part.rotation.x, part.rotation.y, part.rotation.z].every(Number.isFinite));
+        if(!validParts) return;
+
+        const remote = acquireRemoteCar(peerId);
+        if(remote) {
+          remote.targets = message.parts;
+          if(!remote.initialized) {
+            remote.parts.forEach((part, index) => {
+              const target = message.parts[index];
+              part.position.setPosition(target.position.x, target.position.y, target.position.z);
+              part.rotation.setRotation(target.rotation.x, target.rotation.y, target.rotation.z);
+            });
+            remote.initialized = true;
+          }
+        }
+      };
+
+      const publishCarPose = async () => {
+        const net = raceGame.net;
+        if(posePublishInFlight || !net?.id || !net.send || !raceGame.matrixPhysics || localBodyIndices.some(index => index < 0)) return;
+        posePublishInFlight = true;
+        try {
+          const rotations = await Promise.all(localBodyIndices.map(index => raceGame.matrixPhysics.getQuaternion(index)));
+          if(raceGame.net !== net || !net.id) return;
+          const parts = localCarParts.map((part, index) => ({
+            position: {x: part.position.x, y: part.position.y, z: part.position.z},
+            rotation: quaternionToEulerDegrees(rotations[index])
+          }));
+          net.send({type: 'brm-car-pose', version: 1, room: net.sessionName, seq: ++poseSequence, parts});
+        } catch(error) {
+          console.warn('[BRM multiplayer] Could not publish car pose:', error);
+        } finally {
+          posePublishInFlight = false;
+        }
+      };
+
+      const startPosePublishing = () => {
+        if(poseTimer) clearInterval(poseTimer);
+        poseTimer = setInterval(publishCarPose, POSE_INTERVAL_MS);
+        publishCarPose();
+      };
+
+      const handleNetworkReady = (event) => {
+        if(event.detail?.room && raceGame.net && event.detail.room !== raceGame.net.sessionName) return;
+        startPosePublishing();
+        setMultiplayerLabel('RACE MULTIPLAYER: JOINED');
+      };
+      const handlePeerReady = () => {
+        setMultiplayerLabel(`RACE MULTIPLAYER: ${raceGame.net?.getPeers?.().length || 0} PEERS`);
+        publishCarPose();
+      };
+      const handlePeerLeft = (event) => {
+        parkRemoteCar(String(event.detail?.connectionId || ''));
+        setMultiplayerLabel(`RACE MULTIPLAYER: ${raceGame.net?.getPeers?.().length || 0} PEERS`);
+      };
+
+      addEventListener('webrtc-message', receiveCarPose);
+      addEventListener('net-ready', handleNetworkReady);
+      addEventListener('webrtc-peer-ready', handlePeerReady);
+      addEventListener('connectionDestroyed', handlePeerLeft);
+      const handleNetworkLeft = () => {
+        if(poseTimer) clearInterval(poseTimer);
+        poseTimer = null;
+        remoteCars.forEach((_, peerId) => parkRemoteCar(peerId));
+        setMultiplayerLabel('RACE MULTIPLAYER: CONNECT');
+      };
+      addEventListener('net-left', handleNetworkLeft);
+
+      raceGame.autoUpdate.push({
+        update: now => {
+          const delta = Math.max(0, Math.min(0.1, now - lastRemoteUpdate));
+          lastRemoteUpdate = now;
+          const blend = Math.min(1, delta * 12);
+          for(const remote of remoteCars.values()) {
+            if(!remote.targets) continue;
+            remote.parts.forEach((part, index) => {
+              const target = remote.targets[index];
+              const p = part.position;
+              p.setPosition(
+                p.x + (target.position.x - p.x) * blend,
+                p.y + (target.position.y - p.y) * blend,
+                p.z + (target.position.z - p.z) * blend
+              );
+              const r = part.rotation;
+              r.setRotation(
+                r.x + angleDelta(r.x, target.rotation.x) * blend,
+                r.y + angleDelta(r.y, target.rotation.y) * blend,
+                r.z + angleDelta(r.z, target.rotation.z) * blend
+              );
+            });
+          }
+        }
+      });
+
+      multiplayerButton = document.createElement('button');
+      multiplayerButton.type = 'button';
+      multiplayerButton.textContent = 'RACE MULTIPLAYER: CONNECT';
+      Object.assign(multiplayerButton.style, {
+        position: 'fixed', right: '16px', top: '16px', zIndex: '10000',
+        padding: '10px 14px', color: '#fff', background: '#9b3d11',
+        border: '1px solid #ff9a4d', borderRadius: '8px', cursor: 'pointer',
+        font: '600 13px system-ui, sans-serif'
+      });
+      multiplayerButton.addEventListener('click', () => {
+        const panel = document.getElementById('matrix-net');
+        if(!raceGame.net) {
+          raceGame.net = activateNet2({
+            backend: 'webrtc',
+            sessionName: multiplayerDefaults.room,
+            signalingUrl: multiplayerDefaults.signalingUrl,
+            domain: location.hostname,
+            port: 2020,
+            media: false
+          });
+          setMultiplayerLabel('RACE MULTIPLAYER: OPEN PANEL');
+          return;
+        }
+        if(panel) panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+      });
+      document.body.appendChild(multiplayerButton);
+      raceGame.multiplayer = {
+        options: {...multiplayerDefaults},
+        getPeers: () => raceGame.net?.getPeers?.() || [],
+        leave: () => raceGame.net?.leaveSession?.(),
+        dispose: () => {
+          if(poseTimer) clearInterval(poseTimer);
+          poseTimer = null;
+          removeEventListener('webrtc-message', receiveCarPose);
+          removeEventListener('net-ready', handleNetworkReady);
+          removeEventListener('webrtc-peer-ready', handlePeerReady);
+          removeEventListener('connectionDestroyed', handlePeerLeft);
+          removeEventListener('net-left', handleNetworkLeft);
+          raceGame.net?.leaveSession?.();
+          multiplayerButton?.remove();
+        }
+      };
 
       raceGame.canvas.addEventListener("ray.hit.event", (e) => {
         console.log('ray.hit.event detected', e.detail.hitObject.name);

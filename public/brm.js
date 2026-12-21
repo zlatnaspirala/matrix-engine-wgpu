@@ -63,6 +63,59 @@ function degToRad(degrees) {
 function radToDeg(r2) {
   return r2 * (180 / Math.PI);
 }
+var scriptManager = {
+  SCRIPT_ID: 0,
+  LOAD: function addScript(src, id2, type2, parent, callback) {
+    var s = document.createElement("script");
+    s.onload = function() {
+      if (typeof callback != "undefined") callback();
+    };
+    if (typeof type2 !== "undefined") {
+      s.setAttribute("type", type2);
+      s.innerHTML = src;
+    } else {
+      s.setAttribute("src", src);
+    }
+    if (typeof id2 !== "undefined") {
+      s.setAttribute("id", id2);
+    }
+    if (typeof parent !== "undefined") {
+      document.getElementById(parent).appendChild(s);
+      if (typeof callback != "undefined") callback();
+    } else {
+      document.body.appendChild(s);
+    }
+  },
+  loadModule: function addScript2(src, id2, type2, parent) {
+    var s = document.createElement("script");
+    s.onload = function() {
+      scriptManager.SCRIPT_ID++;
+    };
+    if (typeof type2 === "undefined") {
+      s.setAttribute("type", "module");
+      s.setAttribute("src", src);
+    } else {
+      s.setAttribute("type", type2);
+      s.innerHTML = src;
+    }
+    s.setAttribute("src", src);
+    if (typeof id2 !== "undefined") {
+      s.setAttribute("id", id2);
+    }
+    if (typeof parent !== "undefined") {
+      document.getElementById(parent).appendChild(s);
+    } else {
+      document.body.appendChild(s);
+    }
+  },
+  loadGLSL: function(src) {
+    return new Promise((resolve) => {
+      fetch(src).then((data) => {
+        resolve(data.text());
+      });
+    });
+  }
+};
 function OSCILLATOR(min2, max2, step, options2) {
   if (min2 == null || max2 == null || step == null) {
     console.log("OSCILLATOR ERROR");
@@ -199,6 +252,7 @@ var urlQuery = (function() {
   return query_string;
 })();
 var LOG_WARN = "background: gray; color: yellow; font-size:10px";
+var LOG_MATRIX = "font-family: stormfaze;color: #lime; font-size:11px;text-shadow: 2px 2px 4px orangered;background: black;";
 var LOG_FUNNY = "font-family: stormfaze;color: #f1f033; font-size:15px;text-shadow: 2px 2px 4px #f335f4, 4px 4px 4px #d64444, 2px 2px 4px #c160a6, 6px 2px 0px #123de3;background:linear-gradient(90deg,#111,#222);";
 var LOG_FUNNY_SMALL = "font-family: stormfaze;color: #f1f033; font-size:10px;text-shadow: 2px 2px 4px #f335f4, 4px 4px 4px #d64444, 1px 1px 2px #c160a6, 3px 1px 0px #123de3;background:linear-gradient(90deg,#111,#222); ";
 var LOG_FUNNY_ARCADE = "font-family: system-ui; font-size:16px; font-weight:400;color:#ffffff;text-shadow: 2px 2px 6px #000;background:linear-gradient(90deg,#111,#222); padding:12px 18px;";
@@ -285,15 +339,15 @@ var mb = {
   c: 0,
   ic: 0,
   t: {},
-  setContent: function(content, t) {
+  setContent: function(content, t2) {
     var iMsg = document.createElement("div");
     iMsg.textContent = String(content);
     iMsg.id = `msgbox-loc-${mb.c}`;
     mb.root().appendChild(iMsg);
     iMsg.classList.add("animate1");
-    if (t == "ok") {
+    if (t2 == "ok") {
       iMsg.style = "font-family: stormfaze;color:white;padding:7px;margin:2px";
-    } else if (t == "spacial-case-mob") {
+    } else if (t2 == "spacial-case-mob") {
       iMsg.style = "font-family: stormfaze;color:white;padding:7px;margin-left:-2px";
     } else {
       iMsg.style = "font-family: stormfaze;color:white;padding:7px;margin:2px";
@@ -302,8 +356,8 @@ var mb = {
   kill: function() {
     mb.root().remove();
   },
-  show: function(content, t, delay2 = 1e3) {
-    mb.setContent(content, t);
+  show: function(content, t2, delay2 = 1e3) {
+    mb.setContent(content, t2);
     mb.root().style.display = "block";
     var loc2 = mb.c;
     setTimeout(() => {
@@ -406,45 +460,45 @@ var FullscreenManager = class {
   }
 };
 var PATHS = {
-  snake: (t, CENTER = { x: 0, z: 0 }) => ({
-    x: CENTER.x + Math.sin(t) * 20,
-    z: CENTER.z + Math.sin(t * 2) * 12
+  snake: (t2, CENTER = { x: 0, z: 0 }) => ({
+    x: CENTER.x + Math.sin(t2) * 20,
+    z: CENTER.z + Math.sin(t2 * 2) * 12
   }),
-  circle: (t, CENTER = { x: 0, z: 0 }) => ({
-    x: CENTER.x + Math.cos(t) * 18,
-    z: CENTER.z + Math.sin(t) * 18
+  circle: (t2, CENTER = { x: 0, z: 0 }) => ({
+    x: CENTER.x + Math.cos(t2) * 18,
+    z: CENTER.z + Math.sin(t2) * 18
   }),
-  star: (t, CENTER = { x: 0, z: 0 }) => {
-    const r2 = 14 + 7 * Math.cos(t * 5);
+  star: (t2, CENTER = { x: 0, z: 0 }) => {
+    const r2 = 14 + 7 * Math.cos(t2 * 5);
     return {
-      x: CENTER.x + r2 * Math.cos(t),
-      z: CENTER.z + r2 * Math.sin(t)
+      x: CENTER.x + r2 * Math.cos(t2),
+      z: CENTER.z + r2 * Math.sin(t2)
     };
   },
-  infinity: (t, CENTER = { x: 0, z: 0 }) => ({
-    x: CENTER.x + 18 * Math.cos(t),
-    z: CENTER.z + 10 * Math.sin(t * 2)
+  infinity: (t2, CENTER = { x: 0, z: 0 }) => ({
+    x: CENTER.x + 18 * Math.cos(t2),
+    z: CENTER.z + 10 * Math.sin(t2 * 2)
   }),
-  heart: (t, CENTER = { x: 0, z: 0 }) => ({
-    x: CENTER.x + 13 * Math.pow(Math.sin(t), 3),
-    z: CENTER.z - 10 * (Math.cos(t) - 0.5 * Math.cos(2 * t) - 0.25 * Math.cos(3 * t) - 0.1 * Math.cos(4 * t))
+  heart: (t2, CENTER = { x: 0, z: 0 }) => ({
+    x: CENTER.x + 13 * Math.pow(Math.sin(t2), 3),
+    z: CENTER.z - 10 * (Math.cos(t2) - 0.5 * Math.cos(2 * t2) - 0.25 * Math.cos(3 * t2) - 0.1 * Math.cos(4 * t2))
   }),
-  rose: (t, CENTER = { x: 0, z: 0 }) => {
-    const r2 = 16 * Math.cos(t * 3);
+  rose: (t2, CENTER = { x: 0, z: 0 }) => {
+    const r2 = 16 * Math.cos(t2 * 3);
     return {
-      x: CENTER.x + r2 * Math.cos(t),
-      z: CENTER.z + r2 * Math.sin(t)
+      x: CENTER.x + r2 * Math.cos(t2),
+      z: CENTER.z + r2 * Math.sin(t2)
     };
   },
-  spiral: (t, CENTER = { x: 0, z: 0 }) => {
-    const r2 = 3 + t % (Math.PI * 2) * 1.2;
+  spiral: (t2, CENTER = { x: 0, z: 0 }) => {
+    const r2 = 3 + t2 % (Math.PI * 2) * 1.2;
     return {
-      x: CENTER.x + r2 * Math.cos(t * 3),
-      z: CENTER.z + r2 * Math.sin(t * 3)
+      x: CENTER.x + r2 * Math.cos(t2 * 3),
+      z: CENTER.z + r2 * Math.sin(t2 * 3)
     };
   },
-  letterS: (t, CENTER = { x: 0, z: 0 }) => {
-    const phase = (t % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+  letterS: (t2, CENTER = { x: 0, z: 0 }) => {
+    const phase = (t2 % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
     if (phase < Math.PI) {
       return {
         x: CENTER.x + 4 * Math.cos(phase + Math.PI) + 2,
@@ -456,13 +510,13 @@ var PATHS = {
       z: CENTER.z + 4 * Math.sin(phase) + 3
     };
   },
-  letterO: (t, CENTER = { x: 0, z: 0 }) => ({
-    x: CENTER.x + 8 * Math.cos(t),
-    z: CENTER.z + 11 * Math.sin(t)
+  letterO: (t2, CENTER = { x: 0, z: 0 }) => ({
+    x: CENTER.x + 8 * Math.cos(t2),
+    z: CENTER.z + 11 * Math.sin(t2)
   }),
-  wave: (t, CENTER = { x: 0, z: 0 }) => ({
-    x: CENTER.x + t * 3,
-    z: CENTER.z + 7 * Math.sin(t * 2.5)
+  wave: (t2, CENTER = { x: 0, z: 0 }) => ({
+    x: CENTER.x + t2 * 3,
+    z: CENTER.z + 7 * Math.sin(t2 * 2.5)
   })
 };
 
@@ -713,18 +767,18 @@ function equalsApproximately$3(a, b) {
 function equals$3(a, b) {
   return a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 }
-function lerp$2(a, b, t, dst) {
+function lerp$2(a, b, t2, dst) {
   dst = dst || new VecType$1(3);
-  dst[0] = a[0] + t * (b[0] - a[0]);
-  dst[1] = a[1] + t * (b[1] - a[1]);
-  dst[2] = a[2] + t * (b[2] - a[2]);
+  dst[0] = a[0] + t2 * (b[0] - a[0]);
+  dst[1] = a[1] + t2 * (b[1] - a[1]);
+  dst[2] = a[2] + t2 * (b[2] - a[2]);
   return dst;
 }
-function lerpV$1(a, b, t, dst) {
+function lerpV$1(a, b, t2, dst) {
   dst = dst || new VecType$1(3);
-  dst[0] = a[0] + t[0] * (b[0] - a[0]);
-  dst[1] = a[1] + t[1] * (b[1] - a[1]);
-  dst[2] = a[2] + t[2] * (b[2] - a[2]);
+  dst[0] = a[0] + t2[0] * (b[0] - a[0]);
+  dst[1] = a[1] + t2[1] * (b[1] - a[1]);
+  dst[2] = a[2] + t2[2] * (b[2] - a[2]);
   return dst;
 }
 function max$1(a, b, dst) {
@@ -1206,25 +1260,25 @@ function identity$1(dst) {
 function transpose(m, dst) {
   dst = dst || new MatType(16);
   if (dst === m) {
-    let t;
-    t = m[1];
+    let t2;
+    t2 = m[1];
     m[1] = m[4];
-    m[4] = t;
-    t = m[2];
+    m[4] = t2;
+    t2 = m[2];
     m[2] = m[8];
-    m[8] = t;
-    t = m[3];
+    m[8] = t2;
+    t2 = m[3];
     m[3] = m[12];
-    m[12] = t;
-    t = m[6];
+    m[12] = t2;
+    t2 = m[6];
     m[6] = m[9];
-    m[9] = t;
-    t = m[7];
+    m[9] = t2;
+    t2 = m[7];
     m[7] = m[13];
-    m[13] = t;
-    t = m[11];
+    m[13] = t2;
+    t2 = m[11];
     m[11] = m[14];
-    m[14] = t;
+    m[14] = t2;
     return dst;
   }
   const m00 = m[0 * 4 + 0];
@@ -2171,20 +2225,20 @@ function equalsApproximately(a, b) {
 function equals(a, b) {
   return a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3];
 }
-function lerp(a, b, t, dst) {
+function lerp(a, b, t2, dst) {
   dst = dst || new VecType(4);
-  dst[0] = a[0] + t * (b[0] - a[0]);
-  dst[1] = a[1] + t * (b[1] - a[1]);
-  dst[2] = a[2] + t * (b[2] - a[2]);
-  dst[3] = a[3] + t * (b[3] - a[3]);
+  dst[0] = a[0] + t2 * (b[0] - a[0]);
+  dst[1] = a[1] + t2 * (b[1] - a[1]);
+  dst[2] = a[2] + t2 * (b[2] - a[2]);
+  dst[3] = a[3] + t2 * (b[3] - a[3]);
   return dst;
 }
-function lerpV(a, b, t, dst) {
+function lerpV(a, b, t2, dst) {
   dst = dst || new VecType(4);
-  dst[0] = a[0] + t[0] * (b[0] - a[0]);
-  dst[1] = a[1] + t[1] * (b[1] - a[1]);
-  dst[2] = a[2] + t[2] * (b[2] - a[2]);
-  dst[3] = a[3] + t[3] * (b[3] - a[3]);
+  dst[0] = a[0] + t2[0] * (b[0] - a[0]);
+  dst[1] = a[1] + t2[1] * (b[1] - a[1]);
+  dst[2] = a[2] + t2[2] * (b[2] - a[2]);
+  dst[3] = a[3] + t2[3] * (b[3] - a[3]);
   return dst;
 }
 function max(a, b, dst) {
@@ -2796,12 +2850,12 @@ var WASDCamera = class _WASDCamera {
     this.followMe = null;
   };
   updateFollow() {
-    const t = this.followMe;
-    if (!t) return;
+    const t2 = this.followMe;
+    if (!t2) return;
     const p = this.position, o2 = this.followOffset, k = this.followSmooth;
-    const dx = t.x + o2[0] - p[0];
-    const dy = t.y + o2[1] - p[1];
-    const dz = t.z + o2[2] - p[2];
+    const dx = t2.x + o2[0] - p[0];
+    const dy = t2.y + o2[1] - p[1];
+    const dz = t2.z + o2[2] - p[2];
     if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) < 5e-4) return;
     p[0] += dx * k;
     p[1] += dy * k;
@@ -3273,11 +3327,11 @@ var FirstPersonCamera = class _FirstPersonCamera {
       if (lookTouchId !== null) return;
       const touches = e.changedTouches;
       for (let i = 0; i < touches.length; i++) {
-        const t = touches[i];
-        if (t.target === canvas) {
-          lookTouchId = t.identifier;
-          touchStartX = t.clientX;
-          touchStartY = t.clientY;
+        const t2 = touches[i];
+        if (t2.target === canvas) {
+          lookTouchId = t2.identifier;
+          touchStartX = t2.clientX;
+          touchStartY = t2.clientY;
           break;
         }
       }
@@ -3672,8 +3726,8 @@ var CinematicCamera = class _CinematicCamera {
     this._dirtyAngle = true;
     return this;
   };
-  seekT = (t) => {
-    this._t = t;
+  seekT = (t2) => {
+    this._t = t2;
     return this;
   };
   shake = (amplitude, duration, frequency = 15) => {
@@ -8948,10 +9002,10 @@ var Materials = class {
     });
     this.writeParamsMirror = (o2) => {
       const data = new Float32Array(16);
-      const t = o2.mirrorTint ?? cfg.mirrorTint;
-      data[0] = t[0];
-      data[1] = t[1];
-      data[2] = t[2];
+      const t2 = o2.mirrorTint ?? cfg.mirrorTint;
+      data[0] = t2[0];
+      data[1] = t2[1];
+      data[2] = t2[2];
       data[3] = o2.reflectivity ?? cfg.reflectivity;
       const ic = o2.illuminateColor ?? cfg.illuminateColor;
       data[4] = ic[0];
@@ -11306,16 +11360,16 @@ var GeometryFactory = class _GeometryFactory {
         uvs[i * 2 + 1] = z / (rows - 1);
       }
     }
-    let t = 0;
+    let t2 = 0;
     for (let z = 0; z < rows - 1; z++) {
       for (let x2 = 0; x2 < columns - 1; x2++) {
         const a = z * columns + x2, b = a + 1, c = a + columns, d = c + 1;
-        indices[t++] = a;
-        indices[t++] = c;
-        indices[t++] = b;
-        indices[t++] = b;
-        indices[t++] = c;
-        indices[t++] = d;
+        indices[t2++] = a;
+        indices[t2++] = c;
+        indices[t2++] = b;
+        indices[t2++] = b;
+        indices[t2++] = c;
+        indices[t2++] = d;
       }
     }
     return { positions, uvs, indices };
@@ -11341,8 +11395,8 @@ var GeometryFactory = class _GeometryFactory {
     const maxX = (columns - 1) * 0.5;
     const maxZ = (rows - 1) * 0.5;
     const smooth = (a, b, x2) => {
-      const t = Math.max(0, Math.min(1, (x2 - a) / (b - a)));
-      return t * t * (3 - 2 * t);
+      const t2 = Math.max(0, Math.min(1, (x2 - a) / (b - a)));
+      return t2 * t2 * (3 - 2 * t2);
     };
     const gauss = (x2, z, cx, cz, sx, sz) => {
       const dx = (x2 - cx) / sx, dz = (z - cz) / sz;
@@ -11519,12 +11573,12 @@ var GeometryFactory = class _GeometryFactory {
   static mobius(R = 1, width = 0.3, segments = 64, twists = 1) {
     const positions = [], uvs = [], indices = [];
     for (let i = 0; i <= segments; i++) {
-      const t = i / segments * Math.PI * 2;
+      const t2 = i / segments * Math.PI * 2;
       for (let j = -1; j <= 1; j += 2) {
         const s = j * width / 2;
-        const x2 = (R + s * Math.cos(t * twists / 2)) * Math.cos(t);
-        const y2 = (R + s * Math.cos(t * twists / 2)) * Math.sin(t);
-        const z = s * Math.sin(t * twists / 2);
+        const x2 = (R + s * Math.cos(t2 * twists / 2)) * Math.cos(t2);
+        const y2 = (R + s * Math.cos(t2 * twists / 2)) * Math.sin(t2);
+        const z = s * Math.sin(t2 * twists / 2);
         positions.push(x2, y2, z);
         uvs.push(i / segments, (j + 1) / 2);
       }
@@ -11843,42 +11897,42 @@ var GeometryFactory = class _GeometryFactory {
     return { positions: new Float32Array(positions), uvs: new Float32Array(uvs), indices: new Uint16Array(indices) };
   }
   static icosahedron(R = 1) {
-    const t = (1 + Math.sqrt(5)) / 2;
+    const t2 = (1 + Math.sqrt(5)) / 2;
     const verts = [
       -1,
-      t,
+      t2,
       0,
       1,
-      t,
+      t2,
       0,
       -1,
-      -t,
+      -t2,
       0,
       1,
-      -t,
+      -t2,
       0,
       0,
       -1,
-      t,
+      t2,
       0,
       1,
-      t,
+      t2,
       0,
       -1,
-      -t,
+      -t2,
       0,
       1,
-      -t,
-      t,
+      -t2,
+      t2,
       0,
       -1,
-      t,
+      t2,
       0,
       1,
-      -t,
+      -t2,
       0,
       -1,
-      -t,
+      -t2,
       0,
       1
     ];
@@ -12021,9 +12075,9 @@ var GeometryFactory = class _GeometryFactory {
     const uvs = [0.5, 0.5];
     const indices = [];
     for (let i = 0; i <= segments; i++) {
-      const t = i / segments * Math.PI * 2;
-      const x2 = 16 * Math.pow(Math.sin(t), 3) * S * 0.05;
-      const y2 = (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) * S * 0.05;
+      const t2 = i / segments * Math.PI * 2;
+      const x2 = 16 * Math.pow(Math.sin(t2), 3) * S * 0.05;
+      const y2 = (13 * Math.cos(t2) - 5 * Math.cos(2 * t2) - 2 * Math.cos(3 * t2) - Math.cos(4 * t2)) * S * 0.05;
       positions.push(x2, y2, 0);
       uvs.push((x2 / S + 1) / 2, (y2 / S + 1) / 2);
       if (i > 1) indices.push(0, i, i + 1);
@@ -13049,11 +13103,11 @@ var FlameEffect = class _FlameEffect {
     p[1] = this.turbulence;
     p[2] = this.stretch;
     p[3] = 0;
-    const t = this._tint;
-    t[0] = this.tint[0];
-    t[1] = this.tint[1];
-    t[2] = this.tint[2];
-    t[3] = this.tintStrength;
+    const t2 = this._tint;
+    t2[0] = this.tint[0];
+    t2[1] = this.tint[1];
+    t2[2] = this.tint[2];
+    t2[3] = this.tintStrength;
     this._uniformData.set(finalMat, 0);
     this._uniformData[16] = this.time;
     this._uniformData[17] = this.speed;
@@ -13445,31 +13499,31 @@ var FlameEmitter = class _FlameEmitter {
     const count = Math.min(this.instanceTargets.length, this.maxParticles);
     const floatsPerInstance = 28;
     for (let i = 0; i < count; i++) {
-      const t = this.instanceTargets[i];
+      const t2 = this.instanceTargets[i];
       for (let j = 0; j < 3; j++) {
-        t.currentPosition[j] += (t.position[j] - t.currentPosition[j]) * this.scaleCoeficient;
+        t2.currentPosition[j] += (t2.position[j] - t2.currentPosition[j]) * this.scaleCoeficient;
       }
       const local2 = this._localMatrix;
       mat4Impl.identity(local2);
-      mat4Impl.translate(local2, t.currentPosition, local2);
-      mat4Impl.rotateY(local2, t.rotation, local2);
-      mat4Impl.scale(local2, t.currentScale, local2);
+      mat4Impl.translate(local2, t2.currentPosition, local2);
+      mat4Impl.rotateY(local2, t2.rotation, local2);
+      mat4Impl.scale(local2, t2.currentScale, local2);
       mat4Impl.identity(this._finalMatrix);
       mat4Impl.multiply(baseModelMatrix, local2, this._finalMatrix);
       const offset = i * floatsPerInstance;
       this.instanceData.set(this._finalMatrix, offset);
-      this.instanceData[offset + 16] = t.time;
-      this.instanceData[offset + 17] = t.speed ?? 1;
+      this.instanceData[offset + 16] = t2.time;
+      this.instanceData[offset + 17] = t2.speed ?? 1;
       this.instanceData[offset + 18] = 0;
       this.instanceData[offset + 19] = 0;
-      this.instanceData[offset + 20] = (t.intensity ?? 1) * this.intensity;
-      this.instanceData[offset + 21] = t.turbulence ?? 0.5;
-      this.instanceData[offset + 22] = t.stretch ?? 1;
+      this.instanceData[offset + 20] = (t2.intensity ?? 1) * this.intensity;
+      this.instanceData[offset + 21] = t2.turbulence ?? 0.5;
+      this.instanceData[offset + 22] = t2.stretch ?? 1;
       this.instanceData[offset + 23] = 0;
-      this.instanceData[offset + 24] = t.color[0];
-      this.instanceData[offset + 25] = t.color[1];
-      this.instanceData[offset + 26] = t.color[2];
-      this.instanceData[offset + 27] = t.tintStrength ?? 0;
+      this.instanceData[offset + 24] = t2.color[0];
+      this.instanceData[offset + 25] = t2.color[1];
+      this.instanceData[offset + 26] = t2.color[2];
+      this.instanceData[offset + 27] = t2.tintStrength ?? 0;
     }
     this.device.queue.writeBuffer(this.modelBuffer, 0, this.instanceData.subarray(0, count * floatsPerInstance));
   };
@@ -14505,8 +14559,8 @@ var MEMeshObj = class extends Materials {
       o2.material.useTextureFromGlb = false;
     }
     this.texturesPaths = [];
-    o2.texturesPaths.forEach((t) => {
-      this.texturesPaths.push(t);
+    o2.texturesPaths.forEach((t2) => {
+      this.texturesPaths.push(t2);
     });
     this._translateVec = new Float32Array(3);
     this._rotAxisVec = new Float32Array(3);
@@ -14842,18 +14896,18 @@ var MEMeshObj = class extends Materials {
         });
       }
       this.topology = "triangle-list";
-      this.setTopology = (t, cullMode = "none", frontFace = "ccw") => {
-        const isStrip = t === "triangle-strip" || t === "line-strip";
+      this.setTopology = (t2, cullMode = "none", frontFace = "ccw") => {
+        const isStrip = t2 === "triangle-strip" || t2 === "line-strip";
         if (isStrip) {
           this.primitive = {
-            topology: t,
+            topology: t2,
             stripIndexFormat: "uint16",
             cullMode,
             frontFace
           };
         } else {
           this.primitive = {
-            topology: t,
+            topology: t2,
             cullMode,
             frontFace
           };
@@ -17329,25 +17383,25 @@ function identity(dst) {
 function transpose2(m, dst) {
   dst = dst || new MatType2(16);
   if (dst === m) {
-    let t;
-    t = m[1];
+    let t2;
+    t2 = m[1];
     m[1] = m[4];
-    m[4] = t;
-    t = m[2];
+    m[4] = t2;
+    t2 = m[2];
     m[2] = m[8];
-    m[8] = t;
-    t = m[3];
+    m[8] = t2;
+    t2 = m[3];
     m[3] = m[12];
-    m[12] = t;
-    t = m[6];
+    m[12] = t2;
+    t2 = m[6];
     m[6] = m[9];
-    m[9] = t;
-    t = m[7];
+    m[9] = t2;
+    t2 = m[7];
     m[7] = m[13];
-    m[13] = t;
-    t = m[11];
+    m[13] = t2;
+    t2 = m[11];
     m[11] = m[14];
-    m[14] = t;
+    m[14] = t2;
     return dst;
   }
   const m00 = m[0 * 4 + 0];
@@ -18315,20 +18369,20 @@ var MEBvhJoint = class {
   }
   matrixFromKeyframe(frameData) {
     const m = this.createIdentityMatrix();
-    let t = [0, 0, 0];
+    let t2 = [0, 0, 0];
     let r2 = [0, 0, 0];
     for (let i = 0; i < this.channels.length; i++) {
       const channel = this.channels[i];
       const value = frameData[this.channelOffset + i];
       switch (channel) {
         case "Xposition":
-          t[0] = value;
+          t2[0] = value;
           break;
         case "Yposition":
-          t[1] = value;
+          t2[1] = value;
           break;
         case "Zposition":
-          t[2] = value;
+          t2[2] = value;
           break;
         case "Xrotation":
           r2[0] = degToRad2(value);
@@ -18341,7 +18395,7 @@ var MEBvhJoint = class {
           break;
       }
     }
-    mat4Impl2.translate(m, t, m);
+    mat4Impl2.translate(m, t2, m);
     mat4Impl2.rotateX(m, r2[0], m);
     mat4Impl2.rotateY(m, r2[1], m);
     mat4Impl2.rotateZ(m, r2[2], m);
@@ -19098,7 +19152,7 @@ function scale3(out, a, v) {
 function rotate3(out, a, rad, axis) {
   var x2 = axis[0], y2 = axis[1], z = axis[2];
   var len2 = Math.sqrt(x2 * x2 + y2 * y2 + z * z);
-  var s, c, t;
+  var s, c, t2;
   var a00, a01, a02, a03;
   var a10, a11, a12, a13;
   var a20, a21, a22, a23;
@@ -19114,7 +19168,7 @@ function rotate3(out, a, rad, axis) {
   z *= len2;
   s = Math.sin(rad);
   c = Math.cos(rad);
-  t = 1 - c;
+  t2 = 1 - c;
   a00 = a[0];
   a01 = a[1];
   a02 = a[2];
@@ -19127,15 +19181,15 @@ function rotate3(out, a, rad, axis) {
   a21 = a[9];
   a22 = a[10];
   a23 = a[11];
-  b00 = x2 * x2 * t + c;
-  b01 = y2 * x2 * t + z * s;
-  b02 = z * x2 * t - y2 * s;
-  b10 = x2 * y2 * t - z * s;
-  b11 = y2 * y2 * t + c;
-  b12 = z * y2 * t + x2 * s;
-  b20 = x2 * z * t + y2 * s;
-  b21 = y2 * z * t - x2 * s;
-  b22 = z * z * t + c;
+  b00 = x2 * x2 * t2 + c;
+  b01 = y2 * x2 * t2 + z * s;
+  b02 = z * x2 * t2 - y2 * s;
+  b10 = x2 * y2 * t2 - z * s;
+  b11 = y2 * y2 * t2 + c;
+  b12 = z * y2 * t2 + x2 * s;
+  b20 = x2 * z * t2 + y2 * s;
+  b21 = y2 * z * t2 - x2 * s;
+  b22 = z * z * t2 + c;
   out[0] = a00 * b00 + a10 * b01 + a20 * b02;
   out[1] = a01 * b00 + a11 * b01 + a21 * b02;
   out[2] = a02 * b00 + a12 * b01 + a22 * b02;
@@ -19290,7 +19344,7 @@ function fromScaling(out, v) {
 function fromRotation(out, rad, axis) {
   var x2 = axis[0], y2 = axis[1], z = axis[2];
   var len2 = Math.sqrt(x2 * x2 + y2 * y2 + z * z);
-  var s, c, t;
+  var s, c, t2;
   if (len2 < EPSILON3) {
     return null;
   }
@@ -19300,18 +19354,18 @@ function fromRotation(out, rad, axis) {
   z *= len2;
   s = Math.sin(rad);
   c = Math.cos(rad);
-  t = 1 - c;
-  out[0] = x2 * x2 * t + c;
-  out[1] = y2 * x2 * t + z * s;
-  out[2] = z * x2 * t - y2 * s;
+  t2 = 1 - c;
+  out[0] = x2 * x2 * t2 + c;
+  out[1] = y2 * x2 * t2 + z * s;
+  out[2] = z * x2 * t2 - y2 * s;
   out[3] = 0;
-  out[4] = x2 * y2 * t - z * s;
-  out[5] = y2 * y2 * t + c;
-  out[6] = z * y2 * t + x2 * s;
+  out[4] = x2 * y2 * t2 - z * s;
+  out[5] = y2 * y2 * t2 + c;
+  out[6] = z * y2 * t2 + x2 * s;
   out[7] = 0;
-  out[8] = x2 * z * t + y2 * s;
-  out[9] = y2 * z * t - x2 * s;
-  out[10] = z * z * t + c;
+  out[8] = x2 * z * t2 + y2 * s;
+  out[9] = y2 * z * t2 - x2 * s;
+  out[10] = z * z * t2 + c;
   out[11] = 0;
   out[12] = 0;
   out[13] = 0;
@@ -20750,7 +20804,7 @@ var BVHPlayer = class extends MEMeshObj {
     const numFrames = inputAccessor.count;
     return numFrames;
   }
-  composeTRS(t, q, s, out) {
+  composeTRS(t2, q, s, out) {
     const x2 = q[0], y2 = q[1], z = q[2], w = q[3];
     const x22 = x2 + x2, y22 = y2 + y2, z2 = z + z;
     const xx = x2 * x22, xy = x2 * y22, xz = x2 * z2;
@@ -20768,9 +20822,9 @@ var BVHPlayer = class extends MEMeshObj {
     out[9] = (yz - wx) * s[2];
     out[10] = (1 - (xx + yy)) * s[2];
     out[11] = 0;
-    out[12] = t[0];
-    out[13] = t[1];
-    out[14] = t[2];
+    out[12] = t2[0];
+    out[13] = t2[1];
+    out[14] = t2[2];
     out[15] = 1;
   }
   update(now) {
@@ -20878,19 +20932,19 @@ var BVHPlayer = class extends MEMeshObj {
     throw new Error("No binary data found in GLB buffer[0]");
   }
   // --- helpers
-  lerpVec(a, b, t) {
-    return a.map((v, i) => v * (1 - t) + b[i] * t);
+  lerpVec(a, b, t2) {
+    return a.map((v, i) => v * (1 - t2) + b[i] * t2);
   }
   // Example quaternion slerp (a,b = [x,y,z,w])
-  quatSlerp(a, b, t) {
+  quatSlerp(a, b, t2) {
     let dot2 = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
     if (dot2 < 0) {
       b = b.map((v) => -v);
       dot2 = -dot2;
     }
-    if (dot2 > 0.9995) return this.lerpVec(a, b, t);
+    if (dot2 > 0.9995) return this.lerpVec(a, b, t2);
     const theta0 = Math.acos(dot2);
-    const theta = theta0 * t;
+    const theta = theta0 * t2;
     const sinTheta = Math.sin(theta);
     const sinTheta0 = Math.sin(theta0);
     const s0 = Math.cos(theta) - dot2 * sinTheta / sinTheta0;
@@ -20931,7 +20985,7 @@ var BVHPlayer = class extends MEMeshObj {
     return m;
   }
   decomposeMatrix(m) {
-    const t = new Float32Array([m[12], m[13], m[14]]);
+    const t2 = new Float32Array([m[12], m[13], m[14]]);
     const cx = [m[0], m[1], m[2]];
     const cy = [m[4], m[5], m[6]];
     const cz = [m[8], m[9], m[10]];
@@ -20976,9 +21030,9 @@ var BVHPlayer = class extends MEMeshObj {
     }
     const rot2 = new Float32Array([qx, qy, qz, qw]);
     const scale4 = new Float32Array([sx, sy, sz]);
-    return { translation: t, rotation: rot2, scale: scale4 };
+    return { translation: t2, rotation: rot2, scale: scale4 };
   }
-  slerp(arr0, off0, arr1, off1, t, out) {
+  slerp(arr0, off0, arr1, off1, t2, out) {
     let ax = arr0[off0], ay = arr0[off0 + 1], az = arr0[off0 + 2], aw = arr0[off0 + 3];
     let bx = arr1[off1], by = arr1[off1 + 1], bz = arr1[off1 + 2], bw = arr1[off1 + 3];
     let dot2 = ax * bx + ay * by + az * bz + aw * bw;
@@ -20988,10 +21042,10 @@ var BVHPlayer = class extends MEMeshObj {
     bz *= flip;
     bw *= flip;
     if (dot2 > 0.9995) {
-      out[0] = ax + t * (bx - ax);
-      out[1] = ay + t * (by - ay);
-      out[2] = az + t * (bz - az);
-      out[3] = aw + t * (bw - aw);
+      out[0] = ax + t2 * (bx - ax);
+      out[1] = ay + t2 * (by - ay);
+      out[2] = az + t2 * (bz - az);
+      out[3] = aw + t2 * (bw - aw);
       const len2 = Math.sqrt(out[0] ** 2 + out[1] ** 2 + out[2] ** 2 + out[3] ** 2);
       out[0] /= len2;
       out[1] /= len2;
@@ -21001,8 +21055,8 @@ var BVHPlayer = class extends MEMeshObj {
     }
     const theta0 = Math.acos(dot2);
     const sinTheta0 = Math.sin(theta0);
-    const s0 = Math.cos(theta0 * t) - dot2 * Math.sin(theta0 * t) / sinTheta0;
-    const s1 = Math.sin(theta0 * t) / sinTheta0;
+    const s0 = Math.cos(theta0 * t2) - dot2 * Math.sin(theta0 * t2) / sinTheta0;
+    const s1 = Math.sin(theta0 * t2) / sinTheta0;
     out[0] = s0 * ax + s1 * bx;
     out[1] = s0 * ay + s1 * by;
     out[2] = s0 * az + s1 * bz;
@@ -21811,10 +21865,10 @@ var MaterialsInstanced = class {
     });
     this.writeParamsMirror = (o2) => {
       const data = new Float32Array(16);
-      const t = o2.mirrorTint ?? cfg.mirrorTint;
-      data[0] = t[0];
-      data[1] = t[1];
-      data[2] = t[2];
+      const t2 = o2.mirrorTint ?? cfg.mirrorTint;
+      data[0] = t2[0];
+      data[1] = t2[1];
+      data[2] = t2[2];
       data[3] = o2.reflectivity ?? cfg.reflectivity;
       const ic = o2.illuminateColor ?? cfg.illuminateColor;
       data[4] = ic[0];
@@ -22677,19 +22731,19 @@ var GenGeo = class _GenGeo {
   updateInstanceData = (baseModelMatrix) => {
     const count = Math.min(this.instanceCount, this.maxInstances);
     for (let i = 0; i < count; i++) {
-      const t = this.instanceTargets[i];
+      const t2 = this.instanceTargets[i];
       for (let j = 0; j < 3; j++) {
-        t.currentPosition[j] += (t.position[j] - t.currentPosition[j]) * this.lerpSpeed;
-        t.currentScale[j] += (t.scale[j] - t.currentScale[j]) * this.lerpSpeed;
+        t2.currentPosition[j] += (t2.position[j] - t2.currentPosition[j]) * this.lerpSpeed;
+        t2.currentScale[j] += (t2.scale[j] - t2.currentScale[j]) * this.lerpSpeed;
       }
       const local2 = mat4Impl.identity();
-      mat4Impl.translate(local2, t.currentPosition, local2);
-      mat4Impl.scale(local2, t.currentScale, local2);
+      mat4Impl.translate(local2, t2.currentPosition, local2);
+      mat4Impl.scale(local2, t2.currentScale, local2);
       const finalMat = mat4Impl.identity();
       mat4Impl.multiply(baseModelMatrix, local2, finalMat);
       const offset = i * this.floatsPerInstance;
       this.instanceData.set(finalMat, offset);
-      this.instanceData.set(t.color, offset + 16);
+      this.instanceData.set(t2.color, offset + 16);
     }
     const activeFloatCount = count * this.floatsPerInstance;
     const activeBytes = activeFloatCount * 4;
@@ -23335,25 +23389,25 @@ var GenGeoTexture = class _GenGeoTexture {
     }
     const count = Math.min(this.instanceCount, this.maxInstances);
     for (let i = 0; i < count; i++) {
-      const t = this.instanceTargets[i];
+      const t2 = this.instanceTargets[i];
       for (let j = 0; j < 3; j++) {
-        t.currentPosition[j] += (t.position[j] - t.currentPosition[j]) * this.lerpSpeed;
-        t.currentScale[j] += (t.scale[j] - t.currentScale[j]) * this.lerpSpeed;
+        t2.currentPosition[j] += (t2.position[j] - t2.currentPosition[j]) * this.lerpSpeed;
+        t2.currentScale[j] += (t2.scale[j] - t2.currentScale[j]) * this.lerpSpeed;
       }
       mat4Impl.identity(this._localMatrix);
       if (this.rotateEffect) {
         mat4Impl.rotateY(this._localMatrix, this.rotateAngle, this._localMatrix);
       }
-      mat4Impl.translate(this._localMatrix, t.currentPosition, this._localMatrix);
-      mat4Impl.scale(this._localMatrix, t.currentScale, this._localMatrix);
+      mat4Impl.translate(this._localMatrix, t2.currentPosition, this._localMatrix);
+      mat4Impl.scale(this._localMatrix, t2.currentScale, this._localMatrix);
       mat4Impl.identity(this._finalMatrix);
       mat4Impl.multiply(baseModelMatrix, this._localMatrix, this._finalMatrix);
       const offset = i * this.floatsPerInstance;
       this.instanceData.set(this._finalMatrix, offset);
-      this.instanceData[offset + 16] = t.color[0];
-      this.instanceData[offset + 17] = t.color[1];
-      this.instanceData[offset + 18] = t.color[2];
-      this.instanceData[offset + 19] = t.color[3];
+      this.instanceData[offset + 16] = t2.color[0];
+      this.instanceData[offset + 17] = t2.color[1];
+      this.instanceData[offset + 18] = t2.color[2];
+      this.instanceData[offset + 19] = t2.color[3];
     }
     const activeFloatCount = count * this.floatsPerInstance;
     this.device.queue.writeBuffer(this.modelBuffer, 0, this.instanceData.subarray(0, activeFloatCount));
@@ -23557,29 +23611,29 @@ var GenGeoTexture2 = class _GenGeoTexture2 {
     const count = Math.min(this.instanceCount, this.maxInstances);
     let anyInstanceDirty = this.isDirty;
     for (let i = 0; i < count; i++) {
-      const t = this.instanceTargets[i];
+      const t2 = this.instanceTargets[i];
       if (this.rotateEffect) {
-        t.rotation[1] += this.rotateEffectSpeed * Math.PI / 180 * deltaTime;
+        t2.rotation[1] += this.rotateEffectSpeed * Math.PI / 180 * deltaTime;
         anyInstanceDirty = true;
       }
       const frameAwareLerpSpeed = this.lerpSpeed * Math.min(deltaTime * 60, 1);
       for (let j = 0; j < 3; j++) {
-        const prevPos = t.currentPosition[j];
-        t.currentPosition[j] += (t.position[j] - t.currentPosition[j]) * frameAwareLerpSpeed;
-        t.currentScale[j] += (t.scale[j] - t.currentScale[j]) * frameAwareLerpSpeed;
-        if (Math.abs(t.currentPosition[j] - prevPos) > 1e-4) anyInstanceDirty = true;
+        const prevPos = t2.currentPosition[j];
+        t2.currentPosition[j] += (t2.position[j] - t2.currentPosition[j]) * frameAwareLerpSpeed;
+        t2.currentScale[j] += (t2.scale[j] - t2.currentScale[j]) * frameAwareLerpSpeed;
+        if (Math.abs(t2.currentPosition[j] - prevPos) > 1e-4) anyInstanceDirty = true;
       }
       if (anyInstanceDirty) {
         mat4Impl.identity(this.tempLocalMatrix);
-        mat4Impl.translate(this.tempLocalMatrix, t.currentPosition, this.tempLocalMatrix);
-        mat4Impl.rotateX(this.tempLocalMatrix, t.rotation[0], this.tempLocalMatrix);
-        mat4Impl.rotateY(this.tempLocalMatrix, t.rotation[1], this.tempLocalMatrix);
-        mat4Impl.rotateZ(this.tempLocalMatrix, t.rotation[2], this.tempLocalMatrix);
-        mat4Impl.scale(this.tempLocalMatrix, t.currentScale, this.tempLocalMatrix);
+        mat4Impl.translate(this.tempLocalMatrix, t2.currentPosition, this.tempLocalMatrix);
+        mat4Impl.rotateX(this.tempLocalMatrix, t2.rotation[0], this.tempLocalMatrix);
+        mat4Impl.rotateY(this.tempLocalMatrix, t2.rotation[1], this.tempLocalMatrix);
+        mat4Impl.rotateZ(this.tempLocalMatrix, t2.rotation[2], this.tempLocalMatrix);
+        mat4Impl.scale(this.tempLocalMatrix, t2.currentScale, this.tempLocalMatrix);
         mat4Impl.multiply(baseModelMatrix, this.tempLocalMatrix, this.finalMatrix);
         const offset = i * this.floatsPerInstance;
         this.instanceData.set(this.finalMatrix, offset);
-        this.instanceData.set(t.color, offset + 16);
+        this.instanceData.set(t2.color, offset + 16);
       }
     }
     if (anyInstanceDirty) {
@@ -23822,8 +23876,8 @@ var MEMeshObjInstances = class extends MaterialsInstanced {
       responseCoef: o2.mainCameraParams.responseCoef
     };
     this.texturesPaths = [];
-    o2.texturesPaths.forEach((t) => {
-      this.texturesPaths.push(t);
+    o2.texturesPaths.forEach((t2) => {
+      this.texturesPaths.push(t2);
     });
     this.presentationFormat = navigator.gpu.getPreferredCanvasFormat();
     this.position = new Position(o2.position.x, o2.position.y, o2.position.z);
@@ -23967,18 +24021,18 @@ var MEMeshObjInstances = class extends MaterialsInstanced {
           frontFace: o2.primitive.frontFace ? o2.primitive.frontFace : "ccw"
         };
       }
-      this.setTopology = (t, cullMode = "none", frontFace = "ccw") => {
-        const isStrip = t === "triangle-strip" || t === "line-strip";
+      this.setTopology = (t2, cullMode = "none", frontFace = "ccw") => {
+        const isStrip = t2 === "triangle-strip" || t2 === "line-strip";
         if (isStrip) {
           this.primitive = {
-            topology: t,
+            topology: t2,
             stripIndexFormat: "uint16",
             cullMode,
             frontFace
           };
         } else {
           this.primitive = {
-            topology: t,
+            topology: t2,
             cullMode,
             frontFace
           };
@@ -24021,20 +24075,20 @@ var MEMeshObjInstances = class extends MaterialsInstanced {
         this.instanceData.set(modelMatrix, 0);
         this.instanceData.set(this._defaultColor, 16);
         for (let i = 1; i < this.instanceCount; i++) {
-          const t = this.instanceTargets[i];
+          const t2 = this.instanceTargets[i];
           this._ghostScratch.set(modelMatrix);
           const ghost = this._ghostScratch;
           for (let j = 0; j < 3; j++) {
-            t.currentPosition[j] += (t.position[j] - t.currentPosition[j]) * this.lerpSpeed;
-            t.currentScale[j] += (t.scale[j] - t.currentScale[j]) * this.lerpSpeed;
-            t.currentColor[j] += (t.color[j] - t.currentColor[j]) * this.lerpSpeed;
+            t2.currentPosition[j] += (t2.position[j] - t2.currentPosition[j]) * this.lerpSpeed;
+            t2.currentScale[j] += (t2.scale[j] - t2.currentScale[j]) * this.lerpSpeed;
+            t2.currentColor[j] += (t2.color[j] - t2.currentColor[j]) * this.lerpSpeed;
             if (j === 2) {
-              t.currentColor[j + 1] += (t.color[j + 1] - t.currentColor[j + 1]) * this.lerpSpeedAlpha;
+              t2.currentColor[j + 1] += (t2.color[j + 1] - t2.currentColor[j + 1]) * this.lerpSpeedAlpha;
             }
           }
-          const sx = t.currentScale[0];
-          const sy = t.currentScale[1];
-          const sz = t.currentScale[2];
+          const sx = t2.currentScale[0];
+          const sy = t2.currentScale[1];
+          const sz = t2.currentScale[2];
           ghost[0] *= sx;
           ghost[1] *= sx;
           ghost[2] *= sx;
@@ -24044,12 +24098,12 @@ var MEMeshObjInstances = class extends MaterialsInstanced {
           ghost[8] *= sz;
           ghost[9] *= sz;
           ghost[10] *= sz;
-          ghost[12] += t.currentPosition[0];
-          ghost[13] += t.currentPosition[1];
-          ghost[14] += t.currentPosition[2];
+          ghost[12] += t2.currentPosition[0];
+          ghost[13] += t2.currentPosition[1];
+          ghost[14] += t2.currentPosition[2];
           const offset = 20 * i;
           this.instanceData.set(ghost, offset);
-          this.instanceData.set(t.currentColor, offset + 16);
+          this.instanceData.set(t2.currentColor, offset + 16);
         }
         device2.queue.writeBuffer(this.instanceBuffer, 0, this.instanceData);
       };
@@ -24968,7 +25022,7 @@ var BVHPlayerInstances = class extends MEMeshObjInstances {
     this.animationIndex = index;
     this.buildNodeChannelMap();
   };
-  composeTRS(t, q, s, out) {
+  composeTRS(t2, q, s, out) {
     const x2 = q[0], y2 = q[1], z = q[2], w = q[3];
     const x22 = x2 + x2, y22 = y2 + y2, z2 = z + z;
     const xx = x2 * x22, xy = x2 * y22, xz = x2 * z2;
@@ -24986,9 +25040,9 @@ var BVHPlayerInstances = class extends MEMeshObjInstances {
     out[9] = (yz - wx) * s[2];
     out[10] = (1 - (xx + yy)) * s[2];
     out[11] = 0;
-    out[12] = t[0];
-    out[13] = t[1];
-    out[14] = t[2];
+    out[12] = t2[0];
+    out[13] = t2[1];
+    out[14] = t2[2];
     out[15] = 1;
   }
   update(now) {
@@ -25127,19 +25181,19 @@ var BVHPlayerInstances = class extends MEMeshObjInstances {
     }
     throw new Error("No binary data found in GLB buffer[0]");
   }
-  lerpVec(a, b, t) {
-    return a.map((v, i) => v * (1 - t) + b[i] * t);
+  lerpVec(a, b, t2) {
+    return a.map((v, i) => v * (1 - t2) + b[i] * t2);
   }
   // Example quaternion slerp (a,b = [x,y,z,w])
-  quatSlerp(a, b, t) {
+  quatSlerp(a, b, t2) {
     let dot2 = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
     if (dot2 < 0) {
       b = b.map((v) => -v);
       dot2 = -dot2;
     }
-    if (dot2 > 0.9995) return lerpVec(a, b, t);
+    if (dot2 > 0.9995) return lerpVec(a, b, t2);
     const theta0 = Math.acos(dot2);
-    const theta = theta0 * t;
+    const theta = theta0 * t2;
     const sinTheta = Math.sin(theta);
     const sinTheta0 = Math.sin(theta0);
     const s0 = Math.cos(theta) - dot2 * sinTheta / sinTheta0;
@@ -25180,7 +25234,7 @@ var BVHPlayerInstances = class extends MEMeshObjInstances {
     return m;
   }
   decomposeMatrix(m) {
-    const t = new Float32Array([m[12], m[13], m[14]]);
+    const t2 = new Float32Array([m[12], m[13], m[14]]);
     const cx = [m[0], m[1], m[2]];
     const cy = [m[4], m[5], m[6]];
     const cz = [m[8], m[9], m[10]];
@@ -25225,9 +25279,9 @@ var BVHPlayerInstances = class extends MEMeshObjInstances {
     }
     const rot2 = new Float32Array([qx, qy, qz, qw]);
     const scale4 = new Float32Array([sx, sy, sz]);
-    return { translation: t, rotation: rot2, scale: scale4 };
+    return { translation: t2, rotation: rot2, scale: scale4 };
   }
-  slerp(arr0, off0, arr1, off1, t, out) {
+  slerp(arr0, off0, arr1, off1, t2, out) {
     let ax = arr0[off0], ay = arr0[off0 + 1], az = arr0[off0 + 2], aw = arr0[off0 + 3];
     let bx = arr1[off1], by = arr1[off1 + 1], bz = arr1[off1 + 2], bw = arr1[off1 + 3];
     let dot2 = ax * bx + ay * by + az * bz + aw * bw;
@@ -25237,10 +25291,10 @@ var BVHPlayerInstances = class extends MEMeshObjInstances {
     bz *= flip;
     bw *= flip;
     if (dot2 > 0.9995) {
-      out[0] = ax + t * (bx - ax);
-      out[1] = ay + t * (by - ay);
-      out[2] = az + t * (bz - az);
-      out[3] = aw + t * (bw - aw);
+      out[0] = ax + t2 * (bx - ax);
+      out[1] = ay + t2 * (by - ay);
+      out[2] = az + t2 * (bz - az);
+      out[3] = aw + t2 * (bw - aw);
       const len2 = Math.sqrt(out[0] ** 2 + out[1] ** 2 + out[2] ** 2 + out[3] ** 2);
       out[0] /= len2;
       out[1] /= len2;
@@ -25250,8 +25304,8 @@ var BVHPlayerInstances = class extends MEMeshObjInstances {
     }
     const theta0 = Math.acos(dot2);
     const sinTheta0 = Math.sin(theta0);
-    const s0 = Math.cos(theta0 * t) - dot2 * Math.sin(theta0 * t) / sinTheta0;
-    const s1 = Math.sin(theta0 * t) / sinTheta0;
+    const s0 = Math.cos(theta0 * t2) - dot2 * Math.sin(theta0 * t2) / sinTheta0;
+    const s1 = Math.sin(theta0 * t2) / sinTheta0;
     out[0] = s0 * ax + s1 * bx;
     out[1] = s0 * ay + s1 * by;
     out[2] = s0 * az + s1 * bz;
@@ -25391,10 +25445,10 @@ var BVHPlayerInstances = class extends MEMeshObjInstances {
     const jointSet = new Set(this.skeleton);
     const found = {};
     for (const i of this.skeleton) {
-      const t = _poseTokens(jn[i].name);
-      const side = t.includes("left") || t.includes("l") ? "L" : t.includes("right") || t.includes("r") ? "R" : null;
+      const t2 = _poseTokens(jn[i].name);
+      const side = t2.includes("left") || t2.includes("l") ? "L" : t2.includes("right") || t2.includes("r") ? "R" : null;
       if (!side) continue;
-      const part = t.filter((x2) => x2 !== "left" && x2 !== "right" && x2 !== "l" && x2 !== "r").join("");
+      const part = t2.filter((x2) => x2 !== "left" && x2 !== "right" && x2 !== "l" && x2 !== "r").join("");
       for (const key in _POSE_SLOTS) {
         if (_POSE_SLOTS[key].names.includes(part) && !(key + side in found)) found[key + side] = i;
       }
@@ -25441,9 +25495,9 @@ var BVHPlayerInstances = class extends MEMeshObjInstances {
     const spine = [], neck = [];
     for (const i of this._sortedNodes) {
       if (!jointSet.has(i)) continue;
-      const t = _poseTokens(jn[i].name);
-      if (t.includes("left") || t.includes("right")) continue;
-      const k = t.join("");
+      const t2 = _poseTokens(jn[i].name);
+      if (t2.includes("left") || t2.includes("right")) continue;
+      const k = t2.join("");
       if (hips < 0 && (k === "hips" || k === "pelvis")) hips = i;
       else if (/^(spine|chest|upperchest)/.test(k)) spine.push(i);
       else if (/^neck/.test(k)) neck.push(i);
@@ -25546,9 +25600,9 @@ var BVHPlayerInstances = class extends MEMeshObjInstances {
       const i = sorted[s], p = nodes[i].parent, f = from[i], kind = kinds[i];
       let have = false;
       if (f >= 0) {
-        const t = to[i];
-        if (_vis(lm, f, minVis) && _vis(lm, t, minVis)) {
-          const a = wl[f], b = wl[t];
+        const t2 = to[i];
+        if (_vis(lm, f, minVis) && _vis(lm, t2, minVis)) {
+          const a = wl[f], b = wl[t2];
           let dx = mx * (b.x - a.x), dy = -(b.y - a.y), dz = zs * (b.z - a.z);
           const l = Math.hypot(dx, dy, dz);
           if (l > 1e-5) {
@@ -25666,7 +25720,7 @@ var _POSE_SLOTS = {
   shin: { L: [25, 27], R: [26, 28], names: ["leg", "lowerleg", "calf", "shin"], next: null }
 };
 function _poseTokens(name2) {
-  return (name2 || "").replace(/^.*[:|]/, "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter((t) => t && !_POSE_NOISE.has(t));
+  return (name2 || "").replace(/^.*[:|]/, "").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter((t2) => t2 && !_POSE_NOISE.has(t2));
 }
 function _qmul(a, ao, b, bo, o2, oo) {
   const ax = a[ao], ay = a[ao + 1], az = a[ao + 2], aw = a[ao + 3];
@@ -25718,8 +25772,8 @@ function _qFromTo(ux, uy, uz, vx, vy, vz, o2, oo) {
   o2[oo + 2] = cz / l;
   o2[oo + 3] = w / l;
 }
-function _nlerp(c, co, t, to, k) {
-  let tx = t[to], ty = t[to + 1], tz = t[to + 2], tw = t[to + 3];
+function _nlerp(c, co, t2, to, k) {
+  let tx = t2[to], ty = t2[to + 1], tz = t2[to + 2], tw = t2[to + 3];
   if (c[co] * tx + c[co + 1] * ty + c[co + 2] * tz + c[co + 3] * tw < 0) {
     tx = -tx;
     ty = -ty;
@@ -26914,8 +26968,8 @@ var MultiplyColorNode = class extends ShaderNode {
     } else {
       b = this.inputs.b.default;
     }
-    const t = ctx.temp("vec4f", `${a} * ${b}`);
-    return { out: t, type: "vec4f" };
+    const t2 = ctx.temp("vec4f", `${a} * ${b}`);
+    return { out: t2, type: "vec4f" };
   }
 };
 var GrayscaleNode = class extends ShaderNode {
@@ -27131,9 +27185,9 @@ var LerpNode = class extends ShaderNode {
     const connT = ctx.shaderGraph.getInput(this, "t");
     const a = connA ? ctx.resolve(connA.fromNode, connA.fromPin) : this.inputs.a.default;
     const b = connB ? ctx.resolve(connB.fromNode, connB.fromPin) : this.inputs.b.default;
-    const t = connT ? ctx.resolve(connT.fromNode, connT.fromPin) : this.inputs.t.default;
+    const t2 = connT ? ctx.resolve(connT.fromNode, connT.fromPin) : this.inputs.t.default;
     return {
-      out: ctx.temp("f32", `mix(${a}, ${b}, ${t})`),
+      out: ctx.temp("f32", `mix(${a}, ${b}, ${t2})`),
       type: "f32"
     };
   }
@@ -27395,9 +27449,9 @@ var ConnectionLayer = class {
   }
   up(e) {
     if (!this.temp || !this.from) return;
-    const t = document.elementFromPoint(e.clientX, e.clientY);
-    if (t?.classList.contains("pinShader") && t.dataset.type === "input") {
-      this.finalize(this.from, t);
+    const t2 = document.elementFromPoint(e.clientX, e.clientY);
+    if (t2?.classList.contains("pinShader") && t2.dataset.type === "input") {
+      this.finalize(this.from, t2);
     }
     this.temp.remove();
     this.temp = this.from = null;
@@ -28214,14 +28268,14 @@ var CurveEditor = class {
     return Math.round((value - this.valueMin) / range * steps) / steps * range + this.valueMin;
   }
   // VALUE EVALUATION (HERMITE)
-  getValue(t) {
-    t = Math.max(0, Math.min(1, t));
+  getValue(t2) {
+    t2 = Math.max(0, Math.min(1, t2));
     for (let i = 0; i < this.keys.length - 1; i++) {
       const k0 = this.keys[i];
       const k1 = this.keys[i + 1];
-      if (t >= k0.time && t <= k1.time) {
+      if (t2 >= k0.time && t2 <= k1.time) {
         const dt = k1.time - k0.time;
-        const u = (t - k0.time) / dt;
+        const u = (t2 - k0.time) / dt;
         const u2 = u * u;
         const u3 = u2 * u;
         const m0 = k0.outTangent * dt;
@@ -28274,9 +28328,9 @@ var CurveEditor = class {
     ctx.strokeStyle = "#4fc3f7";
     ctx.beginPath();
     for (let i = 0; i <= 100; i++) {
-      const t = i / 100;
-      const x2 = t * w;
-      const y3 = this._valueToY(this.getValue(t));
+      const t2 = i / 100;
+      const x2 = t2 * w;
+      const y3 = this._valueToY(this.getValue(t2));
       i === 0 ? ctx.moveTo(x2, y3) : ctx.lineTo(x2, y3);
     }
     ctx.stroke();
@@ -28375,22 +28429,22 @@ var CurveEditor = class {
       const { x: mx, y: my } = this._getMouse(e);
       if (this.dragMode === "playhead" && this.activeKey === "playhead") {
         const w = this.width - this.padLeft;
-        let t = Math.max(0, Math.min(1, mx / w));
-        t = this._snap(t, this.snapSteps);
-        this.time = t;
+        let t2 = Math.max(0, Math.min(1, mx / w));
+        t2 = this._snap(t2, this.snapSteps);
+        this.time = t2;
         this.draw();
         return;
       }
       if (this.dragMode === "key") {
         const w = this.width - this.padLeft;
-        let t = (mx - this._grabDX) / w;
-        t = Math.max(0, Math.min(1 - 1e-6, t));
+        let t2 = (mx - this._grabDX) / w;
+        t2 = Math.max(0, Math.min(1 - 1e-6, t2));
         let v = this._yToValue(my - this._grabDY);
         v = Math.max(this.valueMin, Math.min(this.valueMax, v));
         v = this._snap(v, this.snapValueSteps);
-        t = this._snap(t, this.snapSteps);
+        t2 = this._snap(t2, this.snapSteps);
         v = this._snap(v, this.snapValueSteps);
-        this.activeKey.time = t;
+        this.activeKey.time = t2;
         this.activeKey.value = v;
         this.keys.sort((a, b) => a.time - b.time);
       }
@@ -28410,10 +28464,10 @@ var CurveEditor = class {
     this.canvas.addEventListener("dblclick", (e) => {
       const { x: x2, y: y2 } = this._getMouse(e);
       const w = this.width - this.padLeft;
-      const t = Math.max(0, Math.min(1, x2 / w));
+      const t2 = Math.max(0, Math.min(1, x2 / w));
       const v = this._yToValue(y2);
       this.keys.push({
-        time: t,
+        time: t2,
         value: v,
         inTangent: 0,
         outTangent: 0
@@ -28433,18 +28487,18 @@ var CurveEditor = class {
       }
     });
   }
-  _timeToX(t) {
+  _timeToX(t2) {
     const w = this.width - this.padLeft;
     const R = 4;
-    let x2 = t * w;
+    let x2 = t2 * w;
     return Math.min(Math.max(x2, R), w - R);
   }
   // BAKING
   bake(samples = this.samples) {
     const data = new Float32Array(samples);
     for (let i = 0; i < samples; i++) {
-      const t = i / (samples - 1);
-      data[i] = this.getValue(t);
+      const t2 = i / (samples - 1);
+      data[i] = this.getValue(t2);
     }
     return data;
   }
@@ -28736,14 +28790,14 @@ var CurveData = class {
     this.samples = 128;
     this.baked = null;
   }
-  getValue(t) {
-    t = Math.max(0, Math.min(1, t));
+  getValue(t2) {
+    t2 = Math.max(0, Math.min(1, t2));
     for (let i = 0; i < this.keys.length - 1; i++) {
       const k0 = this.keys[i];
       const k1 = this.keys[i + 1];
-      if (t >= k0.time && t <= k1.time) {
+      if (t2 >= k0.time && t2 <= k1.time) {
         const dt = k1.time - k0.time;
-        const u = (t - k0.time) / dt;
+        const u = (t2 - k0.time) / dt;
         const u2 = u * u;
         const u3 = u2 * u;
         const m0 = k0.outTangent * dt;
@@ -28757,8 +28811,8 @@ var CurveData = class {
   bake(samples = this.samples) {
     this.baked = new Float32Array(samples);
     for (let i = 0; i < samples; i++) {
-      const t = i / (samples - 1);
-      this.baked[i] = this.getValue(t);
+      const t2 = i / (samples - 1);
+      this.baked[i] = this.getValue(t2);
     }
   }
   evaluate(time01) {
@@ -28766,10 +28820,10 @@ var CurveData = class {
       console.warn("Curve not baked!");
       return 0;
     }
-    let t = time01;
-    if (this.loop) t = t % 1;
-    else t = Math.min(1, Math.max(0, t));
-    const idx = Math.floor(t * (this.baked.length - 1));
+    let t2 = time01;
+    if (this.loop) t2 = t2 % 1;
+    else t2 = Math.min(1, Math.max(0, t2));
+    const idx = Math.floor(t2 * (this.baked.length - 1));
     return this.baked[idx];
   }
 };
@@ -29343,10 +29397,10 @@ var FluxCodexVertex = class {
     placeholder2.disabled = true;
     placeholder2.selected = true;
     selectPrompt.appendChild(placeholder2);
-    tasks.forEach((t, i) => {
+    tasks.forEach((t2, i) => {
       const opt = document.createElement("option");
       opt.value = i;
-      opt.textContent = t;
+      opt.textContent = t2;
       selectPrompt.appendChild(opt);
     });
     popup.appendChild(selectPrompt);
@@ -32374,15 +32428,15 @@ LIST OF INTEREST OBJECT:
     }
     if (node2.title === "if" && pinName === "condition") {
       let testLink = this.links.find((l) => l.to.node === nodeId2 && l.to.pin === pinName);
-      let t;
+      let t2;
       try {
-        t = this.getValue(testLink.from.node, testLink.from.pin);
+        t2 = this.getValue(testLink.from.node, testLink.from.pin);
       } catch (err) {
         console.log(`IF NODE ${node2.id} have no conditional pin connected - default is false... fix this in FluxCodexVertex graph editor.`);
         return false;
       }
-      if (typeof t !== "undefined") {
-        return t;
+      if (typeof t2 !== "undefined") {
+        return t2;
       }
       if (this._execContext !== nodeId2) {
         console.warn("[IF] condition read outside exec ignored");
@@ -34838,14 +34892,14 @@ var EditorHud = class {
     document.body.appendChild(this.assetsBox);
     byId("folderBack").addEventListener("click", () => {
       let getCurrent = byId("res-folder").getAttribute("data-root-folder");
-      const t = getCurrent.substring(0, getCurrent.lastIndexOf("\\"));
-      const last = t.substring(t.lastIndexOf("\\") + 1);
+      const t2 = getCurrent.substring(0, getCurrent.lastIndexOf("\\"));
+      const last = t2.substring(t2.lastIndexOf("\\") + 1);
       if (last == "public") {
         return;
       }
       document.dispatchEvent(new CustomEvent("nav-folder", {
         detail: {
-          rootFolder: t || "",
+          rootFolder: t2 || "",
           name: ""
         }
       }));
@@ -36361,11 +36415,11 @@ function rayIntersectsSphere(rayOrigin, rayDirection, sphereCenter, sphereRadius
   const c = vec3Impl.dot(oc, oc) - sphereRadius * sphereRadius;
   const discriminant = b * b - 4 * a * c;
   if (discriminant < 0) return null;
-  const t = (-b - Math.sqrt(discriminant)) / (2 * a);
-  if (t < 0) return null;
-  const hitPoint = vec3Impl.add(rayOrigin, vec3Impl.mulScalar(rayDirection, t));
+  const t2 = (-b - Math.sqrt(discriminant)) / (2 * a);
+  if (t2 < 0) return null;
+  const hitPoint = vec3Impl.add(rayOrigin, vec3Impl.mulScalar(rayDirection, t2));
   const hitNormal = vec3Impl.normalize(vec3Impl.subtract(hitPoint, center));
-  return { t, hitPoint, hitNormal };
+  return { t: t2, hitPoint, hitNormal };
 }
 function rayIntersectsAABB(rayOrigin, rayDirection, boxMin, boxMax) {
   let tmin = (boxMin[0] - rayOrigin[0]) / rayDirection[0];
@@ -36381,9 +36435,9 @@ function rayIntersectsAABB(rayOrigin, rayDirection, boxMin, boxMax) {
   let tzmax = (boxMax[2] - rayOrigin[2]) / rayDirection[2];
   if (tzmin > tzmax) [tzmin, tzmax] = [tzmax, tzmin];
   if (tmin > tzmax || tzmin > tmax) return null;
-  const t = Math.max(tmin, 0);
-  const hitPoint = vec3Impl.add(rayOrigin, vec3Impl.mulScalar(rayDirection, t));
-  return { t, hitPoint };
+  const t2 = Math.max(tmin, 0);
+  const hitPoint = vec3Impl.add(rayOrigin, vec3Impl.mulScalar(rayDirection, t2));
+  return { t: t2, hitPoint };
 }
 function computeWorldVertsAndAABB(object) {
   const mesh = object.meshA || object.mesh;
@@ -37186,8 +37240,8 @@ var ProceduralMeshObj = class extends Materials {
     }
     this.device.queue.writeBuffer(this.uvScaleBuffer, 0, new Float32Array([x2, y2]));
   }
-  setMorphBlend(t) {
-    this.morphBlend = Math.max(0, Math.min(1, t));
+  setMorphBlend(t2) {
+    this.morphBlend = Math.max(0, Math.min(1, t2));
     if (this.morphBlendBuffer) {
       this.device.queue.writeBuffer(this.morphBlendBuffer, 0, new Float32Array([this.morphBlend]));
     } else {
@@ -37261,11 +37315,11 @@ var ProceduralMeshObj = class extends Materials {
   updateMorphAnimation(deltaTime) {
     if (!this.morphAnimation.active) return;
     this.morphAnimation.elapsed += deltaTime;
-    const t = Math.min(1, this.morphAnimation.elapsed / this.morphAnimation.duration);
-    const eased = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    const t2 = Math.min(1, this.morphAnimation.elapsed / this.morphAnimation.duration);
+    const eased = t2 < 0.5 ? 2 * t2 * t2 : 1 - Math.pow(-2 * t2 + 2, 2) / 2;
     const blend = this.morphAnimation.startBlend + (this.morphAnimation.targetBlend - this.morphAnimation.startBlend) * eased;
     this.setMorphBlend(blend);
-    if (t >= 1) {
+    if (t2 >= 1) {
       this.morphAnimation.active = false;
       if (this.morphAnimation.onComplete) {
         this.morphAnimation.onComplete(blend);
@@ -37703,12 +37757,12 @@ var MeshMorpher = class {
   static mobius(radius = 1, width = 0.5) {
     return (u, v) => {
       const theta = u * Math.PI * 2;
-      const t = (v - 0.5) * width;
+      const t2 = (v - 0.5) * width;
       const halfTheta = theta / 2;
       return [
-        (radius + t * Math.cos(halfTheta)) * Math.cos(theta),
-        t * Math.sin(halfTheta),
-        (radius + t * Math.cos(halfTheta)) * Math.sin(theta)
+        (radius + t2 * Math.cos(halfTheta)) * Math.cos(theta),
+        t2 * Math.sin(halfTheta),
+        (radius + t2 * Math.cos(halfTheta)) * Math.sin(theta)
       ];
     };
   }
@@ -42005,14 +42059,14 @@ var AdvancedVolumetricPass = class {
       this._createTexture(this.effectiveWidth, this.effectiveHeight),
       this._createTexture(this.effectiveWidth, this.effectiveHeight)
     ];
-    this._histViews = this._histTex.map((t) => t.createView());
+    this._histViews = this._histTex.map((t2) => t2.createView());
     this._hi = 0;
     this.compositeOutputTex = this._createTexture(this.width, this.height);
     this.compositeOutputTexView = this.compositeOutputTex.createView();
   }
   _freeTextures() {
     this.volumetricTex?.destroy();
-    this._histTex?.forEach((t) => t.destroy());
+    this._histTex?.forEach((t2) => t2.destroy());
     this.compositeOutputTex?.destroy();
   }
   /**
@@ -46994,12 +47048,1105 @@ async function loadMapTrace(raceGame, meshes) {
   return mapInfo;
 }
 
+// src/engine/networking/native-webrtc.js
+var NativeWebRTC = class {
+  constructor(options2 = {}) {
+    this.options = options2;
+    this.sessionName = options2.sessionName || "matrix-engine-random";
+    this.connection = { connectionId: null, send: (data) => this.send(data) };
+    this.session = {
+      signal: (payload) => {
+        const message = JSON.parse(payload.data);
+        this.send(message, payload.to);
+        return Promise.resolve();
+      },
+      disconnect: () => this.leaveSession()
+    };
+    this.peers = /* @__PURE__ */ new Map();
+    this.channels = /* @__PURE__ */ new Map();
+    this.pendingIce = /* @__PURE__ */ new Map();
+    this.localStream = null;
+    this.localMediaPromise = null;
+    this.localVideoElement = null;
+    this.remoteMedia = /* @__PURE__ */ new Map();
+    this.localStreamReadyDispatched = false;
+    this.socket = null;
+    this.id = null;
+    this.closed = false;
+    this.multiPlayer = {
+      root: this,
+      onFollowPath(e) {
+      },
+      update(e) {
+        e.data = JSON.parse(e.data);
+        try {
+          if (e.data.netPos) {
+            app.getSceneObjectByName(e.data.remoteName ? e.data.remoteName : e.data.sceneName).position.setPosition(e.data.netPos.x, e.data.netPos.y, e.data.netPos.z);
+          } else if (e.data.netRotY || e.data.netRotY == 0) {
+            app.getSceneObjectByName(e.data.remoteName ? e.data.remoteName : e.data.sceneName).rotation.y = e.data.netRotY;
+          } else if (e.data.netRotX || e.data.netRotX == 0) {
+            app.getSceneObjectByName(e.data.remoteName ? e.data.remoteName : e.data.sceneName).rotation.x = e.data.netRotX;
+          } else if (e.data.netRotZ || e.data.netRotZ == 0) {
+            app.getSceneObjectByName(e.data.remoteName ? e.data.remoteName : e.data.sceneName).rotation.z = e.data.netRotZ;
+          } else if (e.data.animationIndex || e.data.animationIndex == 0) {
+            console.log(`play animation from net , e.data.sceneName:${e.data.sceneName}  vs  e.data.remoteName: ${e.data.remoteName}
+                 e.data.animationIndex ${e.data.animationIndex}
+              
+              `);
+            app.getSceneObjectByName(e.data.remoteName ? e.data.remoteName : e.data.sceneName).playAnimationByIndex(e.data.animationIndex);
+          }
+        } catch (err) {
+          console.info("mmo-err:", err);
+        }
+      },
+      leaveGamePlay() {
+      }
+    };
+    this.domManipulation = {
+      hideNetPanel: () => {
+        const panel = document.getElementById("matrix-net");
+        const title = document.getElementById("netHeaderTitle");
+        if (!panel || !title) return;
+        if (panel.classList.contains("hide-by-vertical")) {
+          panel.classList.remove("hide-by-vertical");
+          panel.classList.add("show-by-vertical");
+          title.innerText = "HIDE";
+        } else {
+          panel.classList.remove("show-by-vertical");
+          panel.classList.add("hide-by-vertical");
+          title.innerText = "SHOW";
+        }
+      }
+    };
+    this.sendOnlyData = (data) => this.send(data);
+    this.send = (data, targets) => {
+      const payload = JSON.stringify(data);
+      const requestedTargets = targets || (data && Array.isArray(data.toRemote) ? data.toRemote : null);
+      const wanted = Array.isArray(requestedTargets) && requestedTargets.length ? new Set(requestedTargets) : null;
+      this.channels.forEach((channel, peerId) => {
+        if ((!wanted || wanted.has(peerId)) && channel.readyState === "open") channel.send(payload);
+      });
+    };
+    this.fetchInfo = () => this.getPeers();
+    this.closeSession = () => this.leaveSession();
+    this.ready = Promise.resolve(this);
+    this.loadNetHTML();
+  }
+  async joinSession() {
+    if (this.socket && this.socket.readyState === WebSocket.OPEN) return this;
+    this.closed = false;
+    const protocol = this.options.protocol || (location.protocol === "https:" ? "wss:" : "ws:");
+    const host = this.options.signalingUrl || this.options.url || protocol + "//" + (this.options.domain || location.hostname) + ":" + (this.options.port || 2020);
+    console.log("[NativeWebRTC] connecting to signaling server:", host, "room:", this.sessionName);
+    this.socket = new WebSocket(host);
+    this.socket.addEventListener("open", () => {
+      console.log(`%c[NativeWebRTC] signaling socket OPEN:` + host, LOG_MATRIX);
+    });
+    this.socket.addEventListener("error", (event) => {
+      console.error("[NativeWebRTC] signaling socket ERROR:", event);
+    });
+    await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error("WebRTC signaling connection timed out")), 1e4);
+      this.socket.addEventListener("open", () => {
+        clearTimeout(timeout);
+        resolve();
+      }, { once: true });
+      this.socket.addEventListener("error", () => {
+        clearTimeout(timeout);
+        reject(new Error("Could not connect to WebRTC signaling server"));
+      }, { once: true });
+    });
+    this.socket.addEventListener("message", (event) => this._onSignal(JSON.parse(event.data)));
+    this.socket.addEventListener("close", (event) => {
+      console.warn("[NativeWebRTC] signaling socket CLOSED:", {
+        code: event.code,
+        reason: event.reason,
+        wasClean: event.wasClean
+      });
+      this.peers.forEach((_, id2) => this._dropPeer(id2));
+      dispatchEvent(new CustomEvent("net-disconnected"));
+    });
+    this._signal({ type: "join", room: this.sessionName, metadata: this.options.customData || null });
+    dispatchEvent(new CustomEvent("setupSessionObject", { detail: this.session }));
+    return this;
+  }
+  async loadNetHTML() {
+    try {
+      const response = await fetch("./networking/broadcaster2.html");
+      if (!response.ok) throw new Error("Could not load broadcaster2.html: " + response.status);
+      const html = await response.text();
+      const panel = document.getElementById("matrix-net");
+      if (!panel) {
+        console.warn("[NativeWebRTC] #matrix-net container is missing; networking UI was not mounted");
+        return;
+      }
+      panel.style.display = "block";
+      panel.innerHTML = html;
+      const sessionInput = document.getElementById("sessionName");
+      const joinButton = document.getElementById("join-btn");
+      const closeButton = document.getElementById("buttonCloseSession");
+      const leaveButton = document.getElementById("buttonLeaveSession");
+      const headerButton = document.getElementById("netHeaderTitle");
+      if (sessionInput) sessionInput.value = this.sessionName;
+      joinButton?.addEventListener("click", async (event) => {
+        event.preventDefault();
+        if (sessionInput && sessionInput.value.trim()) this.sessionName = sessionInput.value.trim();
+        joinButton.disabled = true;
+        joinButton.textContent = "Connecting...";
+        try {
+          await this.joinSession();
+        } catch (error) {
+          console.error("[NativeWebRTC] join failed:", error);
+          this._setUIStatus("Connection failed: " + error.message);
+          joinButton.disabled = false;
+          joinButton.textContent = "Join!";
+        }
+      });
+      closeButton?.addEventListener("click", () => this.leaveSession());
+      leaveButton?.addEventListener("click", () => this.leaveSession());
+      headerButton?.addEventListener("click", () => this.domManipulation.hideNetPanel());
+      this._setUIStatus("Ready to join");
+      console.log("%c[NativeWebRTC] broadcaster2 UI mounted", LOG_MATRIX);
+    } catch (error) {
+      console.error("[NativeWebRTC] networking UI error:", error);
+    }
+  }
+  _setUIStatus(message) {
+    const title = document.getElementById("session-title");
+    if (title) title.textContent = message;
+  }
+  _showJoinedUI() {
+    const joinContainer = document.getElementById("pwa-container-2");
+    const session2 = document.getElementById("session");
+    if (joinContainer) joinContainer.style.display = "none";
+    if (session2) session2.style.display = "block";
+    this._setUIStatus("Session: " + this.sessionName);
+  }
+  _showJoinUI() {
+    const joinContainer = document.getElementById("pwa-container-2");
+    const session2 = document.getElementById("session");
+    const videoContainer = document.getElementById("video-container");
+    if (joinContainer) joinContainer.style.display = "block";
+    if (session2) session2.style.display = "none";
+    if (videoContainer) videoContainer.innerHTML = "";
+    const joinButton = document.getElementById("join-btn");
+    if (joinButton) {
+      joinButton.disabled = false;
+      joinButton.textContent = "Join!";
+    }
+  }
+  _showLocalStream(stream) {
+    let video = this.localVideoElement || document.getElementById("native-local-video");
+    if (!video) {
+      video = document.createElement("video");
+      video.id = "native-local-video";
+      video.autoplay = true;
+      video.muted = true;
+      video.playsInline = true;
+      Object.assign(video.style, {
+        position: "fixed",
+        bottom: "16px",
+        right: "16px",
+        width: "180px",
+        aspectRatio: "16/9",
+        objectFit: "cover",
+        borderRadius: "8px",
+        border: "2px solid rgba(255,255,255,0.3)",
+        zIndex: "999"
+      });
+      document.body.appendChild(video);
+    }
+    this.localVideoElement = video;
+    if (video.srcObject !== stream) video.srcObject = stream;
+    video.play().catch((error) => console.warn("[NativeWebRTC] local preview autoplay blocked:", error));
+    if (!this.localStreamReadyDispatched) {
+      this.localStreamReadyDispatched = true;
+      const detail = { connection: this.connection, stream, videoElement: video };
+      dispatchEvent(new CustomEvent("LOCAL-STREAM-READY", { detail }));
+      const trackId = stream.getVideoTracks?.()[0]?.id || null;
+      dispatchEvent(new CustomEvent("streamPlaying", {
+        detail: { peerId: this.id, connectionId: this.connection.connectionId || this.id, stream, trackId, isLocal: true, target: { id: "local-video", videos: [{ video }] } }
+      }));
+    }
+    return video;
+  }
+  async _showRemoteStream(peerId, stream) {
+    if (!stream) return null;
+    const container = document.getElementById("video-container");
+    if (!container) return null;
+    let media = this.remoteMedia.get(peerId);
+    let wrapper = document.getElementById("native-remote-" + peerId);
+    let video = media?.video || document.getElementById("remote-video-" + peerId);
+    if (!video) {
+      wrapper = document.createElement("div");
+      wrapper.id = "native-remote-" + peerId;
+      wrapper.dataset.peerId = peerId;
+      Object.assign(wrapper.style, {
+        display: "inline-block",
+        width: "calc(50% - 4px)",
+        overflow: "hidden",
+        background: "#000",
+        aspectRatio: "16/9",
+        margin: "2px"
+      });
+      video = document.createElement("video");
+      video.id = "remote-video-" + peerId;
+      video.autoplay = true;
+      video.playsInline = true;
+      video.muted = false;
+      Object.assign(video.style, {
+        width: "100%",
+        height: "100%",
+        objectFit: "cover",
+        display: "block"
+      });
+      wrapper.appendChild(video);
+      container.appendChild(wrapper);
+    } else if (!wrapper) {
+      wrapper = video.parentElement;
+    }
+    if (video.srcObject !== stream) video.srcObject = stream;
+    this.remoteMedia.set(peerId, { video, wrapper, stream });
+    try {
+      await video.play();
+    } catch (error) {
+      console.warn("[NativeWebRTC] remote video autoplay blocked:", peerId, error);
+    }
+    const trackId = stream.getVideoTracks?.()[0]?.id || null;
+    const detail = {
+      peerId,
+      connectionId: peerId,
+      stream,
+      trackId,
+      isLocal: false,
+      target: { id: video.id, videos: [{ video }] }
+    };
+    dispatchEvent(new CustomEvent("streamPlaying", { detail }));
+    dispatchEvent(new CustomEvent("webrtc-track", { detail: { peerId, stream, videoElement: video } }));
+    return video;
+  }
+  _signal(message) {
+    if (this.socket && this.socket.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message));
+  }
+  async _onSignal(message) {
+    if (message.type === "joined") {
+      console.log("[NativeWebRTC] JOINED room:", message.room, "local peer id:", message.id, "existing peers:", (message.peers || []).map((peer2) => peer2.id));
+      this.id = message.id;
+      this.connection.connectionId = this.id;
+      dispatchEvent(new CustomEvent("net-ready", { detail: { id: this.id, room: message.room } }));
+      this._showJoinedUI();
+      (message.peers || []).forEach((peer2) => this._createPeer(peer2.id, true));
+      return;
+    }
+    if (message.type === "peer-joined") {
+      console.log("[NativeWebRTC] REMOTE PEER JOINED:", message.id);
+      this._createPeer(message.id, false);
+      dispatchEvent(new CustomEvent("onConnectionCreated", { detail: message }));
+      return;
+    }
+    if (message.type === "peer-left") {
+      console.log("[NativeWebRTC] REMOTE PEER LEFT:", message.id);
+      this._dropPeer(message.id);
+      return;
+    }
+    if (message.type === "error") {
+      console.warn("[NativeWebRTC] signaling server:", message.error);
+      dispatchEvent(new CustomEvent("net-error", { detail: message }));
+      return;
+    }
+    const peer = this.peers.get(message.from);
+    if (!peer) return;
+    try {
+      if (message.type === "offer") {
+        if (peer.mediaReady) await peer.mediaReady;
+        await peer.setRemoteDescription(message.description);
+        const answer = await peer.createAnswer();
+        await peer.setLocalDescription(answer);
+        this._signal({ type: "answer", to: message.from, description: peer.localDescription });
+      } else if (message.type === "answer") {
+        await peer.setRemoteDescription(message.description);
+      } else if (message.type === "ice-candidate" && message.candidate) {
+        if (peer.remoteDescription) await peer.addIceCandidate(message.candidate);
+        else {
+          const pending = this.pendingIce.get(message.from) || [];
+          pending.push(message.candidate);
+          this.pendingIce.set(message.from, pending);
+        }
+      }
+      if (peer.remoteDescription && this.pendingIce.has(message.from)) {
+        const pending = this.pendingIce.get(message.from);
+        this.pendingIce.delete(message.from);
+        for (const candidate of pending) await peer.addIceCandidate(candidate);
+      }
+    } catch (error) {
+      console.warn("[NativeWebRTC] signaling error:", error);
+    }
+  }
+  async _createPeer(peerId, initiator) {
+    if (this.peers.has(peerId)) return this.peers.get(peerId);
+    const config = this.options.rtcConfig || { iceServers: [{ urls: "stun:stun.l.google.com:19302" }] };
+    console.log("[NativeWebRTC] creating RTCPeerConnection:", { peerId, initiator, config });
+    const pc = new RTCPeerConnection(config);
+    this.peers.set(peerId, pc);
+    pc.onconnectionstatechange = () => {
+      console.log("[NativeWebRTC] peer connection state:", peerId, pc.connectionState);
+      if (["failed", "closed"].includes(pc.connectionState)) this._dropPeer(peerId);
+    };
+    pc.oniceconnectionstatechange = () => {
+      console.log("[NativeWebRTC] ICE connection state:", peerId, pc.iceConnectionState);
+    };
+    pc.onsignalingstatechange = () => {
+      console.log("[NativeWebRTC] signaling state:", peerId, pc.signalingState);
+    };
+    pc.onicegatheringstatechange = () => {
+      console.log("[NativeWebRTC] ICE gathering state:", peerId, pc.iceGatheringState);
+    };
+    pc.onicecandidateerror = (event) => {
+      console.warn("[NativeWebRTC] ICE candidate error:", peerId, {
+        url: event.url,
+        code: event.errorCode,
+        text: event.errorText
+      });
+    };
+    pc.ontrack = (event) => {
+      console.log("[NativeWebRTC] REMOTE TRACK RECEIVED:", peerId, {
+        kind: event.track.kind,
+        trackId: event.track.id,
+        readyState: event.track.readyState,
+        streams: event.streams?.length || 0,
+        transceiverDirection: event.transceiver?.currentDirection
+      });
+      const stream = event.streams[0] || new MediaStream([event.track]);
+      if (event.track.kind === "video") {
+        this._showRemoteStream(peerId, stream).catch((error) => {
+          console.warn("[NativeWebRTC] could not attach remote stream:", peerId, error);
+        });
+      }
+    };
+    pc.mediaReady = (async () => {
+      if (!this.options.media) return;
+      try {
+        if (!this.localStream) {
+          if (!this.localMediaPromise) {
+            this.localMediaPromise = navigator.mediaDevices.getUserMedia(
+              this.options.media === true ? { audio: true, video: true } : this.options.media
+            ).then((stream) => {
+              this.localStream = stream;
+              return stream;
+            }).catch((error) => {
+              this.localMediaPromise = null;
+              throw error;
+            });
+          }
+          await this.localMediaPromise;
+        }
+        this.localStream.getTracks().forEach((track) => {
+          const alreadyAdded = pc.getSenders().some((sender) => sender.track === track);
+          if (!alreadyAdded) pc.addTrack(track, this.localStream);
+        });
+        console.log("[NativeWebRTC] LOCAL MEDIA READY:", peerId, {
+          tracks: this.localStream.getTracks().map((track) => ({
+            kind: track.kind,
+            readyState: track.readyState,
+            enabled: track.enabled
+          }))
+        });
+        this._showLocalStream(this.localStream);
+      } catch (error) {
+        console.warn("[NativeWebRTC] media permission/device error:", peerId, error);
+      }
+    })();
+    await pc.mediaReady;
+    if (initiator) {
+      const channel = pc.createDataChannel("matrix-engine");
+      this._bindChannel(peerId, channel);
+    } else {
+      pc.ondatachannel = (event) => this._bindChannel(peerId, event.channel);
+    }
+    pc.onicecandidate = (event) => {
+      if (event.candidate) this._signal({ type: "ice-candidate", to: peerId, candidate: event.candidate });
+    };
+    if (initiator) {
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      this._signal({ type: "offer", to: peerId, description: pc.localDescription });
+    }
+    return pc;
+  }
+  _bindChannel(peerId, channel) {
+    this.channels.set(peerId, channel);
+    channel.onmessage = (event) => {
+      let data = event.data;
+      try {
+        data = JSON.parse(data);
+      } catch (_) {
+      }
+      const envelope = { data: typeof data === "string" ? data : JSON.stringify(data), from: { connectionId: peerId }, type: "data" };
+      if (data && typeof data === "object" && (data.netPos || data.netRotX !== void 0 || data.netRotY !== void 0 || data.netRotZ !== void 0 || data.animationIndex !== void 0)) {
+        this.multiPlayer.update(envelope);
+      }
+      dispatchEvent(new CustomEvent("only-data-receive", { detail: envelope }));
+      dispatchEvent(new CustomEvent("webrtc-message", { detail: { peerId, data } }));
+    };
+    channel.onopen = () => {
+      console.log("[NativeWebRTC] DATA CHANNEL OPEN:", peerId, "label:", channel.label);
+      dispatchEvent(new CustomEvent("webrtc-peer-ready", { detail: { peerId } }));
+    };
+    channel.onclose = () => {
+      console.warn("[NativeWebRTC] DATA CHANNEL CLOSED:", peerId, "label:", channel.label);
+      this.channels.delete(peerId);
+    };
+    channel.onerror = (event) => {
+      console.error("[NativeWebRTC] DATA CHANNEL ERROR:", peerId, event);
+    };
+  }
+  _dropPeer(peerId) {
+    const pc = this.peers.get(peerId);
+    if (pc) {
+      console.log("[NativeWebRTC] closing peer connection:", peerId, "state:", pc.connectionState);
+      pc.close();
+    }
+    this.peers.delete(peerId);
+    this.channels.delete(peerId);
+    this.pendingIce.delete(peerId);
+    const media = this.remoteMedia.get(peerId);
+    if (media) {
+      media.video.pause();
+      media.video.srcObject = null;
+      media.video.remove();
+      media.wrapper?.remove();
+      this.remoteMedia.delete(peerId);
+    } else {
+      document.getElementById("native-remote-" + peerId)?.remove();
+      document.getElementById("remote-video-" + peerId)?.remove();
+    }
+    dispatchEvent(new CustomEvent("connectionDestroyed", { detail: { connectionId: peerId } }));
+  }
+  getPeers() {
+    return Array.from(this.peers.keys());
+  }
+  leaveSession() {
+    if (this.closed) return;
+    this.closed = true;
+    console.log("[NativeWebRTC] leaving session:", this.sessionName);
+    this.peers.forEach((_, id2) => this._dropPeer(id2));
+    if (this.localStream) {
+      this.localStream.getTracks().forEach((track) => track.stop());
+      this.localStream = null;
+      this.localMediaPromise = null;
+    }
+    if (this.socket) this.socket.close();
+    this.socket = null;
+    if (this.localVideoElement) {
+      this.localVideoElement.pause();
+      this.localVideoElement.srcObject = null;
+      this.localVideoElement.remove();
+      this.localVideoElement = null;
+    } else {
+      document.getElementById("native-local-video")?.remove();
+    }
+    this.localStreamReadyDispatched = false;
+    this._showJoinUI();
+    dispatchEvent(new CustomEvent("net-left", { detail: { room: this.sessionName } }));
+  }
+};
+
+// src/engine/networking/matrix-stream.js
+var netConfig = {
+  NETWORKING_DOMAIN: "",
+  NETWORKING_PORT: "2020",
+  isDataOnly: false,
+  streamRender: false
+};
+function byId3(d) {
+  return document.getElementById(d);
+}
+var BIGLOG = "color: #55fd53;font-size:20px;text-shadow: 0px 0px 5px #f4fd63, -1px -1px 5px orange";
+var REDLOG = "color: lime;font-size:15px;text-shadow: 0px 0px 5px red, -2px -2px 5px orangered";
+var OV;
+var numVideos = 0;
+var sessionName;
+var token;
+var session;
+function joinSession(options2) {
+  if (typeof options2 === "undefined") {
+    options2 = {
+      resolution: "320x240"
+    };
+  }
+  document.getElementById("join-btn").disabled = true;
+  document.getElementById("join-btn").innerHTML = "Joining...";
+  getToken(function() {
+    OV = new OpenVidu();
+    window.OV = OV;
+    session = OV.initSession();
+    session.on("connectionCreated", (event) => {
+      dispatchEvent(new CustomEvent("onConnectionCreated", { detail: event }));
+      pushEvent(event);
+    });
+    session.on("connectionDestroyed", (e) => {
+      dispatchEvent(new CustomEvent("connectionDestroyed", { detail: { connectionId: e.connection.connectionId, event: e } }));
+      pushEvent(e);
+    });
+    if (!options2.isDataOnly) {
+      session.on("streamCreated", (event) => {
+        pushEvent(event);
+        console.log(`%c [onStreamCreated] ${event.stream.streamId}`);
+        setTimeout(() => {
+          console.log(`%c REMOTE STREAM READY [] ${byId3("remote-video-" + event.stream.streamId)}`, BIGLOG);
+        }, 2e3);
+        dispatchEvent(new CustomEvent("onStreamCreated", { detail: { event, msg: `[connectionId][${event.stream.connection.connectionId}]` } }));
+        var subscriber = session.subscribe(event.stream, "video-container");
+        subscriber.on("videoElementCreated", (event2) => {
+          dispatchEvent(new CustomEvent(`videoElementCreatedSubscriber`, { detail: event2 }));
+          updateNumVideos(1);
+        });
+        subscriber.on("videoElementDestroyed", (event2) => {
+          pushEvent(event2);
+          updateNumVideos(-1);
+        });
+        subscriber.on("streamPlaying", (event2) => {
+          dispatchEvent(new CustomEvent("streamPlaying", { detail: event2 }));
+        });
+      });
+      session.on("streamDestroyed", (event) => {
+        pushEvent(event);
+      });
+    } else {
+      session.on("streamCreated", (event) => {
+        const subscriber = session.subscribe(event.stream, "subscriber");
+        console.log("USER DATA: " + event.stream.connection.data);
+      });
+    }
+    session.on("sessionDisconnected", (event) => {
+      console.log("Session Disconected", event);
+      pushEvent(event);
+      if (event.reason !== "disconnect") {
+        removeUser();
+      }
+      if (event.reason !== "sessionClosedByServer") {
+        session = null;
+        numVideos = 0;
+        byId3("join").style.display = "block";
+        byId3("session").style.display = "none";
+      }
+    });
+    session.on("exception", (exception) => {
+      console.warn(exception);
+    });
+    dispatchEvent(new CustomEvent(`setupSessionObject`, { detail: session }));
+    if (netConfig.streamRender === true) {
+      session.connect(token, netConfig.customData).then(() => {
+        byId3("session-title").innerText = sessionName;
+        byId3("join").style.display = "none";
+        byId3("session").style.display = "block";
+        const stream = app.canvas.captureStream(30);
+        const videoTrack = stream.getVideoTracks()[0];
+        var publisher = OV.initPublisher("video-container", {
+          audioSource: false,
+          videoSource: videoTrack,
+          publishAudio: false,
+          publishVideo: true,
+          resolution: options2.resolution,
+          frameRate: 30,
+          insertMode: "APPEND",
+          mirror: false
+        });
+        session.publish(publisher);
+        console.log("[STREAM RENDER]", session);
+      }).catch((error) => {
+        console.warn("Error connecting to the session [stream render]:", error.code, error.message);
+        enableBtn();
+      });
+    } else if (!netConfig.isDataOnly) {
+      session.connect(token, netConfig.customData).then(() => {
+        byId3("session-title").innerText = sessionName;
+        byId3("join").style.display = "none";
+        byId3("session").style.display = "block";
+        var publisher = OV.initPublisher("video-container", {
+          audioSource: netConfig.isDataOnly ? false : void 0,
+          // The source of audio. If undefined default microphone
+          videoSource: netConfig.isDataOnly ? false : void 0,
+          // The source of video. If undefined default webcam
+          publishAudio: !netConfig.isDataOnly,
+          // Whether you want to start publishing with your audio unmuted or not
+          publishVideo: !netConfig.isDataOnly,
+          // Whether you want to start publishing with your video enabled or not
+          resolution: options2.resolution,
+          // The resolution of your video
+          frameRate: 30,
+          // The frame rate of your video
+          insertMode: "APPEND",
+          // How the video is inserted in the target element 'video-container'
+          mirror: false
+          // Whether to mirror your local video or not
+        });
+        publisher.on("accessAllowed", (event) => {
+          pushEvent({
+            type: "accessAllowed"
+          });
+        });
+        publisher.on("accessDenied", (event) => {
+          pushEvent(event);
+        });
+        publisher.on("accessDialogOpened", (event) => {
+          pushEvent({
+            type: "accessDialogOpened"
+          });
+        });
+        publisher.on("accessDialogClosed", (event) => {
+          pushEvent({
+            type: "accessDialogClosed"
+          });
+        });
+        publisher.on("streamCreated", (event) => {
+          dispatchEvent(new CustomEvent(`LOCAL-STREAM-READY`, { detail: event.stream }));
+          console.log(`%c LOCAL STREAM READY ${event.stream.connection.connectionId}`, BIGLOG);
+          pushEvent(event);
+        });
+        publisher.on("videoElementCreated", (event) => {
+          dispatchEvent(new CustomEvent(`videoElementCreated`, { detail: event }));
+          updateNumVideos(1);
+          console.log("NOT FIXED MUTE event.element, ", event.element);
+          event.element.mute = true;
+        });
+        publisher.on("videoElementDestroyed", (event) => {
+          dispatchEvent(new CustomEvent(`videoElementDestroyed`, { detail: event }));
+          pushEvent(event);
+          updateNumVideos(-1);
+        });
+        publisher.on("streamPlaying", (event) => {
+          console.log("streamPlaying");
+          dispatchEvent(new CustomEvent(`streamPlaying`, { detail: event }));
+        });
+        session.publish(publisher);
+      }).catch((error) => {
+        console.warn("Error connecting to the session:", error.code, error.message);
+        enableBtn();
+      });
+    } else {
+      console.log("netConfig", netConfig.customData);
+      session.connect(token, netConfig.customData).then(() => {
+        byId3("session-title").innerText = sessionName;
+        byId3("join").style.display = "none";
+        byId3("session").style.display = "block";
+      }).catch((error) => {
+        console.warn("Error connecting to the session:", error.code, error.message);
+        enableBtn();
+      });
+    }
+    return false;
+  });
+}
+function leaveSession() {
+  session.disconnect();
+  enableBtn();
+}
+function enableBtn() {
+  document.getElementById("join-btn").disabled = false;
+  document.getElementById("join-btn").innerHTML = "Join!";
+}
+function getToken(callback) {
+  sessionName = byId3("sessionName").value;
+  httpRequest(
+    "POST",
+    "https://" + netConfig.NETWORKING_DOMAIN + ":" + netConfig.NETWORKING_PORT + "/api/get-token",
+    {
+      sessionName
+    },
+    "Request of TOKEN gone WRONG:",
+    (res) => {
+      token = res[0];
+      console.log("Excellent (TOKEN:" + token + ")");
+      callback(token);
+    }
+  );
+}
+function removeUser() {
+  httpRequest(
+    "POST",
+    "https://" + netConfig.NETWORKING_DOMAIN + ":" + netConfig.NETWORKING_PORT + "/api/remove-user",
+    {
+      sessionName,
+      token
+    },
+    "User couldn't be removed from session",
+    (res) => {
+      console.warn("You have been removed from session " + sessionName);
+    }
+  );
+}
+function closeSession() {
+  httpRequest(
+    "DELETE",
+    "https://" + netConfig.NETWORKING_DOMAIN + ":" + netConfig.NETWORKING_PORT + "/api/close-session",
+    {
+      sessionName
+    },
+    "Session couldn't be closed",
+    (res) => {
+      console.warn("Session " + sessionName + " has been closed");
+    }
+  );
+}
+function fetchInfo(sessionName2) {
+  httpRequest(
+    "POST",
+    "https://" + netConfig.NETWORKING_DOMAIN + ":" + netConfig.NETWORKING_PORT + "/api/fetch-info",
+    {
+      sessionName: sessionName2
+    },
+    "Session couldn't be fetched",
+    (res) => {
+      dispatchEvent(new CustomEvent("check-gameplay-channel", { detail: JSON.stringify(res, null, "	") }));
+    }
+  );
+}
+function httpRequest(method, url, body2, errorMsg, callback) {
+  byId3("textarea-http").innerText = "";
+  var http = new XMLHttpRequest();
+  http.open(method, url, true);
+  http.setRequestHeader("Content-type", "application/json");
+  http.addEventListener("readystatechange", processRequest, false);
+  http.send(JSON.stringify(body2));
+  function processRequest() {
+    if (http.readyState == 4) {
+      if (http.status == 200) {
+        try {
+          callback(JSON.parse(http.responseText));
+        } catch (e) {
+          callback(e);
+        }
+      } else {
+        console.warn(errorMsg + " (" + http.status + ")");
+        if (url.indexOf("fetch-info") != -1) {
+          if (http.status == 0 && errorMsg == "Session couldn't be fetched") {
+            const errorText = errorMsg + ": HTTP " + http.status + " (" + http.responseText + ")";
+            dispatchEvent(new CustomEvent("check-gameplay-channel", { detail: { status: "false", errorText } }));
+          } else {
+            dispatchEvent(new CustomEvent("check-gameplay-channel", { detail: { status: "free", url } }));
+          }
+        }
+      }
+    }
+  }
+}
+var events = "";
+window.onbeforeunload = function() {
+  if (session) {
+    removeUser();
+    leaveSession();
+  }
+};
+function updateNumVideos(i) {
+  numVideos += i;
+  var coll = document.getElementsByTagName("video");
+  for (var x2 = 0; x2 < coll.length; x2++) {
+    coll.classList = "";
+  }
+  for (var x2 = 0; x2 < coll.length; x2++) {
+    coll.classList = "";
+    switch (numVideos) {
+      case 1:
+        coll[x2].classList.add("two");
+        break;
+      case 2:
+        coll[x2].classList.add("two");
+        break;
+      case 3:
+        coll[x2].classList.add("three");
+        break;
+      case 4:
+        coll[x2].classList.add("four");
+        break;
+    }
+  }
+}
+function pushEvent(event) {
+  events += (!events ? "" : "\n") + event.type;
+  byId3("textarea-events").innerText = events;
+}
+
+// src/engine/networking/net.js
+var MatrixStream = class {
+  connection = null;
+  session = null;
+  constructor(arg) {
+    if (typeof arg === "undefined") {
+      throw console.error("MatrixStream constructor must have argument : { domain: <DOMAIN_NAME> , port: <NUMBER> }");
+    }
+    netConfig.NETWORKING_DOMAIN = arg.domain;
+    netConfig.NETWORKING_PORT = arg.port;
+    netConfig.sessionName = arg.sessionName;
+    netConfig.resolution = arg.resolution;
+    netConfig.isDataOnly = arg.isDataOnly;
+    netConfig.streamRender = arg.streamRender;
+    if (arg.customData) netConfig.customData = arg.customData;
+    scriptManager.LOAD("./networking/openvidu-browser-2.20.0.js", void 0, void 0, void 0, () => {
+      setTimeout(() => {
+        this.loadNetHTML();
+      }, 2500);
+    });
+  }
+  loadNetHTML() {
+    fetch("./networking/broadcaster2.html", { headers: htmlHeader }).then((res) => {
+      return res.text();
+    }).then((html) => {
+      var popupUI = byId3("matrix-net");
+      popupUI.style = "display: block;";
+      popupUI.innerHTML = html;
+      this.joinSessionUI = byId3("join-btn");
+      this.buttonCloseSession = byId3("buttonCloseSession");
+      this.buttonLeaveSession = byId3("buttonLeaveSession");
+      byId3("sessionName").value = netConfig.sessionName;
+      this.sessionName = byId3("sessionName");
+      console.log("[CHANNEL]" + this.sessionName.value);
+      this.attachEvents();
+      this.closeSession = closeSession;
+      console.log(`%cMatrixStream constructed.`, BIGLOG);
+    });
+  }
+  attachEvents() {
+    this.fetchInfo = fetchInfo;
+    this.sendOnlyData = (netArg) => {
+      this.session.signal({
+        data: JSON.stringify(netArg),
+        to: [],
+        type: netConfig.sessionName + "-data"
+      }).then(() => {
+      }).catch((error) => {
+        console.error("Erro signal => ", error);
+      });
+    };
+    this.send = (netArg) => {
+      const to = netArg.toRemote ? netArg.toRemote : [];
+      netArg.toRemote = "null";
+      this.session.signal({
+        data: JSON.stringify(netArg),
+        to,
+        type: netConfig.sessionName
+      }).then(() => {
+      }).catch((error) => {
+        console.error("Erro signal => ", error);
+      });
+    };
+    addEventListener(`LOCAL-STREAM-READY`, (e) => {
+      console.log("LOCAL-STREAM-READY ", e.detail.connection);
+      this.connection = e.detail.connection;
+      var CHANNEL = netConfig.sessionName;
+      this.connection.send = (netArg) => {
+        this.session.signal({
+          data: JSON.stringify(netArg),
+          to: [],
+          type: CHANNEL
+        }).then(() => {
+        }).catch((error) => {
+          console.error("Erro signal => ", error);
+        });
+      };
+    });
+    addEventListener("setupSessionObject", (e) => {
+      this.session = e.detail;
+      this.connection = e.detail.connection;
+      this.session.on(`signal:${netConfig.sessionName}`, (e2) => {
+        if (this.session.connection.connectionId == e2.from.connectionId) {
+        } else {
+          this.multiPlayer.update(e2);
+        }
+      });
+      this.session.on(`signal:${netConfig.sessionName}-data`, (e2) => {
+        if (this.session.connection.connectionId == e2.from.connectionId) {
+          dispatchEvent(new CustomEvent("self-msg-data", { detail: e2 }));
+        } else {
+          dispatchEvent(new CustomEvent("only-data-receive", { detail: e2 }));
+        }
+      });
+    });
+    addEventListener("streamPlaying", (e) => {
+      console.log("streamPlaying from engine ", e.detail);
+      const isRemote = e.detail.target.id.indexOf("remote-video") !== -1;
+      const vr = e.detail.target.videos[0].video;
+      const streamId = e.detail.target.id;
+      if (isRemote) {
+        StreamSlotManager.addRemote(vr, streamId);
+      } else {
+        StreamSlotManager.addLocal(vr);
+      }
+    });
+    addEventListener("connectionDestroyed", (e) => {
+      const rc = byId3("video-container");
+      if (!rc) return;
+      rc.querySelectorAll("div:not(:has(*))").forEach((div2) => div2.remove());
+    });
+    this.joinSessionUI.addEventListener("click", () => {
+      console.log(`%c JOIN SESSION [${netConfig.resolution}] `, REDLOG);
+      console.log(`%c JOIN isDataOnly [${netConfig.isDataOnly}] `, REDLOG);
+      joinSession({
+        resolution: netConfig.resolution,
+        isDataOnly: netConfig.isDataOnly
+      });
+    });
+    this.joinSessionUI.style.zIndex = "10";
+    this.buttonCloseSession.addEventListener("click", closeSession);
+    this.buttonLeaveSession.addEventListener("click", () => {
+      console.log(`%cLEAVE SESSION`, REDLOG);
+      removeUser();
+      leaveSession();
+    });
+    byId3("netHeaderTitle").style.position = "relative";
+    byId3("netHeaderTitle").style.zIndex = "10";
+    byId3("netHeaderTitle").addEventListener("click", this.domManipulation.hideNetPanel);
+    setTimeout(() => dispatchEvent(new CustomEvent("net-ready", {})), 2500);
+  }
+  multiPlayer = {
+    root: this,
+    onFollowPath(e) {
+    },
+    update(e) {
+      e.data = JSON.parse(e.data);
+      try {
+        if (e.data.netPos) {
+          app.getSceneObjectByName(e.data.remoteName ? e.data.remoteName : e.data.sceneName).position.setPosition(e.data.netPos.x, e.data.netPos.y, e.data.netPos.z);
+        } else if (e.data.netRotY || e.data.netRotY == 0) {
+          app.getSceneObjectByName(e.data.remoteName ? e.data.remoteName : e.data.sceneName).rotation.y = e.data.netRotY;
+        } else if (e.data.netRotX || e.data.netRotX == 0) {
+          app.getSceneObjectByName(e.data.remoteName ? e.data.remoteName : e.data.sceneName).rotation.x = e.data.netRotX;
+        } else if (e.data.netRotZ || e.data.netRotZ == 0) {
+          app.getSceneObjectByName(e.data.remoteName ? e.data.remoteName : e.data.sceneName).rotation.z = e.data.netRotZ;
+        } else if (e.data.animationIndex || e.data.animationIndex == 0) {
+          console.log(`play animation from net , e.data.sceneName:${e.data.sceneName}  vs  e.data.remoteName: ${e.data.remoteName}
+               e.data.animationIndex ${e.data.animationIndex}
+            
+            `);
+          app.getSceneObjectByName(e.data.remoteName ? e.data.remoteName : e.data.sceneName).playAnimationByIndex(e.data.animationIndex);
+        }
+      } catch (err) {
+        console.info("mmo-err:", err);
+      }
+    },
+    leaveGamePlay() {
+    }
+  };
+  domManipulation = {
+    hideNetPanel: () => {
+      if (byId3("matrix-net").classList.contains("hide-by-vertical")) {
+        byId3("matrix-net").classList.remove("hide-by-vertical");
+        byId3("matrix-net").classList.add("show-by-vertical");
+        byId3("netHeaderTitle").innerText = "HIDE";
+      } else {
+        byId3("matrix-net").classList.remove("show-by-vertical");
+        byId3("matrix-net").classList.add("hide-by-vertical");
+        byId3("netHeaderTitle").innerText = "SHOW";
+      }
+    }
+  };
+};
+var activateNet2 = (sessionOption) => {
+  let net;
+  console.info(`%cNetworking2 backend params: ${sessionOption}`, LOG_MATRIX);
+  if (typeof sessionOption === "undefined") {
+    var sessionOption = {};
+    sessionOption.sessionName = "matrix-engine-random";
+    sessionOption.resolution = "160x240";
+    sessionOption.active = true;
+    sessionOption.domain = "maximumroulette.com";
+    sessionOption.port = 2020;
+  }
+  const backend = sessionOption.backend || sessionOption.provider || "kurento";
+  if (backend === "webrtc" || backend === "native-webrtc") {
+    net = new NativeWebRTC({
+      domain: sessionOption.domain,
+      // || t?.networking2?.domain,
+      port: sessionOption.port || 2020,
+      signalingUrl: sessionOption.signalingUrl,
+      sessionName: sessionOption.sessionName,
+      customData: sessionOption.customData,
+      media: sessionOption.media || false,
+      rtcConfig: sessionOption.rtcConfig
+    });
+  } else {
+    net = new MatrixStream({
+      domain: t.networking2.domain,
+      port: t.networking2.port,
+      sessionName: sessionOption.sessionName,
+      resolution: sessionOption.resolution
+    });
+  }
+  addEventListener(`setTitle`, (e) => {
+    document.title = e.detail;
+  });
+  return net;
+};
+var StreamSlotManager = {
+  slots: [],
+  _updateLayout() {
+    const container = document.getElementById("video-container");
+    const count = this.slots.length;
+    if (!container || count === 0) return;
+    const cols = count === 1 ? 1 : count <= 4 ? 2 : 3;
+    const pct = (100 / cols).toFixed(2) + "%";
+    this.slots.forEach((slot) => {
+      slot.wrapper.style.width = `calc(${pct} - 4px)`;
+    });
+  },
+  addRemote(videoEl, streamId) {
+    const container = document.getElementById("video-container");
+    const wrapper = document.createElement("div");
+    wrapper.dataset.streamId = streamId;
+    Object.assign(wrapper.style, {
+      overflow: "hidden",
+      background: "#000",
+      aspectRatio: "16/9",
+      transition: "width 0.3s ease"
+    });
+    videoEl.style.cssText = "width:100%;height:100%;object-fit:cover;display:block;";
+    wrapper.appendChild(videoEl);
+    container.appendChild(wrapper);
+    this.slots.push({ wrapper, streamId });
+    this._updateLayout();
+  },
+  addLocal(videoEl) {
+    videoEl.style.cssText = "position:fixed;bottom:16px;right:16px;width:180px;aspect-ratio:16/9;object-fit:cover;border-radius:8px;border:2px solid rgba(255,255,255,0.3);z-index:999;";
+  },
+  removeRemote(streamId) {
+    const idx = this.slots.findIndex((s) => s.streamId === streamId);
+    if (idx === -1) return;
+    this.slots[idx].wrapper.remove();
+    this.slots.splice(idx, 1);
+    this._updateLayout();
+  }
+};
+
 // examples/games/barbarian-road-machines/brm.js
+var multiplayerQuery = new URLSearchParams(window.location.search);
+var multiplayerDefaults = {
+  room: multiplayerQuery.get("room") || "barbarian-road-machines",
+  signalingUrl: multiplayerQuery.get("signal") || `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.hostname}:2020`
+};
+function quaternionToEulerDegrees(q) {
+  if (!q || ![q.x, q.y, q.z, q.w].every(Number.isFinite)) return { x: 0, y: 0, z: 0 };
+  const sinX = 2 * (q.w * q.x - q.y * q.z);
+  const cosX = 1 - 2 * (q.x * q.x + q.y * q.y);
+  const sinY = Math.max(-1, Math.min(1, 2 * (q.x * q.z + q.w * q.y)));
+  const sinZ = 2 * (q.w * q.z - q.x * q.y);
+  const cosZ = 1 - 2 * (q.y * q.y + q.z * q.z);
+  const degrees = 180 / Math.PI;
+  return {
+    x: Math.atan2(sinX, cosX) * degrees,
+    y: Math.asin(sinY) * degrees,
+    z: Math.atan2(sinZ, cosZ) * degrees
+  };
+}
+function angleDelta(from, to) {
+  return (to - from + 540) % 360 - 180;
+}
 var racegame = function() {
   console.log("RACE ");
   const raceGame = new MatrixEngineWGPU({
     canvasSize: "fullscreen",
-    useCannon: true,
+    // useJolt: true,
+    // useCannon: true,
+    useAmmo: true,
     fastRender: 0.9,
     MAX_SPOTLIGHTS: 2,
     GPUCullingRad: 1510,
@@ -47037,14 +48184,14 @@ var racegame = function() {
       const vehicleSpawnY = mapInfo.spawnHeight + 5.2;
       const ramp1 = raceGame.addMeshObj({
         material: { type: "standard", share: true },
-        position: { x: 4.5, y: 1, z: -36 },
-        scale: [11, 11, 11],
+        position: { x: 4.5, y: 21, z: -36 },
+        scale: [10, 10, 10],
         texturesPaths: ["./res/textures/blankgray2.webp"],
         name: "ramp1",
         mesh: meshes.ramp1,
         physics: {
           enabled: true,
-          mass: 1,
+          mass: 111,
           geometry: "ConvexHull",
           vertices: meshes.ramp1.vertices
         }
@@ -47066,19 +48213,20 @@ var racegame = function() {
         physics: { enabled: false }
       }));
       const vehicleId = await raceGame.matrixPhysics.addVehicle(chassis, wheelMeshes, {
-        name: "cannon-heightfield-car",
+        name: "car",
         position: { x: 0, y: vehicleSpawnY, z: -10 },
         rotation: { x: 0, y: 180, z: 0 },
         scale: [2, 1, 3],
-        mass: 180,
+        mass: 500,
+        // 180,
         friction: 0.5,
         vehicle: {
           wheelRadius: 0.9,
           suspensionRestLength: 0.6,
           wheelConnectionY: -0.5,
           suspensionStiffness: 30,
-          frictionSlip: 5,
-          rollInfluence: 0.01
+          frictionSlip: 15,
+          rollInfluence: 1e-3
         }
       });
       const camera = raceGame.cameras.WASD;
@@ -47088,7 +48236,7 @@ var racegame = function() {
       camera.setPitch(-0.22);
       camera.setYaw(Math.PI);
       camera.setFollow(null);
-      let lastEngine = 0, lastSteering = 0, lastBrake = 0, CAMERA_DISTANCE = 5, CAMERA_HEIGHT = 5;
+      let lastEngine = 0, lastSteering = 0, lastBrake = 0, CAMERA_DISTANCE = 7, CAMERA_HEIGHT = 5;
       raceGame.autoUpdate.push({
         update: () => {
           const w0 = wheelMeshes[0].position;
@@ -47113,7 +48261,7 @@ var racegame = function() {
             camera.setYaw(Math.atan2(-dirX, -dirZ));
           }
           const digital = camera._digital;
-          const engine = digital & 2 ? 1500 : digital & 1 ? -800 : 0;
+          const engine = digital & 2 ? -800 : digital & 1 ? 1500 : 0;
           const steering = digital & 4 ? 0.4 : digital & 8 ? -0.4 : 0;
           const brake = digital & 16 ? 60 : 0;
           if (engine === lastEngine && steering === lastSteering && brake === lastBrake) return;
@@ -47133,6 +48281,201 @@ var racegame = function() {
         carFollowLight.setPosition(p.x, p.y + 142, p.z);
         carFollowLight.setTarget(p.x, p.y, p.z);
       });
+      const remoteCars = /* @__PURE__ */ new Map();
+      const remoteCarPool = [];
+      const MAX_REMOTE_CARS = 8;
+      const POSE_INTERVAL_MS = 80;
+      let poseTimer = null;
+      let posePublishInFlight = false;
+      let poseSequence = 0;
+      let remoteCarSerial = 0;
+      let multiplayerButton;
+      let lastRemoteUpdate = raceGame.now || 0;
+      const localCarParts = [chassis, ...wheelMeshes];
+      const localBodyIndices = localCarParts.map((part) => raceGame.matrixPhysics.getBodyByName(part.name));
+      const setMultiplayerLabel = (text) => {
+        if (multiplayerButton) multiplayerButton.textContent = text;
+      };
+      const makeRemoteCar = () => {
+        const remoteChassis = raceGame.addMeshObj({
+          position: { x: 0, y: -1e4, z: 0 },
+          scale: [2, 2, 2],
+          texturesPaths: ["./res/textures/rust.jpg"],
+          name: `brm-remote-car-${++remoteCarSerial}`,
+          mesh: meshes.vehicle,
+          physics: { enabled: false }
+        });
+        const remoteWheels = [0, 1, 2, 3].map((i) => raceGame.addMeshObj({
+          position: { x: 0, y: -1e4, z: 0 },
+          scale: [0.2, 0.2, 0.2],
+          texturesPaths: ["./res/textures/gold-1.webp"],
+          name: `brm-remote-wheel-${remoteCarSerial}-${i}`,
+          mesh: meshes.wheel,
+          physics: { enabled: false }
+        }));
+        return { parts: [remoteChassis, ...remoteWheels], targets: null };
+      };
+      const acquireRemoteCar = (peerId) => {
+        let remote = remoteCars.get(peerId);
+        if (remote) return remote;
+        if (remoteCarPool.length) remote = remoteCarPool.pop();
+        else if (remoteCarCount() < MAX_REMOTE_CARS) remote = makeRemoteCar();
+        else return null;
+        remote.targets = null;
+        remote.initialized = false;
+        remoteCars.set(peerId, remote);
+        return remote;
+      };
+      const remoteCarCount = () => remoteCars.size + remoteCarPool.length;
+      const parkRemoteCar = (peerId) => {
+        const remote = remoteCars.get(peerId);
+        if (!remote) return;
+        remote.parts.forEach((part) => part.position.setPosition(0, -1e4, 0));
+        remote.targets = null;
+        remote.initialized = false;
+        remoteCars.delete(peerId);
+        remoteCarPool.push(remote);
+      };
+      const receiveCarPose = (event) => {
+        const message = event.detail?.data;
+        const peerId = String(event.detail?.peerId || "");
+        if (!raceGame.net || !peerId || peerId === String(raceGame.net.id || "") || message?.type !== "brm-car-pose" || message.version !== 1 || message.room !== raceGame.net.sessionName || !Array.isArray(message.parts) || message.parts.length !== 5) return;
+        const validParts = message.parts.every((part) => part?.position && [part.position.x, part.position.y, part.position.z].every(Number.isFinite) && part?.rotation && [part.rotation.x, part.rotation.y, part.rotation.z].every(Number.isFinite));
+        if (!validParts) return;
+        const remote = acquireRemoteCar(peerId);
+        if (remote) {
+          remote.targets = message.parts;
+          if (!remote.initialized) {
+            remote.parts.forEach((part, index) => {
+              const target = message.parts[index];
+              part.position.setPosition(target.position.x, target.position.y, target.position.z);
+              part.rotation.setRotation(target.rotation.x, target.rotation.y, target.rotation.z);
+            });
+            remote.initialized = true;
+          }
+        }
+      };
+      const publishCarPose = async () => {
+        const net = raceGame.net;
+        if (posePublishInFlight || !net?.id || !net.send || !raceGame.matrixPhysics || localBodyIndices.some((index) => index < 0)) return;
+        posePublishInFlight = true;
+        try {
+          const rotations = await Promise.all(localBodyIndices.map((index) => raceGame.matrixPhysics.getQuaternion(index)));
+          if (raceGame.net !== net || !net.id) return;
+          const parts = localCarParts.map((part, index) => ({
+            position: { x: part.position.x, y: part.position.y, z: part.position.z },
+            rotation: quaternionToEulerDegrees(rotations[index])
+          }));
+          net.send({ type: "brm-car-pose", version: 1, room: net.sessionName, seq: ++poseSequence, parts });
+        } catch (error) {
+          console.warn("[BRM multiplayer] Could not publish car pose:", error);
+        } finally {
+          posePublishInFlight = false;
+        }
+      };
+      const startPosePublishing = () => {
+        if (poseTimer) clearInterval(poseTimer);
+        poseTimer = setInterval(publishCarPose, POSE_INTERVAL_MS);
+        publishCarPose();
+      };
+      const handleNetworkReady = (event) => {
+        if (event.detail?.room && raceGame.net && event.detail.room !== raceGame.net.sessionName) return;
+        startPosePublishing();
+        setMultiplayerLabel("RACE MULTIPLAYER: JOINED");
+      };
+      const handlePeerReady = () => {
+        setMultiplayerLabel(`RACE MULTIPLAYER: ${raceGame.net?.getPeers?.().length || 0} PEERS`);
+        publishCarPose();
+      };
+      const handlePeerLeft = (event) => {
+        parkRemoteCar(String(event.detail?.connectionId || ""));
+        setMultiplayerLabel(`RACE MULTIPLAYER: ${raceGame.net?.getPeers?.().length || 0} PEERS`);
+      };
+      addEventListener("webrtc-message", receiveCarPose);
+      addEventListener("net-ready", handleNetworkReady);
+      addEventListener("webrtc-peer-ready", handlePeerReady);
+      addEventListener("connectionDestroyed", handlePeerLeft);
+      const handleNetworkLeft = () => {
+        if (poseTimer) clearInterval(poseTimer);
+        poseTimer = null;
+        remoteCars.forEach((_, peerId) => parkRemoteCar(peerId));
+        setMultiplayerLabel("RACE MULTIPLAYER: CONNECT");
+      };
+      addEventListener("net-left", handleNetworkLeft);
+      raceGame.autoUpdate.push({
+        update: (now) => {
+          const delta = Math.max(0, Math.min(0.1, now - lastRemoteUpdate));
+          lastRemoteUpdate = now;
+          const blend = Math.min(1, delta * 12);
+          for (const remote of remoteCars.values()) {
+            if (!remote.targets) continue;
+            remote.parts.forEach((part, index) => {
+              const target = remote.targets[index];
+              const p = part.position;
+              p.setPosition(
+                p.x + (target.position.x - p.x) * blend,
+                p.y + (target.position.y - p.y) * blend,
+                p.z + (target.position.z - p.z) * blend
+              );
+              const r2 = part.rotation;
+              r2.setRotation(
+                r2.x + angleDelta(r2.x, target.rotation.x) * blend,
+                r2.y + angleDelta(r2.y, target.rotation.y) * blend,
+                r2.z + angleDelta(r2.z, target.rotation.z) * blend
+              );
+            });
+          }
+        }
+      });
+      multiplayerButton = document.createElement("button");
+      multiplayerButton.type = "button";
+      multiplayerButton.textContent = "RACE MULTIPLAYER: CONNECT";
+      Object.assign(multiplayerButton.style, {
+        position: "fixed",
+        right: "16px",
+        top: "16px",
+        zIndex: "10000",
+        padding: "10px 14px",
+        color: "#fff",
+        background: "#9b3d11",
+        border: "1px solid #ff9a4d",
+        borderRadius: "8px",
+        cursor: "pointer",
+        font: "600 13px system-ui, sans-serif"
+      });
+      multiplayerButton.addEventListener("click", () => {
+        const panel = document.getElementById("matrix-net");
+        if (!raceGame.net) {
+          raceGame.net = activateNet2({
+            backend: "webrtc",
+            sessionName: multiplayerDefaults.room,
+            signalingUrl: multiplayerDefaults.signalingUrl,
+            domain: location.hostname,
+            port: 2020,
+            media: false
+          });
+          setMultiplayerLabel("RACE MULTIPLAYER: OPEN PANEL");
+          return;
+        }
+        if (panel) panel.style.display = panel.style.display === "none" ? "block" : "none";
+      });
+      document.body.appendChild(multiplayerButton);
+      raceGame.multiplayer = {
+        options: { ...multiplayerDefaults },
+        getPeers: () => raceGame.net?.getPeers?.() || [],
+        leave: () => raceGame.net?.leaveSession?.(),
+        dispose: () => {
+          if (poseTimer) clearInterval(poseTimer);
+          poseTimer = null;
+          removeEventListener("webrtc-message", receiveCarPose);
+          removeEventListener("net-ready", handleNetworkReady);
+          removeEventListener("webrtc-peer-ready", handlePeerReady);
+          removeEventListener("connectionDestroyed", handlePeerLeft);
+          removeEventListener("net-left", handleNetworkLeft);
+          raceGame.net?.leaveSession?.();
+          multiplayerButton?.remove();
+        }
+      };
       raceGame.canvas.addEventListener("ray.hit.event", (e) => {
         console.log("ray.hit.event detected", e.detail.hitObject.name);
         let b = app.matrixPhysics.getBodyByName(e.detail.hitObject.name);
