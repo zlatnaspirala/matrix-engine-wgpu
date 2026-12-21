@@ -44358,6 +44358,250 @@ function motionBlurWGSL() {
   );
 }
 
+// src/engine/postprocessing/lens.js
+var SunFlarePass = class {
+  constructor(width, height, device2, mainDepthView, intensity = 1) {
+    this.enabled = false;
+    this.device = device2;
+    this.width = width;
+    this.height = height;
+    this.mainDepthView = mainDepthView;
+    this.sampler = device2.createSampler({ magFilter: "linear", minFilter: "linear" });
+    this.params = {
+      sunScreenX: 0.5,
+      sunScreenY: 0.5,
+      sunClipDepth: 1,
+      // sun's own clip-space depth (0..1), NOT linear
+      aspect: width / height,
+      intensity,
+      threshold: 0.02,
+      // occlusion ring radius, UV space
+      edgeFade: 0,
+      // starts at 0 → pass is a no-op until updateSun() runs
+      _pad: 0
+    };
+    this.paramBuffer = this.device.createBuffer({
+      size: 32,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
+    });
+    this._paramScratch = new Float32Array(8);
+    this._updateParams();
+    this.flarePipeline = this._createPipeline(
+      sunFlareWGSL(),
+      [
+        { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "depth" } },
+        { binding: 1, visibility: GPUShaderStage.FRAGMENT, buffer: { type: "uniform" } }
+      ]
+    );
+    this._lastInputView = null;
+    this._flareBG = null;
+  }
+  _createPipeline(fragmentWGSL2, bindGroupLayoutEntries) {
+    const bindGroupLayout = this.device.createBindGroupLayout({ entries: bindGroupLayoutEntries });
+    return this.device.createRenderPipeline({
+      label: "sun flare pipeline",
+      layout: this.device.createPipelineLayout({ bindGroupLayouts: [bindGroupLayout] }),
+      vertex: {
+        module: this.device.createShaderModule({ code: fullscreenQuadWGSL2() }),
+        entryPoint: "vert"
+      },
+      fragment: {
+        module: this.device.createShaderModule({ code: fragmentWGSL2 }),
+        entryPoint: "main",
+        targets: [{
+          format: "rgba16float",
+          blend: {
+            color: { srcFactor: "one", dstFactor: "one", operation: "add" },
+            alpha: { srcFactor: "one", dstFactor: "zero", operation: "add" }
+          }
+        }]
+      },
+      primitive: { topology: "triangle-list" }
+    });
+  }
+  _updateParams() {
+    const p = this.params;
+    this._paramScratch.set([
+      p.sunScreenX,
+      p.sunScreenY,
+      p.sunClipDepth,
+      p.aspect,
+      p.intensity,
+      p.threshold,
+      p.edgeFade,
+      p._pad
+    ]);
+    this.device.queue.writeBuffer(this.paramBuffer, 0, this._paramScratch);
+  }
+  // note: no scene color texture bound at all — this pass only needs depth
+  // (for occlusion) and additively blends straight into whatever target it's given,
+  // so there's no scene-view bind group to invalidate on chain changes. One less
+  // dependency than bloom/volumetric.
+  _ensureBindGroup() {
+    if (this._flareBG) return;
+    this._flareBG = this.device.createBindGroup({
+      layout: this.flarePipeline.getBindGroupLayout(0),
+      entries: [
+        { binding: 0, resource: this.mainDepthView },
+        { binding: 1, resource: { buffer: this.paramBuffer } }
+      ]
+    });
+  }
+  // Call once per frame. ndcX/ndcY in [-1,1] from viewProjMatrix * sunWorldPos.
+  // clipDepth = clip.z / clip.w (perspective depth, same space as the depth buffer).
+  // edgeFade: precompute as dot(camForward, normalize(sunWorldPos - camPos)) smoothstepped,
+  // pass 0 to fully disable for this frame (sun behind camera) without touching `enabled`.
+  updateSun(ndcX, ndcY, clipDepth, edgeFade) {
+    this.params.sunScreenX = ndcX * 0.5 + 0.5;
+    this.params.sunScreenY = 1 - (ndcY * 0.5 + 0.5);
+    this.params.sunClipDepth = clipDepth;
+    this.params.edgeFade = edgeFade;
+    this._updateParams();
+  }
+  setIntensity = (v) => {
+    this.params.intensity = v;
+    this._updateParams();
+  };
+  setThreshold = (v) => {
+    this.params.threshold = v;
+    this._updateParams();
+  };
+  // targetView: bloomOutputTex view if bloom is enabled, else sceneTextureView —
+  // same slot bloom already writes into, so no new full-res texture is allocated for this pass.
+  render(commandEncoder, targetView) {
+    if (this.enabled === false) return;
+    if (this.params.edgeFade < 0.01) return;
+    this._ensureBindGroup();
+    const pass = commandEncoder.beginRenderPass({
+      colorAttachments: [{
+        view: targetView,
+        loadOp: "load",
+        storeOp: "store"
+      }]
+    });
+    pass.setPipeline(this.flarePipeline);
+    pass.setBindGroup(0, this._flareBG);
+    pass.draw(6);
+    pass.end();
+  }
+};
+function fullscreenQuadWGSL2() {
+  return `
+@vertex
+fn vert(@builtin(vertex_index) i : u32) -> @builtin(position) vec4<f32> {
+  var pos = array<vec2<f32>, 6>(
+    vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(-1.0, 1.0),
+    vec2(-1.0, 1.0), vec2(1.0, -1.0), vec2(1.0, 1.0)
+  );
+  return vec4(pos[i], 0.0, 1.0);
+}
+`;
+}
+function sunFlareWGSL() {
+  return `
+struct FlareParams {
+  sunScreenX: f32,
+  sunScreenY: f32,
+  sunClipDepth: f32,
+  aspect: f32,
+  intensity: f32,
+  threshold: f32,
+  edgeFade: f32,
+  _pad: f32,
+};
+
+@group(0) @binding(0) var depthTex: texture_depth_2d;
+@group(0) @binding(1) var<uniform> flare: FlareParams;
+
+fn ghost(uv: vec2<f32>, sunPos: vec2<f32>, aspect: f32, dist: f32, scale: f32, tint: vec3<f32>) -> vec3<f32> {
+  let center = vec2<f32>(0.5, 0.5);
+  let toCenter = center - sunPos;
+  let ghostPos = sunPos + toCenter * dist;
+  let d = length((uv - ghostPos) * vec2<f32>(aspect, 1.0)) / scale;
+  return tint * pow(clamp(1.0 - d, 0.0, 1.0), 4.0);
+}
+
+fn occlusion(sunUV: vec2<f32>, size: vec2<f32>, aspect: f32) -> f32 {
+  var vis: f32 = 0.0;
+  let sampleCount = 8;
+  for (var i = 0; i < sampleCount; i = i + 1) {
+    let angle = (f32(i) / f32(sampleCount)) * 6.28318;
+    let offset = vec2<f32>(cos(angle), sin(angle)) * flare.threshold / vec2<f32>(aspect, 1.0);
+    let uv = clamp(sunUV + offset, vec2<f32>(0.0), vec2<f32>(1.0));
+    let coord = vec2<i32>(uv * size);
+    let d = textureLoad(depthTex, coord, 0);
+    // clip depth increases with distance in standard (non-reversed-Z) perspective;
+    // if the scene sample is nearer than the sun (minus epsilon), it's occluding
+    if (d > flare.sunClipDepth - 0.002) {
+      vis = vis + 1.0;
+    }
+  }
+  return vis / f32(sampleCount);
+}
+
+@fragment
+fn main(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+  let size = vec2<f32>(textureDimensions(depthTex));
+  let uv = p.xy / size;
+  let sunPos = vec2<f32>(flare.sunScreenX, flare.sunScreenY);
+
+  let vis = occlusion(sunPos, size, flare.aspect) * flare.edgeFade;
+  if (vis < 0.01) {
+    return vec4<f32>(0.0, 0.0, 0.0, 0.0);
+  }
+
+  var flareColor = vec3<f32>(0.0);
+
+  let dSun = length((uv - sunPos) * vec2<f32>(flare.aspect, 1.0));
+  flareColor += vec3<f32>(1.0, 0.9, 0.7) * pow(clamp(1.0 - dSun / 0.4, 0.0, 1.0), 3.0) * 0.8;
+
+  flareColor += ghost(uv, sunPos, flare.aspect, 0.4, 0.05, vec3<f32>(0.9, 0.6, 1.0));
+  flareColor += ghost(uv, sunPos, flare.aspect, 0.8, 0.08, vec3<f32>(0.6, 1.0, 0.8));
+  flareColor += ghost(uv, sunPos, flare.aspect, 1.4, 0.03, vec3<f32>(1.0, 0.8, 0.4));
+  flareColor += ghost(uv, sunPos, flare.aspect, -0.3, 0.06, vec3<f32>(0.5, 0.7, 1.0));
+  flareColor += ghost(uv, sunPos, flare.aspect, 2.2, 0.10, vec3<f32>(1.0, 1.0, 0.9));
+
+  let streakD = abs(uv.y - sunPos.y);
+  let streak = pow(clamp(1.0 - streakD / 0.004, 0.0, 1.0), 2.0)
+             * pow(clamp(1.0 - abs(uv.x - sunPos.x), 0.0, 1.0), 1.5);
+  flareColor += vec3<f32>(0.6, 0.8, 1.0) * streak * 0.5;
+
+  flareColor *= vis * flare.intensity;
+  return vec4<f32>(flareColor, 1.0);
+}
+`;
+}
+var _sunOut = { ndcX: 0, ndcY: 0, clipDepth: 1, edgeFade: 0, visible: false };
+function projectSunToScreen(VP, camPos, camBack, sunPos) {
+  const x2 = sunPos[0], y2 = sunPos[1], z = sunPos[2];
+  const cw = VP[3] * x2 + VP[7] * y2 + VP[11] * z + VP[15];
+  if (cw <= 1e-4) {
+    _sunOut.visible = false;
+    _sunOut.edgeFade = 0;
+    return _sunOut;
+  }
+  const cx = VP[0] * x2 + VP[4] * y2 + VP[8] * z + VP[12];
+  const cy = VP[1] * x2 + VP[5] * y2 + VP[9] * z + VP[13];
+  const cz = VP[2] * x2 + VP[6] * y2 + VP[10] * z + VP[14];
+  const invW = 1 / cw;
+  const ndcX = cx * invW;
+  const ndcY = cy * invW;
+  let dx = x2 - camPos[0], dy = y2 - camPos[1], dz = z - camPos[2];
+  const len2 = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1;
+  const facing = (dx * -camBack[0] + dy * -camBack[1] + dz * -camBack[2]) / len2;
+  const t1 = Math.min(1, Math.max(0, (facing + 0.1) / 0.25));
+  const fadeFacing = t1 * t1 * (3 - 2 * t1);
+  const edge = Math.max(Math.abs(ndcX), Math.abs(ndcY));
+  const t2 = Math.min(1, Math.max(0, (1.3 - edge) / 0.3));
+  const fadeEdge = t2 * t2 * (3 - 2 * t2);
+  _sunOut.ndcX = ndcX;
+  _sunOut.ndcY = ndcY;
+  _sunOut.clipDepth = Math.min(cz * invW, 0.9999);
+  _sunOut.edgeFade = fadeFacing * fadeEdge;
+  _sunOut.visible = true;
+  return _sunOut;
+}
+
 // src/world.js
 var APP_READY = false;
 if (MEConfig.CACHE !== true && location.hostname != "localhost") {
@@ -44546,6 +44790,7 @@ var MatrixEngineWGPU = class {
       }
     }
     this.options = options2;
+    this.sunWorldPos = [0, 1e3, -100];
     this._sceneData = new Float32Array(48);
     this._viewScratch = new Float32Array(16);
     this.blendQueue = [];
@@ -44884,10 +45129,10 @@ var MatrixEngineWGPU = class {
     console.log("%c ----------------------------------------------------------------------------------------------------------------- ", LOG_FUNNY);
     console.log("%c \u{1F9EC} Matrix-Engine-Wgpu \u{1F9EC} ", LOG_FUNNY_BIG_NEON);
     console.log("%c ----------------------------------------------------------------------------------------------------------------- ", LOG_FUNNY);
-    console.log("%c Version 2.2.0 [The Beast] ", LOG_FUNNY);
+    console.log("%c Version 2.2.2 [The Beast] ", LOG_FUNNY);
     console.log("%c\u{1F47D}", LOG_FUNNY_EXTRABIG);
     console.log(
-      "%cMatrix Engine WGPU - Gate is open \n - Npm ready, codepen fully supported with physics worker.\n - Optimised MediaPipe buildin library implemented (use buildin render or use the beast render).\n - Code Creator - standalone (use engine from npm) ai top level code generator.\n - Creative power with intuitive visual scripting work flow and ai graph generetor.\n - New Features: FXAA, gradle, motion blur, NUI-Commander Game runner, Mediapipe Face/Pose/Hand, Culling render mode CPU/GPU, FXAA, Horizontal-Z-Buffer ray/reflection, sprite2DPack (effect pass) .\n   2DSprite batch manager, new game template for Jumping Cube game and PlaneCamera (3d projection but follow in 2d plane x/y).\n\u{1F525} Mobile support: chrome-android tested. \u{1F525}",
+      "%cMatrix Engine WGPU - Gate is open \n - Npm ready, codepen fully supported with physics worker.\n - Optimised MediaPipe buildin library implemented (use buildin render or use the beast render).\n - Code Creator - standalone (use engine from npm) ai top level code generator.\n - Creative power with intuitive visual scripting work flow and ai graph generetor.\n - New Features: sunLens, FXAA, gradle, motion blur, NUI-Commander Game runner, Mediapipe Face/Pose/Hand, Culling render mode CPU/GPU, FXAA, Horizontal-Z-Buffer ray/reflection, sprite2DPack (effect pass) .\n   2DSprite batch manager, new game template for Jumping Cube game and PlaneCamera (3d projection but follow in 2d plane x/y).\n\u{1F525} Mobile support: chrome-android tested. \u{1F525}",
       LOG_FUNNY
     );
     console.log(
@@ -44972,6 +45217,7 @@ var MatrixEngineWGPU = class {
       setThreshold: (v) => {
       }
     };
+    this.sunFlarePass = { enabled: false };
     this.ssrPass = { enabled: false };
     this.volumetricPass = { enabled: false };
     this.volumetricPass2 = { enabled: false };
@@ -45785,6 +46031,12 @@ var MatrixEngineWGPU = class {
         this._canvasView = canvasTexture.createView();
       }
       if (this.bloomPass.enabled === true) this.bloomPass.render(commandEncoder, this._bloomOutputView);
+      if (this.sunFlarePass.enabled === true) {
+        const s = projectSunToScreen(camera.VP, camera.position, camera.back, this.sunWorldPos);
+        this.sunFlarePass.updateSun(s.ndcX, s.ndcY, s.clipDepth, s.visible ? s.edgeFade : 0);
+        const flareTarget = this.bloomPass.enabled ? this._bloomOutputView : this.sceneTextureView;
+        this.sunFlarePass.render(commandEncoder, flareTarget);
+      }
       this.finalPS.colorAttachments[0].view = this._canvasView;
       const hdrView = this.bloomPass.enabled ? this._bloomOutputView : this.sceneTextureView;
       const ssrView = this.ssrPass.enabled ? this.ssrPass.ssrOutputView : this._dummySSRView;
@@ -46216,6 +46468,18 @@ var MatrixEngineWGPU = class {
         usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING
       });
       this._ldrView = this._ldrTex.createView();
+    }
+  };
+  activateSunFlare = (arg) => {
+    let p;
+    if (typeof arg === "undefined") {
+      p = { intensity: 1 };
+    } else {
+      p = arg;
+    }
+    if (this.sunFlarePass.enabled != true) {
+      this.sunFlarePass = new SunFlarePass(this.canvas.width, this.canvas.height, this.device, this.mainDepthView, p.intensity);
+      this.sunFlarePass.enabled = true;
     }
   };
 };
@@ -46755,6 +47019,7 @@ var racegame = function() {
     raceGame.matrixSounds.play("music");
     addRaycastsListener();
     raceGame.addLight();
+    raceGame.activateSunFlare();
     let prevent = false;
     addEventListener("PhysicsReady", () => {
       if (prevent == true) return;
@@ -46763,13 +47028,27 @@ var racegame = function() {
         cube: "./res/meshes/blender/cube.obj",
         ball: "./res/meshes/shapes/sphere.obj",
         wheel: "./res/meshes/obj/4wdtire.obj",
-        vehicle: "./res/meshes/obj/vehicle.obj"
-        // reel: "./res/meshes/obj/reel.obj"
+        vehicle: "./res/meshes/obj/vehicle.obj",
+        ramp1: "./res/meshes/env/ramp-jumpers/jumper1.obj"
       }, onMeshesLoaded, { scale: [1, 1, 1] });
     });
     async function onMeshesLoaded(meshes) {
       const mapInfo = await loadMapTrace(raceGame, meshes);
       const vehicleSpawnY = mapInfo.spawnHeight + 5.2;
+      const ramp1 = raceGame.addMeshObj({
+        material: { type: "standard", share: true },
+        position: { x: 4.5, y: 1, z: -36 },
+        scale: [11, 11, 11],
+        texturesPaths: ["./res/textures/blankgray2.webp"],
+        name: "ramp1",
+        mesh: meshes.ramp1,
+        physics: {
+          enabled: true,
+          mass: 1,
+          geometry: "ConvexHull",
+          vertices: meshes.ramp1.vertices
+        }
+      });
       const chassis = raceGame.addMeshObj({
         position: { x: 0, y: vehicleSpawnY - 1, z: -10 },
         scale: [2, 2, 2],
@@ -46846,7 +47125,7 @@ var racegame = function() {
       });
       const carFollowLight = raceGame.lightContainer[0];
       carFollowLight.setIntensity(100);
-      carFollowLight.setRange(200);
+      carFollowLight.setRange(100);
       carFollowLight.innerCutoff = 0.88;
       carFollowLight.outerCutoff = 0.72;
       carFollowLight.updater.push(() => {
@@ -46864,7 +47143,8 @@ var racegame = function() {
         });
       });
       raceGame.activateBloomEffect();
-      raceGame.bloomPass.setBlurRadius(1.2);
+      raceGame.bloomPass.setBlurRadius(2.2);
+      app.activateHZB();
       const NUM_LIGHTS = 6;
       const SNAKE_SPEED = 0.8;
       const SNAKE_SPACING = 10.35;

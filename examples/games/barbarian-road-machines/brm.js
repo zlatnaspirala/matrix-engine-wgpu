@@ -42,7 +42,8 @@ export var racegame = function() {
     addRaycastsListener();
     raceGame.addLight();
 
-    app.activateSunFlare();
+    raceGame.activateSunFlare();
+
 
     let prevent = false;
     addEventListener('PhysicsReady', () => {
@@ -53,7 +54,7 @@ export var racegame = function() {
         ball: "./res/meshes/shapes/sphere.obj",
         wheel: "./res/meshes/obj/4wdtire.obj",
         vehicle: './res/meshes/obj/vehicle.obj',
-        // reel: "./res/meshes/obj/reel.obj"
+        ramp1: "./res/meshes/env/ramp-jumpers/jumper1.obj"
       }, onMeshesLoaded, {scale: [1, 1, 1]});
     });
 
@@ -62,6 +63,22 @@ export var racegame = function() {
       const mapInfo = await loadMapTrace(raceGame, meshes);
       // Spawn the car above the imported heightfield at its starting X/Z.
       const vehicleSpawnY = mapInfo.spawnHeight + 5.2;
+
+      // test
+      const ramp1 = raceGame.addMeshObj({
+        material: {type: 'standard', share: true},
+        position: {x: 4.5, y: 1, z: -36},
+        scale: [11, 11, 11],
+        texturesPaths: ['./res/textures/blankgray2.webp'],
+        name: 'ramp1',
+        mesh: meshes.ramp1,
+        physics: {
+          enabled: true,
+          mass: 1,
+          geometry: "ConvexHull",
+          vertices: meshes.ramp1.vertices
+        }
+      });
 
       const chassis = raceGame.addMeshObj({
         position: {x: 0, y: vehicleSpawnY - 1.0, z: -10},
@@ -110,7 +127,7 @@ export var racegame = function() {
       camera.setFollow(null);
 
       let lastEngine = 0, lastSteering = 0, lastBrake = 0,
-       CAMERA_DISTANCE = 5, CAMERA_HEIGHT = 5;
+        CAMERA_DISTANCE = 5, CAMERA_HEIGHT = 5;
       raceGame.autoUpdate.push({
         update: () => {
           // Front and rear axle centers from live physics wheel positions.
@@ -163,7 +180,7 @@ export var racegame = function() {
       // Spotlight 0 follows the car; keep the six animated road lights separate.
       const carFollowLight = raceGame.lightContainer[0];
       carFollowLight.setIntensity(100);
-      carFollowLight.setRange(200);
+      carFollowLight.setRange(100);
       carFollowLight.innerCutoff = 0.88;
       carFollowLight.outerCutoff = 0.72;
       carFollowLight.updater.push(() => {
@@ -188,7 +205,8 @@ export var racegame = function() {
       });
 
       raceGame.activateBloomEffect();
-      raceGame.bloomPass.setBlurRadius(1.2);
+      raceGame.bloomPass.setBlurRadius(2.2);
+      app.activateHZB()
 
       // app.activateHZB()
 

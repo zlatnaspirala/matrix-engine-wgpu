@@ -5,7 +5,6 @@ import {MeshMorpher} from "../../../src/engine/procedural-mesh";
 
 export let ground1;
 
-
 export async function loadMapTrace(raceGame, meshes) {
   // One parser loads the complete editor scene: blocking cubes + terrain.
   // The loader also accepts one combined scene JSON when the editor exports it.
@@ -75,6 +74,9 @@ export async function loadFlag(raceGame) {
       pinTop: true
     }
   });
+
+
+
 
 }
 

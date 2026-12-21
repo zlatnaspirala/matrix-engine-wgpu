@@ -403,17 +403,14 @@ export var loadFreekyChat = function() {
         mesh: m.plane,
         physics: {enabled: false}
       });
-
       app.activateBloomEffect();
       // app.activateVolumetricEffect();
-
       freekyChat.lightContainer[0].setPosY(65);
       freekyChat.lightContainer[0].setIntensity(100);
     }
   })
   window.app = freekyChat;
 }
-
 // Activate if whne you wanna final prodc build.
 // No need to pack whole examples.
 loadFreekyChat();
