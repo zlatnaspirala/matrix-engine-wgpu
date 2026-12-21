@@ -10,6 +10,7 @@
  *
  * Optional environment:
  *   PORT=8081 HOST=0.0.0.0 MAX_PEERS_PER_ROOM=32 node ...
+ *   TLS_CERT=/path/cert.pem TLS_KEY=/path/key.pem node ...
  *
  * This server only exchanges signaling messages. Media/data travel peer-to-peer.
  * Put it behind HTTPS/WSS (TLS reverse proxy) for production deployments.
@@ -27,10 +28,7 @@ const MAX_MESSAGE_BYTES = 1024 * 1024;
 const rooms = new Map();
 const clients = new Map();
 
-const server = https.createServer({
-  cert: fs.readFileSync('/etc/letsencrypt/live/ai.maximumroulette.com-0001/fullchain.pem'),
-  key: fs.readFileSync('/etc/letsencrypt/live/ai.maximumroulette.com-0001/privkey.pem')
-}, (req, res) => {
+const requestHandler = (req, res) => {
   if(req.url === '/health' || req.url === '/') {
     res.writeHead(200, {'content-type': 'application/json'});
     res.end(JSON.stringify({ok: true, service: 'matrix-engine-webrtc-signaling', rooms: rooms.size, peers: clients.size}));
@@ -38,7 +36,23 @@ const server = https.createServer({
   }
   res.writeHead(404);
   res.end('Not found');
-});
+};
+
+// Local development: plain HTTP/ws://server.
+// Production: set TLS_CERT and TLS_KEY to serve HTTPS/wss://.
+const tlsCert = process.env.TLS_CERT;
+const tlsKey = process.env.TLS_KEY;
+const useTls = Boolean(tlsCert && tlsKey);
+
+let server;
+if(useTls) {
+  server = https.createServer({
+    cert: fs.readFileSync(tlsCert),
+    key: fs.readFileSync(tlsKey)
+  }, requestHandler);
+} else {
+  server = http.createServer(requestHandler);
+}
 
 const wss = new WebSocketServer({server, maxPayload: MAX_MESSAGE_BYTES});
 
@@ -115,7 +129,8 @@ const heartbeat = setInterval(() => {
 }, 30000);
 
 server.listen(PORT, HOST, () => {
-  console.log('[matrix-engine-webrtc] signaling server listening on ws://' + HOST + ':' + PORT);
+  console.log('[matrix-engine-webrtc] signaling server listening on ' +
+    (useTls ? 'wss://' : 'ws://') + HOST + ':' + PORT);
 });
 
 function shutdown() {

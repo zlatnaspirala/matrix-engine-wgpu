@@ -5,6 +5,8 @@
  */
 export function activatePhysicsReplication(engine, net, options = {}) {
   const interval = Math.max(25, options.interval || 50);
+  const poseMessageType = options.messageType || 'beast-physics-pose';
+  const inputMessageType = options.inputMessageType || 'beast-physics-input';
   const remoteBodies = new Set();
   const lastSequence = new Map();
   const inFlight = new Set();
@@ -24,12 +26,29 @@ export function activatePhysicsReplication(engine, net, options = {}) {
     return null;
   };
 
-  const ownerFor = object => {
+  const ownerFor = (object, localPeerId = peerId()) => {
+    if(typeof options.ownerFor === 'function') {
+      return String(options.ownerFor(object, localPeerId) || '');
+    }
     const name = String(object?.name || '');
     const remoteName = String(object?.position?.remoteName || '');
     if(name.startsWith('local-video-')) return name.slice('local-video-'.length);
     if(remoteName.startsWith('local-video-')) return remoteName.slice('local-video-'.length);
     return '';
+  };
+
+  const remoteNameFor = (object, localPeerId = peerId()) => {
+    if(typeof options.remoteNameFor === 'function') {
+      return String(options.remoteNameFor(object, localPeerId) || '');
+    }
+    return String(object?.position?.remoteName || '');
+  };
+
+  const isReplicated = (object, localPeerId = peerId()) => {
+    if(typeof options.isReplicated === 'function') {
+      return options.isReplicated(object, localPeerId);
+    }
+    return typeof object?.position?.remoteName === 'string' && !!object.position.remoteName;
   };
 
   const sendTo = (message, target) => {
@@ -56,7 +75,7 @@ export function activatePhysicsReplication(engine, net, options = {}) {
     const p = physics();
     if(!p) return;
 
-    if(message.type === 'beast-physics-pose') {
+    if(message.type === poseMessageType) {
       if(message.ownerPeerId !== sender || message.ownerPeerId === peerId()) return;
       if(typeof message.remoteName !== 'string' || !message.remoteName ||
          !message.position || !message.quaternion) return;
@@ -75,7 +94,7 @@ export function activatePhysicsReplication(engine, net, options = {}) {
       return;
     }
 
-    if(message.type === 'beast-physics-input') {
+    if(message.type === inputMessageType) {
       if(message.ownerPeerId !== peerId() || !message.targetName) return;
       const target = findBody(message.targetName);
       if(!target || ownerFor(target.object) !== peerId()) return;
@@ -90,9 +109,10 @@ export function activatePhysicsReplication(engine, net, options = {}) {
     if(disposed || !started || !me || !net?.send || !p?._bodyIndexMap) return;
 
     for(const [idx, object] of p._bodyIndexMap) {
-      const remoteName = object?.position?.remoteName;
-      if(typeof remoteName !== 'string' || !remoteName) continue;
-      const owner = ownerFor(object);
+      if(!isReplicated(object, me)) continue;
+      const remoteName = remoteNameFor(object, me);
+      if(!remoteName) continue;
+      const owner = ownerFor(object, me);
       if(!owner) continue;
       const isOwner = owner === me;
       setReplicaMode(idx, isOwner);
@@ -106,7 +126,7 @@ export function activatePhysicsReplication(engine, net, options = {}) {
         ]);
         if(disposed || !position || !quaternion) continue;
         net.send({
-          type: 'beast-physics-pose',
+          type: poseMessageType,
           room: net.sessionName,
           seq: ++sequence,
           ownerPeerId: me,
@@ -126,11 +146,11 @@ export function activatePhysicsReplication(engine, net, options = {}) {
 
   const forwardInput = (action, idx, vector) => {
     const object = physics()?._bodyIndexMap?.get(idx);
-    const remoteName = object?.position?.remoteName;
-    const owner = ownerFor(object);
+    const remoteName = remoteNameFor(object, peerId());
+    const owner = ownerFor(object, peerId());
     if(!object || !remoteName || !owner || owner === peerId()) return false;
     sendTo({
-      type: 'beast-physics-input',
+      type: inputMessageType,
       room: net.sessionName,
       ownerPeerId: owner,
       targetName: remoteName,

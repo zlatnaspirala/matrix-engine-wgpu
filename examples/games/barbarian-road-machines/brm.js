@@ -14,7 +14,8 @@ let ground1;
 const multiplayerQuery = new URLSearchParams(window.location.search);
 const multiplayerDefaults = {
   room: multiplayerQuery.get('room') || 'barbarian-road-machines',
-  signalingUrl: multiplayerQuery.get('signal') || `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.hostname}:2020`
+  // signalingUrl: multiplayerQuery.get('signal') || `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.hostname}:2020`
+  signalingUrl: multiplayerQuery.get('signal') || `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//127.0.0.1:2020`
 };
 
 function quaternionToEulerDegrees(q) {
@@ -81,7 +82,7 @@ export var racegame = function() {
         ball: "./res/meshes/shapes/sphere.obj",
         wheel: "./res/meshes/obj/4wdtire.obj",
         vehicle: './res/meshes/obj/vehicle.obj',
-        ramp1: "./res/meshes/env/ramp-jumpers/jumper1.obj"
+        ramp1: "./res/meshes/env/ramp-jumpers/jumper2.obj"
       }, onMeshesLoaded, {scale: [1, 1, 1]});
     });
 
@@ -92,11 +93,11 @@ export var racegame = function() {
       const vehicleSpawnY = mapInfo.spawnHeight + 5.2;
 
       // testa
-      
+
       const ramp1 = raceGame.addMeshObj({
         material: {type: 'standard', share: true},
-        position: {x: 4.5, y: 21, z: -36},
-        scale: [10, 10, 10],
+        position: {x: 4.5, y: 21, z: -46},
+        scale: [1, 1, 1],
         texturesPaths: ['./res/textures/blankgray2.webp'],
         name: 'ramp1',
         mesh: meshes.ramp1,
@@ -262,6 +263,7 @@ export var racegame = function() {
       };
 
       const makeRemoteCar = () => {
+        console.log('makeRemoteCar makeRemoteCar makeRemoteCar')
         const remoteChassis = raceGame.addMeshObj({
           position: {x: 0, y: -10000, z: 0},
           scale: [2, 2, 2],
@@ -309,8 +311,8 @@ export var racegame = function() {
         const message = event.detail?.data;
         const peerId = String(event.detail?.peerId || '');
         if(!raceGame.net || !peerId || peerId === String(raceGame.net.id || '') ||
-           message?.type !== 'brm-car-pose' || message.version !== 1 ||
-           message.room !== raceGame.net.sessionName || !Array.isArray(message.parts) || message.parts.length !== 5) return;
+          message?.type !== 'brm-car-pose' || message.version !== 1 ||
+          message.room !== raceGame.net.sessionName || !Array.isArray(message.parts) || message.parts.length !== 5) return;
 
         const validParts = message.parts.every(part =>
           part?.position && [part.position.x, part.position.y, part.position.z].every(Number.isFinite) &&
@@ -382,7 +384,7 @@ export var racegame = function() {
       };
       addEventListener('net-left', handleNetworkLeft);
 
-      raceGame.autoUpdate.push({
+      const remoteCarUpdater = {
         update: now => {
           const delta = Math.max(0, Math.min(0.1, now - lastRemoteUpdate));
           lastRemoteUpdate = now;
@@ -406,7 +408,8 @@ export var racegame = function() {
             });
           }
         }
-      });
+      };
+      raceGame.autoUpdate.push(remoteCarUpdater);
 
       multiplayerButton = document.createElement('button');
       multiplayerButton.type = 'button';
@@ -423,11 +426,12 @@ export var racegame = function() {
           raceGame.net = activateNet2({
             backend: 'webrtc',
             sessionName: multiplayerDefaults.room,
-            signalingUrl: multiplayerDefaults.signalingUrl,
-            domain: location.hostname,
-            port: 2020,
-            media: false
+            domain: "https://localhost",
+            signalingUrl: 'ws://localhost:2020',
+            media: {audio: true, video: true}
           });
+
+
           setMultiplayerLabel('RACE MULTIPLAYER: OPEN PANEL');
           return;
         }
@@ -446,6 +450,9 @@ export var racegame = function() {
           removeEventListener('webrtc-peer-ready', handlePeerReady);
           removeEventListener('connectionDestroyed', handlePeerLeft);
           removeEventListener('net-left', handleNetworkLeft);
+          remoteCars.forEach((_, peerId) => parkRemoteCar(peerId));
+          const updaterIndex = raceGame.autoUpdate.indexOf(remoteCarUpdater);
+          if(updaterIndex !== -1) raceGame.autoUpdate.splice(updaterIndex, 1);
           raceGame.net?.leaveSession?.();
           multiplayerButton?.remove();
         }
