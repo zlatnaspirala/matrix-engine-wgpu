@@ -3,6 +3,8 @@
 
 [2.2.x]
 
+ - Sync TRS for race game template - not resolved collision between players objs.
+
  - Sync real physics networking system done. Example in chat app demo.
 
  - Test SunFlarePass  - app.activateSunFlare() passed.
