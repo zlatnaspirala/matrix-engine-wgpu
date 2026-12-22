@@ -4483,7 +4483,7 @@ var Position = class {
         if (this.netObject != null) {
           if (this.netTolerance__ > this.netTolerance) {
             if (this.teams.length == 0) {
-              app.net.send({
+              app?.net?.send?.({
                 toRemote: this.toRemote,
                 // default null
                 remoteName: this.remoteName,
@@ -4493,7 +4493,7 @@ var Position = class {
               });
             } else {
               if (this.teams.length > 0) {
-                if (this.teams[0].length > 0) app.net.send({
+                if (this.teams[0].length > 0) app?.net?.send?.({
                   toRemote: this.teams[0],
                   // default null remote conns
                   sceneName: this.netObject,
@@ -4502,7 +4502,7 @@ var Position = class {
                 });
               }
               if (this.teams.length > 0) {
-                if (this.teams[1].length > 0) app.net.send({
+                if (this.teams[1].length > 0) app?.net?.send?.({
                   toRemote: this.teams[1],
                   // default null remote conns
                   remoteName: this.remoteName,
@@ -4528,7 +4528,7 @@ var Position = class {
         if (this.netObject != null) {
           if (this.netTolerance__ > this.netTolerance) {
             if (this.teams.length == 0) {
-              app.net.send({
+              app?.net?.send?.({
                 toRemote: this.toRemote,
                 // default null
                 remoteName: this.remoteName,
@@ -4537,12 +4537,12 @@ var Position = class {
                 netPos: { x: this.x, y: this.y, z: this.z }
               });
             } else {
-              if (this.teams[0].length > 0) app.net.send({
+              if (this.teams[0].length > 0) app?.net?.send?.({
                 toRemote: this.teams[0],
                 sceneName: this.netObject,
                 netPos: { x: this.x, y: this.y, z: this.z }
               });
-              if (this.teams[1].length > 0) app.net.send({
+              if (this.teams[1].length > 0) app?.net?.send?.({
                 // team: this.teams[1],
                 toRemote: this.teams[1],
                 // default null remote conns
@@ -39977,13 +39977,13 @@ var PhysicsBridge = class {
     this._worker.postMessage({ cmd: "deactivate", idx });
   }
   switchToKinematic(idx) {
-    if (idx === void 0 || idx < 0) return;
+    if (idx === void 0 || idx < 0 || !this._bodyIndexMap.has(idx)) return;
     const meObj = this._bodyIndexMap.get(idx);
     if (meObj) meObj.isKinematic = true;
     this._worker.postMessage({ cmd: "switchToKinematic", idx });
   }
   switchToDinamic(idx) {
-    if (idx === void 0) return;
+    if (idx === void 0 || idx < 0 || !this._bodyIndexMap.has(idx)) return;
     const meObj = this._bodyIndexMap.get(idx);
     if (meObj) meObj.isKinematic = false;
     this._worker.postMessage({ cmd: "switchToDinamic", idx });
@@ -48117,6 +48117,262 @@ var StreamSlotManager = {
   }
 };
 
+// src/engine/networking/physics-replication.js
+function activatePhysicsReplication(engine, net, options2 = {}) {
+  const interval = Math.max(25, options2.interval || 50);
+  const poseMessageType = options2.messageType || "beast-physics-pose";
+  const inputMessageType = options2.inputMessageType || "beast-physics-input";
+  const visualMode = options2.replicationMode === "visual";
+  const remoteBodies = /* @__PURE__ */ new Set();
+  const lastSequence = /* @__PURE__ */ new Map();
+  const inFlight = /* @__PURE__ */ new Set();
+  const visualTargets = /* @__PURE__ */ new Map();
+  let visualUpdater = null;
+  let timer = null;
+  let started = false;
+  let disposed = false;
+  let sequence = 0;
+  const physics = () => engine?.matrixPhysics;
+  const peerId = () => String(net?.id || "");
+  const bodyKey = (name2, remoteName) => [String(name2), String(remoteName)].sort().join("|");
+  const findBody = (name2) => {
+    for (const [idx, object] of physics()?._bodyIndexMap || []) {
+      if (object?.name === name2) return { idx, object };
+    }
+    if (visualMode && typeof engine?.getSceneObjectByName === "function") {
+      const object = engine.getSceneObjectByName(name2);
+      if (object) return { idx: null, object };
+    }
+    return null;
+  };
+  const ownerFor = (object, localPeerId = peerId()) => {
+    if (typeof options2.ownerFor === "function") {
+      return String(options2.ownerFor(object, localPeerId) || "");
+    }
+    const name2 = String(object?.name || "");
+    const remoteName = String(object?.position?.remoteName || "");
+    if (name2.startsWith("local-video-")) return name2.slice("local-video-".length);
+    if (remoteName.startsWith("local-video-")) return remoteName.slice("local-video-".length);
+    return "";
+  };
+  const remoteNameFor = (object, localPeerId = peerId()) => {
+    if (typeof options2.remoteNameFor === "function") {
+      return String(options2.remoteNameFor(object, localPeerId) || "");
+    }
+    return String(object?.position?.remoteName || "");
+  };
+  const isReplicated = (object, localPeerId = peerId()) => {
+    if (typeof options2.isReplicated === "function") {
+      return options2.isReplicated(object, localPeerId);
+    }
+    return typeof object?.position?.remoteName === "string" && !!object.position.remoteName;
+  };
+  const sendTo = (message, target) => {
+    if (net?.send) net.send({ ...message, toRemote: [target] }, [target]);
+  };
+  const setReplicaMode = (idx, isOwner) => {
+    if (visualMode) return;
+    const p2 = physics();
+    if (isOwner) {
+      if (remoteBodies.has(idx)) {
+        p2?.switchToDinamic?.(idx);
+        remoteBodies.delete(idx);
+      }
+    } else if (!remoteBodies.has(idx)) {
+      p2?.switchToKinematic?.(idx);
+      remoteBodies.add(idx);
+    }
+  };
+  const receive = (event) => {
+    const message = event.detail?.data;
+    const sender = String(event.detail?.peerId || "");
+    if (!started || !message || message.room !== net?.sessionName || !sender) return;
+    const p2 = physics();
+    if (!p2) return;
+    if (message.type === poseMessageType) {
+      if (message.ownerPeerId !== sender || message.ownerPeerId === peerId()) return;
+      if (typeof message.remoteName !== "string" || !message.remoteName || !message.position || !message.quaternion) return;
+      const pos2 = message.position, q = message.quaternion;
+      if (![pos2.x, pos2.y, pos2.z, q.x, q.y, q.z, q.w].every(Number.isFinite)) return;
+      const body2 = findBody(message.remoteName);
+      if (!body2 || ownerFor(body2.object) !== message.ownerPeerId) return;
+      const seqKey = sender + "|" + message.remoteName;
+      const previous = lastSequence.get(seqKey) || 0;
+      if (Number(message.seq) <= previous) return;
+      lastSequence.set(seqKey, Number(message.seq) || previous + 1);
+      setReplicaMode(body2.idx, false);
+      if (visualMode) {
+        const yaw = Math.atan2(
+          2 * (q.w * q.y + q.x * q.z),
+          1 - 2 * (q.y * q.y + q.z * q.z)
+        ) * 180 / Math.PI;
+        visualTargets.set(message.remoteName, {
+          object: body2.object,
+          position: { x: pos2.x, y: pos2.y, z: pos2.z },
+          yaw
+        });
+        if (!body2.object.__brmVisualInitialized) {
+          body2.object.position?.setPosition?.(pos2.x, pos2.y, pos2.z, false);
+          if (body2.object.rotation) body2.object.rotation.y = yaw;
+          body2.object.__brmVisualInitialized = true;
+        }
+        return;
+      }
+      p2.setKinematicTransform?.(body2.idx, pos2.x, pos2.y, pos2.z);
+      p2.setKinematicRotation?.(body2.idx, q.x, q.y, q.z, q.w);
+      return;
+    }
+    if (message.type === inputMessageType) {
+      if (message.ownerPeerId !== peerId() || !message.targetName) return;
+      const target = findBody(message.targetName);
+      if (!target || ownerFor(target.object) !== peerId()) return;
+      if (message.action === "impulse") p2.applyImpulse?.(target.idx, message.vector || {});
+      else if (message.action === "torque") p2.applyTorque?.(target.idx, message.vector || {});
+    }
+  };
+  const publish = async () => {
+    const p2 = physics();
+    const me = peerId();
+    if (disposed || !started || !me || !net?.send || !p2?._bodyIndexMap) return;
+    for (const [idx, object] of p2._bodyIndexMap) {
+      if (!isReplicated(object, me)) continue;
+      const remoteName = remoteNameFor(object, me);
+      if (!remoteName) continue;
+      const owner = ownerFor(object, me);
+      if (!owner) continue;
+      const isOwner = owner === me;
+      setReplicaMode(idx, isOwner);
+      if (!isOwner || inFlight.has(idx)) continue;
+      inFlight.add(idx);
+      try {
+        let position, quaternion;
+        if (typeof options2.getPose === "function") {
+          const pose = await options2.getPose(object, idx);
+          position = pose?.position;
+          quaternion = pose?.quaternion;
+        }
+        if (!position || !quaternion) {
+          [position, quaternion] = await Promise.all([
+            p2.getPosition?.(idx),
+            p2.getQuaternion?.(idx)
+          ]);
+        }
+        if (disposed || !position || !quaternion || ![
+          position.x,
+          position.y,
+          position.z,
+          quaternion.x,
+          quaternion.y,
+          quaternion.z,
+          quaternion.w
+        ].every(Number.isFinite)) continue;
+        net.send({
+          type: poseMessageType,
+          room: net.sessionName,
+          seq: ++sequence,
+          ownerPeerId: me,
+          sceneName: object.name,
+          remoteName,
+          bodyKey: bodyKey(object.name, remoteName),
+          position,
+          quaternion
+        });
+      } catch (error) {
+        console.warn("[physics-replication] pose read failed:", object?.name, error);
+      } finally {
+        inFlight.delete(idx);
+      }
+    }
+  };
+  const forwardInput = (action, idx, vector) => {
+    const object = physics()?._bodyIndexMap?.get(idx);
+    const remoteName = remoteNameFor(object, peerId());
+    const owner = ownerFor(object, peerId());
+    if (!object || !remoteName || !owner || owner === peerId()) return false;
+    sendTo({
+      type: inputMessageType,
+      room: net.sessionName,
+      ownerPeerId: owner,
+      targetName: remoteName,
+      action,
+      vector,
+      seq: ++sequence
+    }, owner);
+    return true;
+  };
+  const p = physics();
+  const originalImpulse = p?.applyImpulse?.bind(p);
+  const originalTorque = p?.applyTorque?.bind(p);
+  if (p && originalImpulse) {
+    p.applyImpulse = (idx, vector) => {
+      if (forwardInput("impulse", idx, vector)) return;
+      return originalImpulse(idx, vector);
+    };
+  }
+  if (p && originalTorque) {
+    p.applyTorque = (idx, vector) => {
+      if (forwardInput("torque", idx, vector)) return;
+      return originalTorque(idx, vector);
+    };
+  }
+  const start = () => {
+    if (disposed || started || !peerId()) return;
+    started = true;
+    if (visualMode && !visualUpdater) {
+      visualUpdater = {
+        update: () => {
+          for (const target of visualTargets.values()) {
+            const object = target.object;
+            if (!object?.position) continue;
+            const position = object.position;
+            const blend = 0.24;
+            position.setPosition(
+              position.x + (target.position.x - position.x) * blend,
+              position.y + (target.position.y - position.y) * blend,
+              position.z + (target.position.z - position.z) * blend,
+              false
+            );
+            if (object.rotation) {
+              let delta = (target.yaw - object.rotation.y + 540) % 360 - 180;
+              object.rotation.y += delta * blend;
+            }
+          }
+        }
+      };
+      engine?.autoUpdate?.push?.(visualUpdater);
+    }
+    timer = setInterval(publish, interval);
+    publish();
+  };
+  addEventListener("webrtc-message", receive);
+  addEventListener("net-ready", start);
+  if (peerId()) start();
+  return {
+    clearRemoteObject(remoteName) {
+      if (typeof remoteName === "string" && remoteName) {
+        visualTargets.delete(remoteName);
+      }
+    },
+    dispose() {
+      disposed = true;
+      if (timer) clearInterval(timer);
+      removeEventListener("webrtc-message", receive);
+      removeEventListener("net-ready", start);
+      if (p && originalImpulse) p.applyImpulse = originalImpulse;
+      if (p && originalTorque) p.applyTorque = originalTorque;
+      remoteBodies.clear();
+      lastSequence.clear();
+      inFlight.clear();
+      visualTargets.clear();
+      if (visualUpdater && engine?.autoUpdate) {
+        const index = engine.autoUpdate.indexOf(visualUpdater);
+        if (index !== -1) engine.autoUpdate.splice(index, 1);
+      }
+      visualUpdater = null;
+    }
+  };
+}
+
 // examples/games/barbarian-road-machines/brm.js
 var multiplayerQuery = new URLSearchParams(window.location.search);
 var multiplayerDefaults = {
@@ -48124,23 +48380,6 @@ var multiplayerDefaults = {
   // signalingUrl: multiplayerQuery.get('signal') || `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.hostname}:2020`
   signalingUrl: multiplayerQuery.get("signal") || `${location.protocol === "https:" ? "wss:" : "ws:"}//127.0.0.1:2020`
 };
-function quaternionToEulerDegrees(q) {
-  if (!q || ![q.x, q.y, q.z, q.w].every(Number.isFinite)) return { x: 0, y: 0, z: 0 };
-  const sinX = 2 * (q.w * q.x - q.y * q.z);
-  const cosX = 1 - 2 * (q.x * q.x + q.y * q.y);
-  const sinY = Math.max(-1, Math.min(1, 2 * (q.x * q.z + q.w * q.y)));
-  const sinZ = 2 * (q.w * q.z - q.x * q.y);
-  const cosZ = 1 - 2 * (q.y * q.y + q.z * q.z);
-  const degrees = 180 / Math.PI;
-  return {
-    x: Math.atan2(sinX, cosX) * degrees,
-    y: Math.asin(sinY) * degrees,
-    z: Math.atan2(sinZ, cosZ) * degrees
-  };
-}
-function angleDelta(from, to) {
-  return (to - from + 540) % 360 - 180;
-}
 var racegame = function() {
   console.log("RACE ");
   const raceGame = new MatrixEngineWGPU({
@@ -48244,6 +48483,7 @@ var racegame = function() {
           const w1 = wheelMeshes[1].position;
           const w2 = wheelMeshes[2].position;
           const w3 = wheelMeshes[3].position;
+          if (!w0 || !w1 || !w2 || !w3 || !Number.isFinite(w0.x) || !Number.isFinite(w0.z) || !Number.isFinite(w1.x) || !Number.isFinite(w1.z) || !Number.isFinite(w2.x) || !Number.isFinite(w2.z) || !Number.isFinite(w3.x) || !Number.isFinite(w3.z)) return;
           const forwardX = (w0.x + w1.x - w2.x - w3.x) * 0.5;
           const forwardZ = (w0.z + w1.z - w2.z - w3.z) * 0.5;
           const lengthSq2 = forwardX * forwardX + forwardZ * forwardZ;
@@ -48283,153 +48523,72 @@ var racegame = function() {
         carFollowLight.setTarget(p.x, p.y, p.z);
       });
       const remoteCars = /* @__PURE__ */ new Map();
-      const remoteCarPool = [];
       const MAX_REMOTE_CARS = 8;
-      const POSE_INTERVAL_MS = 80;
-      let poseTimer = null;
-      let posePublishInFlight = false;
-      let poseSequence = 0;
-      let remoteCarSerial = 0;
       let multiplayerButton;
-      let lastRemoteUpdate = raceGame.now || 0;
-      const localCarParts = [chassis, ...wheelMeshes];
-      const localBodyIndices = localCarParts.map((part) => raceGame.matrixPhysics.getBodyByName(part.name));
       const setMultiplayerLabel = (text) => {
         if (multiplayerButton) multiplayerButton.textContent = text;
       };
-      const makeRemoteCar = () => {
-        console.log("makeRemoteCar makeRemoteCar makeRemoteCar");
+      const localCarNames = /* @__PURE__ */ new Set([chassis.name]);
+      const safePeerId = (peerId) => String(peerId || "local").replace(/[^a-zA-Z0-9_-]/g, "_");
+      const remoteSlotName = (peerId, slot) => slot === 0 ? `brm-remote-${safePeerId(peerId)}-chassis` : `brm-remote-${safePeerId(peerId)}-wheel-${slot - 1}`;
+      const makeRemoteCar = (peerId) => {
+        if (remoteCars.size >= MAX_REMOTE_CARS) return null;
         const remoteChassis = raceGame.addMeshObj({
           position: { x: 0, y: -1e4, z: 0 },
           scale: [2, 2, 2],
           texturesPaths: ["./res/textures/rust.jpg"],
-          name: `brm-remote-car-${++remoteCarSerial}`,
+          name: remoteSlotName(peerId, 0),
           mesh: meshes.vehicle,
           physics: { enabled: false }
         });
-        const remoteWheels = [0, 1, 2, 3].map((i) => raceGame.addMeshObj({
-          position: { x: 0, y: -1e4, z: 0 },
-          scale: [0.2, 0.2, 0.2],
-          texturesPaths: ["./res/textures/gold-1.webp"],
-          name: `brm-remote-wheel-${remoteCarSerial}-${i}`,
-          mesh: meshes.wheel,
-          physics: { enabled: false }
-        }));
-        return { parts: [remoteChassis, ...remoteWheels], targets: null };
-      };
-      const acquireRemoteCar = (peerId) => {
-        let remote = remoteCars.get(peerId);
-        if (remote) return remote;
-        if (remoteCarPool.length) remote = remoteCarPool.pop();
-        else if (remoteCarCount() < MAX_REMOTE_CARS) remote = makeRemoteCar();
-        else return null;
-        remote.targets = null;
-        remote.initialized = false;
-        remoteCars.set(peerId, remote);
+        remoteChassis.position.ownerPeerId = String(peerId);
+        remoteChassis.position.netObject = remoteChassis.name;
+        remoteChassis.position.netRole = "brm-car-root";
+        const remoteWheels = [0, 1, 2, 3].map((i) => {
+          const part = raceGame.addMeshObj({
+            position: { x: 0, y: -1e4, z: 0 },
+            scale: [0.2, 0.2, 0.2],
+            texturesPaths: ["./res/textures/gold-1.webp"],
+            name: remoteSlotName(peerId, i + 1),
+            mesh: meshes.wheel,
+            physics: { enabled: false }
+          });
+          return part;
+        });
+        const remote = { parts: [remoteChassis, ...remoteWheels] };
+        remoteCars.set(String(peerId), remote);
         return remote;
       };
-      const remoteCarCount = () => remoteCars.size + remoteCarPool.length;
+      const acquireRemoteCar = (peerId) => remoteCars.get(String(peerId)) || makeRemoteCar(peerId);
       const parkRemoteCar = (peerId) => {
-        const remote = remoteCars.get(peerId);
+        const remote = remoteCars.get(String(peerId));
         if (!remote) return;
         remote.parts.forEach((part) => part.position.setPosition(0, -1e4, 0));
-        remote.targets = null;
-        remote.initialized = false;
-        remoteCars.delete(peerId);
-        remoteCarPool.push(remote);
-      };
-      const receiveCarPose = (event) => {
-        const message = event.detail?.data;
-        const peerId = String(event.detail?.peerId || "");
-        if (!raceGame.net || !peerId || peerId === String(raceGame.net.id || "") || message?.type !== "brm-car-pose" || message.version !== 1 || message.room !== raceGame.net.sessionName || !Array.isArray(message.parts) || message.parts.length !== 5) return;
-        const validParts = message.parts.every((part) => part?.position && [part.position.x, part.position.y, part.position.z].every(Number.isFinite) && part?.rotation && [part.rotation.x, part.rotation.y, part.rotation.z].every(Number.isFinite));
-        if (!validParts) return;
-        const remote = acquireRemoteCar(peerId);
-        if (remote) {
-          remote.targets = message.parts;
-          if (!remote.initialized) {
-            remote.parts.forEach((part, index) => {
-              const target = message.parts[index];
-              part.position.setPosition(target.position.x, target.position.y, target.position.z);
-              part.rotation.setRotation(target.rotation.x, target.rotation.y, target.rotation.z);
-            });
-            remote.initialized = true;
-          }
-        }
-      };
-      const publishCarPose = async () => {
-        const net = raceGame.net;
-        if (posePublishInFlight || !net?.id || !net.send || !raceGame.matrixPhysics || localBodyIndices.some((index) => index < 0)) return;
-        posePublishInFlight = true;
-        try {
-          const rotations = await Promise.all(localBodyIndices.map((index) => raceGame.matrixPhysics.getQuaternion(index)));
-          if (raceGame.net !== net || !net.id) return;
-          const parts = localCarParts.map((part, index) => ({
-            position: { x: part.position.x, y: part.position.y, z: part.position.z },
-            rotation: quaternionToEulerDegrees(rotations[index])
-          }));
-          net.send({ type: "brm-car-pose", version: 1, room: net.sessionName, seq: ++poseSequence, parts });
-        } catch (error) {
-          console.warn("[BRM multiplayer] Could not publish car pose:", error);
-        } finally {
-          posePublishInFlight = false;
-        }
-      };
-      const startPosePublishing = () => {
-        if (poseTimer) clearInterval(poseTimer);
-        poseTimer = setInterval(publishCarPose, POSE_INTERVAL_MS);
-        publishCarPose();
+        raceGame.physicsReplication?.clearRemoteObject?.(remoteSlotName(peerId, 0));
       };
       const handleNetworkReady = (event) => {
         if (event.detail?.room && raceGame.net && event.detail.room !== raceGame.net.sessionName) return;
-        startPosePublishing();
+        chassis.position.netObject = null;
         setMultiplayerLabel("RACE MULTIPLAYER: JOINED");
       };
-      const handlePeerReady = () => {
+      const handlePeerReady = (event) => {
+        const peerId = String(event.detail?.peerId || "");
+        if (peerId) acquireRemoteCar(peerId);
         setMultiplayerLabel(`RACE MULTIPLAYER: ${raceGame.net?.getPeers?.().length || 0} PEERS`);
-        publishCarPose();
       };
       const handlePeerLeft = (event) => {
         parkRemoteCar(String(event.detail?.connectionId || ""));
         setMultiplayerLabel(`RACE MULTIPLAYER: ${raceGame.net?.getPeers?.().length || 0} PEERS`);
       };
-      addEventListener("webrtc-message", receiveCarPose);
+      const handleNetworkLeft = () => {
+        remoteCars.forEach((_, peerId) => parkRemoteCar(peerId));
+        chassis.position.netObject = null;
+        setMultiplayerLabel("RACE MULTIPLAYER: CONNECT");
+      };
       addEventListener("net-ready", handleNetworkReady);
       addEventListener("webrtc-peer-ready", handlePeerReady);
       addEventListener("connectionDestroyed", handlePeerLeft);
-      const handleNetworkLeft = () => {
-        if (poseTimer) clearInterval(poseTimer);
-        poseTimer = null;
-        remoteCars.forEach((_, peerId) => parkRemoteCar(peerId));
-        setMultiplayerLabel("RACE MULTIPLAYER: CONNECT");
-      };
       addEventListener("net-left", handleNetworkLeft);
-      const remoteCarUpdater = {
-        update: (now) => {
-          const delta = Math.max(0, Math.min(0.1, now - lastRemoteUpdate));
-          lastRemoteUpdate = now;
-          const blend = Math.min(1, delta * 12);
-          for (const remote of remoteCars.values()) {
-            if (!remote.targets) continue;
-            remote.parts.forEach((part, index) => {
-              const target = remote.targets[index];
-              const p = part.position;
-              p.setPosition(
-                p.x + (target.position.x - p.x) * blend,
-                p.y + (target.position.y - p.y) * blend,
-                p.z + (target.position.z - p.z) * blend
-              );
-              const r2 = part.rotation;
-              r2.setRotation(
-                r2.x + angleDelta(r2.x, target.rotation.x) * blend,
-                r2.y + angleDelta(r2.y, target.rotation.y) * blend,
-                r2.z + angleDelta(r2.z, target.rotation.z) * blend
-              );
-            });
-          }
-        }
-      };
-      raceGame.autoUpdate.push(remoteCarUpdater);
       multiplayerButton = document.createElement("button");
       multiplayerButton.type = "button";
       multiplayerButton.textContent = "RACE MULTIPLAYER: CONNECT";
@@ -48452,9 +48611,34 @@ var racegame = function() {
           raceGame.net = activateNet2({
             backend: "webrtc",
             sessionName: multiplayerDefaults.room,
-            domain: "https://localhost",
-            signalingUrl: "ws://localhost:2020",
+            domain: multiplayerDefaults.signalingUrl.includes("127.0.0.1") ? "https://localhost" : "https://maximumroulette.com:2020",
+            signalingUrl: multiplayerDefaults.signalingUrl,
             media: { audio: true, video: true }
+          });
+          raceGame.physicsReplication = activatePhysicsReplication(raceGame, raceGame.net, {
+            interval: 80,
+            replicationMode: "visual",
+            messageType: "brm-car-pose",
+            getPose: async (object, idx) => {
+              const quaternion = await raceGame.matrixPhysics.getQuaternion(idx);
+              return {
+                position: {
+                  x: object.position.x,
+                  y: object.position.y,
+                  z: object.position.z
+                },
+                quaternion
+              };
+            },
+            isReplicated: (object) => object?.name === chassis.name || object?.position?.netRole === "brm-car-root",
+            ownerFor: (object, me) => {
+              if (object?.name === chassis.name) return me;
+              return String(object?.position?.ownerPeerId || "");
+            },
+            remoteNameFor: (object, me) => {
+              if (object?.name === chassis.name) return remoteSlotName(me, 0);
+              return String(object?.position?.remoteName || "");
+            }
           });
           setMultiplayerLabel("RACE MULTIPLAYER: OPEN PANEL");
           return;
@@ -48467,15 +48651,14 @@ var racegame = function() {
         getPeers: () => raceGame.net?.getPeers?.() || [],
         leave: () => raceGame.net?.leaveSession?.(),
         dispose: () => {
-          if (poseTimer) clearInterval(poseTimer);
-          poseTimer = null;
-          removeEventListener("webrtc-message", receiveCarPose);
+          raceGame.physicsReplication?.dispose?.();
+          raceGame.physicsReplication = null;
           removeEventListener("net-ready", handleNetworkReady);
           removeEventListener("webrtc-peer-ready", handlePeerReady);
           removeEventListener("connectionDestroyed", handlePeerLeft);
           removeEventListener("net-left", handleNetworkLeft);
           remoteCars.forEach((_, peerId) => parkRemoteCar(peerId));
-          const updaterIndex = raceGame.autoUpdate.indexOf(remoteCarUpdater);
+          const updaterIndex = raceGame.autoUpdate.indexOf(remoteWheelUpdater);
           if (updaterIndex !== -1) raceGame.autoUpdate.splice(updaterIndex, 1);
           raceGame.net?.leaveSession?.();
           multiplayerButton?.remove();
@@ -48539,6 +48722,32 @@ var racegame = function() {
         autoCycleIndex = (autoCycleIndex + 1) % pathNames.length;
         app.switchPath(pathNames[autoCycleIndex]);
       }, 6e3);
+      const remoteWheelUpdater = {
+        update: () => {
+          const radiansPerDegree = Math.PI / 180;
+          for (const remote of remoteCars.values()) {
+            const root = remote.parts[0];
+            const yaw = (root.rotation?.y || 0) * radiansPerDegree;
+            const sinYaw = Math.sin(yaw);
+            const cosYaw = Math.cos(yaw);
+            const wheelOffsets = [
+              { x: -1.8, z: 2.2 },
+              { x: 1.8, z: 2.2 },
+              { x: -1.8, z: -2.2 },
+              { x: 1.8, z: -2.2 }
+            ];
+            remote.parts.slice(1).forEach((wheel, index) => {
+              const offset = wheelOffsets[index];
+              wheel.position.setPosition(
+                root.position.x + offset.x * cosYaw + offset.z * sinYaw,
+                root.position.y - 0.7,
+                root.position.z - offset.x * sinYaw + offset.z * cosYaw
+              );
+            });
+          }
+        }
+      };
+      raceGame.autoUpdate.push(remoteWheelUpdater);
     }
   });
   window.app = raceGame;

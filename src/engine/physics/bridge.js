@@ -330,14 +330,14 @@ export class PhysicsBridge {
   }
 
   switchToKinematic(idx) {
-    if(idx === undefined || idx < 0) return;
+    if(idx === undefined || idx < 0 || !this._bodyIndexMap.has(idx)) return;
     const meObj = this._bodyIndexMap.get(idx);
     if(meObj) meObj.isKinematic = true;
     this._worker.postMessage({cmd: 'switchToKinematic', idx});
   }
 
   switchToDinamic(idx) {
-    if(idx === undefined) return;
+    if(idx === undefined || idx < 0 || !this._bodyIndexMap.has(idx)) return;
     const meObj = this._bodyIndexMap.get(idx);
     if(meObj) meObj.isKinematic = false;
     this._worker.postMessage({cmd: 'switchToDinamic', idx});

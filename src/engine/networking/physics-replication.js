@@ -1,15 +1,18 @@
 /**
- * Pose replication for paired video cubes in the native WebRTC public-chat demo.
- * The peer whose ID is embedded in local-video-<peerId> owns that body.
- * Its remote-video twin is kinematic and receives authoritative pose updates.
+ * Generic pose replication for paired local/remote physics bodies.
+ * Defaults preserve the paired-video public-chat convention; options can
+ * provide engine-specific ownership, remote-name, and body-selection rules.
  */
 export function activatePhysicsReplication(engine, net, options = {}) {
   const interval = Math.max(25, options.interval || 50);
   const poseMessageType = options.messageType || 'beast-physics-pose';
   const inputMessageType = options.inputMessageType || 'beast-physics-input';
+  const visualMode = options.replicationMode === 'visual';
   const remoteBodies = new Set();
   const lastSequence = new Map();
   const inFlight = new Set();
+  const visualTargets = new Map();
+  let visualUpdater = null;
   let timer = null;
   let started = false;
   let disposed = false;
@@ -22,6 +25,10 @@ export function activatePhysicsReplication(engine, net, options = {}) {
   const findBody = name => {
     for(const [idx, object] of physics()?._bodyIndexMap || []) {
       if(object?.name === name) return {idx, object};
+    }
+    if(visualMode && typeof engine?.getSceneObjectByName === 'function') {
+      const object = engine.getSceneObjectByName(name);
+      if(object) return {idx: null, object};
     }
     return null;
   };
@@ -56,6 +63,7 @@ export function activatePhysicsReplication(engine, net, options = {}) {
   };
 
   const setReplicaMode = (idx, isOwner) => {
+    if(visualMode) return;
     const p = physics();
     if(isOwner) {
       if(remoteBodies.has(idx)) {
@@ -79,6 +87,8 @@ export function activatePhysicsReplication(engine, net, options = {}) {
       if(message.ownerPeerId !== sender || message.ownerPeerId === peerId()) return;
       if(typeof message.remoteName !== 'string' || !message.remoteName ||
          !message.position || !message.quaternion) return;
+      const pos = message.position, q = message.quaternion;
+      if(![pos.x, pos.y, pos.z, q.x, q.y, q.z, q.w].every(Number.isFinite)) return;
 
       const body = findBody(message.remoteName);
       if(!body || ownerFor(body.object) !== message.ownerPeerId) return;
@@ -88,7 +98,23 @@ export function activatePhysicsReplication(engine, net, options = {}) {
       lastSequence.set(seqKey, Number(message.seq) || previous + 1);
 
       setReplicaMode(body.idx, false);
-      const pos = message.position, q = message.quaternion;
+      if(visualMode) {
+        const yaw = Math.atan2(
+          2 * (q.w * q.y + q.x * q.z),
+          1 - 2 * (q.y * q.y + q.z * q.z)
+        ) * 180 / Math.PI;
+        visualTargets.set(message.remoteName, {
+          object: body.object,
+          position: {x: pos.x, y: pos.y, z: pos.z},
+          yaw
+        });
+        if(!body.object.__brmVisualInitialized) {
+          body.object.position?.setPosition?.(pos.x, pos.y, pos.z, false);
+          if(body.object.rotation) body.object.rotation.y = yaw;
+          body.object.__brmVisualInitialized = true;
+        }
+        return;
+      }
       p.setKinematicTransform?.(body.idx, pos.x, pos.y, pos.z);
       p.setKinematicRotation?.(body.idx, q.x, q.y, q.z, q.w);
       return;
@@ -120,11 +146,21 @@ export function activatePhysicsReplication(engine, net, options = {}) {
 
       inFlight.add(idx);
       try {
-        const [position, quaternion] = await Promise.all([
-          p.getPosition?.(idx),
-          p.getQuaternion?.(idx)
-        ]);
-        if(disposed || !position || !quaternion) continue;
+        let position, quaternion;
+        if(typeof options.getPose === 'function') {
+          const pose = await options.getPose(object, idx);
+          position = pose?.position;
+          quaternion = pose?.quaternion;
+        }
+        if(!position || !quaternion) {
+          [position, quaternion] = await Promise.all([
+            p.getPosition?.(idx),
+            p.getQuaternion?.(idx)
+          ]);
+        }
+        if(disposed || !position || !quaternion ||
+           ![position.x, position.y, position.z,
+             quaternion.x, quaternion.y, quaternion.z, quaternion.w].every(Number.isFinite)) continue;
         net.send({
           type: poseMessageType,
           room: net.sessionName,
@@ -180,6 +216,29 @@ export function activatePhysicsReplication(engine, net, options = {}) {
   const start = () => {
     if(disposed || started || !peerId()) return;
     started = true;
+    if(visualMode && !visualUpdater) {
+      visualUpdater = {
+        update: () => {
+          for(const target of visualTargets.values()) {
+            const object = target.object;
+            if(!object?.position) continue;
+            const position = object.position;
+            const blend = 0.24;
+            position.setPosition(
+              position.x + (target.position.x - position.x) * blend,
+              position.y + (target.position.y - position.y) * blend,
+              position.z + (target.position.z - position.z) * blend,
+              false
+            );
+            if(object.rotation) {
+              let delta = ((target.yaw - object.rotation.y + 540) % 360) - 180;
+              object.rotation.y += delta * blend;
+            }
+          }
+        }
+      };
+      engine?.autoUpdate?.push?.(visualUpdater);
+    }
     timer = setInterval(publish, interval);
     publish();
   };
@@ -189,6 +248,11 @@ export function activatePhysicsReplication(engine, net, options = {}) {
   if(peerId()) start();
 
   return {
+    clearRemoteObject(remoteName) {
+      if(typeof remoteName === 'string' && remoteName) {
+        visualTargets.delete(remoteName);
+      }
+    },
     dispose() {
       disposed = true;
       if(timer) clearInterval(timer);
@@ -199,6 +263,12 @@ export function activatePhysicsReplication(engine, net, options = {}) {
       remoteBodies.clear();
       lastSequence.clear();
       inFlight.clear();
+      visualTargets.clear();
+      if(visualUpdater && engine?.autoUpdate) {
+        const index = engine.autoUpdate.indexOf(visualUpdater);
+        if(index !== -1) engine.autoUpdate.splice(index, 1);
+      }
+      visualUpdater = null;
     }
   };
 }

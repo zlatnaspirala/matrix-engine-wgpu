@@ -4423,7 +4423,7 @@ var Position = class {
         if (this.netObject != null) {
           if (this.netTolerance__ > this.netTolerance) {
             if (this.teams.length == 0) {
-              app.net.send({
+              app?.net?.send?.({
                 toRemote: this.toRemote,
                 // default null
                 remoteName: this.remoteName,
@@ -4433,7 +4433,7 @@ var Position = class {
               });
             } else {
               if (this.teams.length > 0) {
-                if (this.teams[0].length > 0) app.net.send({
+                if (this.teams[0].length > 0) app?.net?.send?.({
                   toRemote: this.teams[0],
                   // default null remote conns
                   sceneName: this.netObject,
@@ -4442,7 +4442,7 @@ var Position = class {
                 });
               }
               if (this.teams.length > 0) {
-                if (this.teams[1].length > 0) app.net.send({
+                if (this.teams[1].length > 0) app?.net?.send?.({
                   toRemote: this.teams[1],
                   // default null remote conns
                   remoteName: this.remoteName,
@@ -4468,7 +4468,7 @@ var Position = class {
         if (this.netObject != null) {
           if (this.netTolerance__ > this.netTolerance) {
             if (this.teams.length == 0) {
-              app.net.send({
+              app?.net?.send?.({
                 toRemote: this.toRemote,
                 // default null
                 remoteName: this.remoteName,
@@ -4477,12 +4477,12 @@ var Position = class {
                 netPos: { x: this.x, y: this.y, z: this.z }
               });
             } else {
-              if (this.teams[0].length > 0) app.net.send({
+              if (this.teams[0].length > 0) app?.net?.send?.({
                 toRemote: this.teams[0],
                 sceneName: this.netObject,
                 netPos: { x: this.x, y: this.y, z: this.z }
               });
-              if (this.teams[1].length > 0) app.net.send({
+              if (this.teams[1].length > 0) app?.net?.send?.({
                 // team: this.teams[1],
                 toRemote: this.teams[1],
                 // default null remote conns
@@ -39917,13 +39917,13 @@ var PhysicsBridge = class {
     this._worker.postMessage({ cmd: "deactivate", idx });
   }
   switchToKinematic(idx) {
-    if (idx === void 0 || idx < 0) return;
+    if (idx === void 0 || idx < 0 || !this._bodyIndexMap.has(idx)) return;
     const meObj = this._bodyIndexMap.get(idx);
     if (meObj) meObj.isKinematic = true;
     this._worker.postMessage({ cmd: "switchToKinematic", idx });
   }
   switchToDinamic(idx) {
-    if (idx === void 0) return;
+    if (idx === void 0 || idx < 0 || !this._bodyIndexMap.has(idx)) return;
     const meObj = this._bodyIndexMap.get(idx);
     if (meObj) meObj.isKinematic = false;
     this._worker.postMessage({ cmd: "switchToDinamic", idx });
@@ -47550,9 +47550,14 @@ var StreamSlotManager = {
 // src/engine/networking/physics-replication.js
 function activatePhysicsReplication(engine, net, options2 = {}) {
   const interval = Math.max(25, options2.interval || 50);
+  const poseMessageType = options2.messageType || "beast-physics-pose";
+  const inputMessageType = options2.inputMessageType || "beast-physics-input";
+  const visualMode = options2.replicationMode === "visual";
   const remoteBodies = /* @__PURE__ */ new Set();
   const lastSequence = /* @__PURE__ */ new Map();
   const inFlight = /* @__PURE__ */ new Set();
+  const visualTargets = /* @__PURE__ */ new Map();
+  let visualUpdater = null;
   let timer = null;
   let started = false;
   let disposed = false;
@@ -47564,19 +47569,39 @@ function activatePhysicsReplication(engine, net, options2 = {}) {
     for (const [idx, object] of physics()?._bodyIndexMap || []) {
       if (object?.name === name2) return { idx, object };
     }
+    if (visualMode && typeof engine?.getSceneObjectByName === "function") {
+      const object = engine.getSceneObjectByName(name2);
+      if (object) return { idx: null, object };
+    }
     return null;
   };
-  const ownerFor = (object) => {
+  const ownerFor = (object, localPeerId = peerId()) => {
+    if (typeof options2.ownerFor === "function") {
+      return String(options2.ownerFor(object, localPeerId) || "");
+    }
     const name2 = String(object?.name || "");
     const remoteName = String(object?.position?.remoteName || "");
     if (name2.startsWith("local-video-")) return name2.slice("local-video-".length);
     if (remoteName.startsWith("local-video-")) return remoteName.slice("local-video-".length);
     return "";
   };
+  const remoteNameFor = (object, localPeerId = peerId()) => {
+    if (typeof options2.remoteNameFor === "function") {
+      return String(options2.remoteNameFor(object, localPeerId) || "");
+    }
+    return String(object?.position?.remoteName || "");
+  };
+  const isReplicated = (object, localPeerId = peerId()) => {
+    if (typeof options2.isReplicated === "function") {
+      return options2.isReplicated(object, localPeerId);
+    }
+    return typeof object?.position?.remoteName === "string" && !!object.position.remoteName;
+  };
   const sendTo = (message, target) => {
     if (net?.send) net.send({ ...message, toRemote: [target] }, [target]);
   };
   const setReplicaMode = (idx, isOwner) => {
+    if (visualMode) return;
     const p2 = physics();
     if (isOwner) {
       if (remoteBodies.has(idx)) {
@@ -47594,9 +47619,11 @@ function activatePhysicsReplication(engine, net, options2 = {}) {
     if (!started || !message || message.room !== net?.sessionName || !sender) return;
     const p2 = physics();
     if (!p2) return;
-    if (message.type === "beast-physics-pose") {
+    if (message.type === poseMessageType) {
       if (message.ownerPeerId !== sender || message.ownerPeerId === peerId()) return;
       if (typeof message.remoteName !== "string" || !message.remoteName || !message.position || !message.quaternion) return;
+      const pos2 = message.position, q = message.quaternion;
+      if (![pos2.x, pos2.y, pos2.z, q.x, q.y, q.z, q.w].every(Number.isFinite)) return;
       const body2 = findBody(message.remoteName);
       if (!body2 || ownerFor(body2.object) !== message.ownerPeerId) return;
       const seqKey = sender + "|" + message.remoteName;
@@ -47604,12 +47631,28 @@ function activatePhysicsReplication(engine, net, options2 = {}) {
       if (Number(message.seq) <= previous) return;
       lastSequence.set(seqKey, Number(message.seq) || previous + 1);
       setReplicaMode(body2.idx, false);
-      const pos2 = message.position, q = message.quaternion;
+      if (visualMode) {
+        const yaw = Math.atan2(
+          2 * (q.w * q.y + q.x * q.z),
+          1 - 2 * (q.y * q.y + q.z * q.z)
+        ) * 180 / Math.PI;
+        visualTargets.set(message.remoteName, {
+          object: body2.object,
+          position: { x: pos2.x, y: pos2.y, z: pos2.z },
+          yaw
+        });
+        if (!body2.object.__brmVisualInitialized) {
+          body2.object.position?.setPosition?.(pos2.x, pos2.y, pos2.z, false);
+          if (body2.object.rotation) body2.object.rotation.y = yaw;
+          body2.object.__brmVisualInitialized = true;
+        }
+        return;
+      }
       p2.setKinematicTransform?.(body2.idx, pos2.x, pos2.y, pos2.z);
       p2.setKinematicRotation?.(body2.idx, q.x, q.y, q.z, q.w);
       return;
     }
-    if (message.type === "beast-physics-input") {
+    if (message.type === inputMessageType) {
       if (message.ownerPeerId !== peerId() || !message.targetName) return;
       const target = findBody(message.targetName);
       if (!target || ownerFor(target.object) !== peerId()) return;
@@ -47622,22 +47665,39 @@ function activatePhysicsReplication(engine, net, options2 = {}) {
     const me = peerId();
     if (disposed || !started || !me || !net?.send || !p2?._bodyIndexMap) return;
     for (const [idx, object] of p2._bodyIndexMap) {
-      const remoteName = object?.position?.remoteName;
-      if (typeof remoteName !== "string" || !remoteName) continue;
-      const owner = ownerFor(object);
+      if (!isReplicated(object, me)) continue;
+      const remoteName = remoteNameFor(object, me);
+      if (!remoteName) continue;
+      const owner = ownerFor(object, me);
       if (!owner) continue;
       const isOwner = owner === me;
       setReplicaMode(idx, isOwner);
       if (!isOwner || inFlight.has(idx)) continue;
       inFlight.add(idx);
       try {
-        const [position, quaternion] = await Promise.all([
-          p2.getPosition?.(idx),
-          p2.getQuaternion?.(idx)
-        ]);
-        if (disposed || !position || !quaternion) continue;
+        let position, quaternion;
+        if (typeof options2.getPose === "function") {
+          const pose = await options2.getPose(object, idx);
+          position = pose?.position;
+          quaternion = pose?.quaternion;
+        }
+        if (!position || !quaternion) {
+          [position, quaternion] = await Promise.all([
+            p2.getPosition?.(idx),
+            p2.getQuaternion?.(idx)
+          ]);
+        }
+        if (disposed || !position || !quaternion || ![
+          position.x,
+          position.y,
+          position.z,
+          quaternion.x,
+          quaternion.y,
+          quaternion.z,
+          quaternion.w
+        ].every(Number.isFinite)) continue;
         net.send({
-          type: "beast-physics-pose",
+          type: poseMessageType,
           room: net.sessionName,
           seq: ++sequence,
           ownerPeerId: me,
@@ -47656,11 +47716,11 @@ function activatePhysicsReplication(engine, net, options2 = {}) {
   };
   const forwardInput = (action, idx, vector) => {
     const object = physics()?._bodyIndexMap?.get(idx);
-    const remoteName = object?.position?.remoteName;
-    const owner = ownerFor(object);
+    const remoteName = remoteNameFor(object, peerId());
+    const owner = ownerFor(object, peerId());
     if (!object || !remoteName || !owner || owner === peerId()) return false;
     sendTo({
-      type: "beast-physics-input",
+      type: inputMessageType,
       room: net.sessionName,
       ownerPeerId: owner,
       targetName: remoteName,
@@ -47688,6 +47748,29 @@ function activatePhysicsReplication(engine, net, options2 = {}) {
   const start = () => {
     if (disposed || started || !peerId()) return;
     started = true;
+    if (visualMode && !visualUpdater) {
+      visualUpdater = {
+        update: () => {
+          for (const target of visualTargets.values()) {
+            const object = target.object;
+            if (!object?.position) continue;
+            const position = object.position;
+            const blend = 0.24;
+            position.setPosition(
+              position.x + (target.position.x - position.x) * blend,
+              position.y + (target.position.y - position.y) * blend,
+              position.z + (target.position.z - position.z) * blend,
+              false
+            );
+            if (object.rotation) {
+              let delta = (target.yaw - object.rotation.y + 540) % 360 - 180;
+              object.rotation.y += delta * blend;
+            }
+          }
+        }
+      };
+      engine?.autoUpdate?.push?.(visualUpdater);
+    }
     timer = setInterval(publish, interval);
     publish();
   };
@@ -47695,6 +47778,11 @@ function activatePhysicsReplication(engine, net, options2 = {}) {
   addEventListener("net-ready", start);
   if (peerId()) start();
   return {
+    clearRemoteObject(remoteName) {
+      if (typeof remoteName === "string" && remoteName) {
+        visualTargets.delete(remoteName);
+      }
+    },
     dispose() {
       disposed = true;
       if (timer) clearInterval(timer);
@@ -47705,6 +47793,12 @@ function activatePhysicsReplication(engine, net, options2 = {}) {
       remoteBodies.clear();
       lastSequence.clear();
       inFlight.clear();
+      visualTargets.clear();
+      if (visualUpdater && engine?.autoUpdate) {
+        const index = engine.autoUpdate.indexOf(visualUpdater);
+        if (index !== -1) engine.autoUpdate.splice(index, 1);
+      }
+      visualUpdater = null;
     }
   };
 }

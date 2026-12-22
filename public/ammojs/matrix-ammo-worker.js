@@ -140,6 +140,7 @@ class MatrixAmmoWorker {
   _applyBodyFlags(body, pOptions) {
     const CF_STATIC = 1;
     const CF_KINEMATIC = 2;
+    body._beastDynamicMass = Number(pOptions.mass) > 0 ? Number(pOptions.mass) : (body._beastDynamicMass || 1);
     if(pOptions.mass === 0 && !pOptions.state) {
       body.setCollisionFlags(CF_STATIC);
       body.setActivationState(1);
@@ -1059,18 +1060,21 @@ class MatrixAmmoWorker {
 
   switchToKinematic(idx) {
     const b = this.rigidBodies[idx];
-    if(b) {
-      if(!b.isKinematic) {
+    if(!b) return;
+    if(!b.isKinematic) {
+      if(typeof b.getInvMass === 'function') {
         const invMass = b.getInvMass();
-        b._beastDynamicMass = invMass > 0 ? 1 / invMass : 1;
+        b._beastDynamicMass = invMass > 0 ? 1 / invMass : (b._beastDynamicMass || 1);
+      } else {
+        b._beastDynamicMass = b._beastDynamicMass || 1;
       }
-      b.isKinematic = true;
-      b.setCollisionFlags(2);
-      const localInertia = this._zero;
-      b.setMassProps(0, localInertia);
-      b.updateInertiaTensor();
-      b.setActivationState(4);
     }
+    b.isKinematic = true;
+    b.setCollisionFlags(2);
+    const localInertia = this._zero;
+    b.setMassProps(0, localInertia);
+    b.updateInertiaTensor();
+    b.setActivationState(4);
   }
 
   switchToDinamic(idx) {
