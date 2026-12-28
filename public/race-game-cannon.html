@@ -1,0 +1,1104 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="theme-color" content="#140f0d" />
+    <meta name="description" content="Barbarian Road Machines — endless procedural WebGPU racing game with GPU frustum culling and chunk streaming." />
+    <title>Barbarian Road Machines — Endless Highway</title>
+    <link defer rel="stylesheet" href="css/mobile.css" />
+    <style>
+      * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+      html, body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        height: 100dvh;
+        overflow: hidden;
+        overscroll-behavior: none;
+        touch-action: none;
+        background: #140f0d;
+        color: #f4efe8;
+        font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+      }
+      canvas {
+        display: block;
+        width: 100vw !important;
+        width: 100dvw !important;
+        height: 100vh !important;
+        height: 100dvh !important;
+        touch-action: none;
+      }
+      #hud-layer {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        z-index: 9000;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding:
+          max(12px, env(safe-area-inset-top))
+          max(14px, env(safe-area-inset-right))
+          max(12px, env(safe-area-inset-bottom))
+          max(14px, env(safe-area-inset-left));
+      }
+      .hud-row {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .hud-panel {
+        background: rgba(16, 12, 11, 0.72);
+        border: 1px solid rgba(255, 166, 94, 0.28);
+        border-radius: 10px;
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+        padding: 10px 14px;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+      }
+      .hud-brand {
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.14em;
+        color: #ff9a4d;
+        text-transform: uppercase;
+      }
+      .hud-biome {
+        font-size: 18px;
+        font-weight: 900;
+        letter-spacing: 0.04em;
+        margin-top: 2px;
+        color: #fff8ee;
+      }
+      .hud-stats-line {
+        display: flex;
+        gap: 16px;
+        margin-top: 6px;
+        font-size: 12px;
+        color: rgba(244, 239, 232, 0.78);
+      }
+      .hud-stats-line strong {
+        color: #fff;
+        font-variant-numeric: tabular-nums;
+      }
+      .hud-actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: 6px;
+        pointer-events: auto;
+      }
+      .hud-btn {
+        appearance: none;
+        border: 1px solid rgba(255, 166, 94, 0.4);
+        background: rgba(22, 16, 14, 0.8);
+        color: #f8f2ea;
+        border-radius: 8px;
+        padding: 7px 11px;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        cursor: pointer;
+        transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+      }
+      .hud-btn:hover {
+        background: rgba(155, 61, 17, 0.85);
+        border-color: #ff9a4d;
+      }
+      .hud-btn:active {
+        transform: scale(0.96);
+      }
+      .hud-btn-accent {
+        background: rgba(155, 61, 17, 0.88);
+        border-color: #ff9a4d;
+      }
+      .hud-cull-box {
+        text-align: right;
+        margin-bottom: 6px;
+      }
+      .hud-cull-title {
+        font-size: 10px;
+        letter-spacing: 0.12em;
+        color: rgba(255, 198, 140, 0.82);
+        font-weight: 700;
+      }
+      .hud-cull-val {
+        font-size: 16px;
+        font-weight: 900;
+        font-variant-numeric: tabular-nums;
+        color: #ffffff;
+      }
+      .hud-cull-sub {
+        font-size: 11px;
+        color: rgba(244, 239, 232, 0.72);
+        font-variant-numeric: tabular-nums;
+      }
+      #hud-banner {
+        position: fixed;
+        top: 22%;
+        left: 50%;
+        transform: translate(-50%, -10px);
+        background: rgba(16, 12, 11, 0.86);
+        border: 1px solid #ff9a4d;
+        color: #fff8ee;
+        padding: 10px 22px;
+        border-radius: 999px;
+        font-size: 14px;
+        font-weight: 800;
+        letter-spacing: 0.1em;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.25s ease, transform 0.25s ease;
+        z-index: 9500;
+        text-align: center;
+        white-space: nowrap;
+      }
+      #hud-banner.show {
+        opacity: 1;
+        transform: translate(-50%, 0);
+      }
+      .hud-bottom {
+        align-items: flex-end;
+      }
+      .hud-speed-wrap {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+      }
+      .hud-speed-num {
+        font-size: 46px;
+        font-weight: 900;
+        line-height: 1;
+        letter-spacing: -0.02em;
+        font-variant-numeric: tabular-nums;
+        color: #fff8ee;
+      }
+      .hud-speed-unit {
+        font-size: 12px;
+        font-weight: 800;
+        letter-spacing: 0.14em;
+        color: #ff9a4d;
+      }
+      .hud-nitro-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 0.1em;
+        color: #67e8f9;
+        margin-top: 8px;
+        margin-bottom: 4px;
+      }
+      .hud-nitro-track {
+        width: 170px;
+        height: 8px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.12);
+        overflow: hidden;
+      }
+      #hud-nitro-fill {
+        height: 100%;
+        width: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #06b6d4, #67e8f9, #fef08a);
+        transition: width 0.08s linear;
+      }
+      .hud-keys {
+        font-size: 11px;
+        color: rgba(244, 239, 232, 0.72);
+        letter-spacing: 0.03em;
+      }
+      .hud-keys kbd {
+        display: inline-block;
+        padding: 2px 6px;
+        margin: 0 2px;
+        border-radius: 4px;
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        background: rgba(255, 255, 255, 0.08);
+        color: #fff;
+        font-size: 10px;
+        font-weight: 700;
+      }
+      #hud-touch {
+        display: none;
+        position: fixed;
+        left: max(12px, env(safe-area-inset-left));
+        right: max(12px, env(safe-area-inset-right));
+        bottom: max(12px, env(safe-area-inset-bottom));
+        justify-content: space-between;
+        align-items: flex-end;
+        z-index: 9400;
+        pointer-events: none;
+      }
+      .touch-left-col {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+        pointer-events: auto;
+      }
+      .touch-auto-btn {
+        appearance: none;
+        border: 1px solid rgba(103, 232, 249, 0.45);
+        background: rgba(12, 18, 22, 0.72);
+        color: #c8f5ff;
+        border-radius: 999px;
+        padding: 6px 12px;
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 0.1em;
+        touch-action: none;
+      }
+      .touch-auto-btn.active {
+        background: rgba(6, 182, 212, 0.88);
+        border-color: #67e8f9;
+        color: #091318;
+      }
+      /* Hide native the beast mobile controls */
+      #mobileControls,
+      .mobileControls,
+      [id="mobileControls"],
+      div[id="mobileControls"],
+      div[style*="z-index: 9999"],
+      div[style*="z-index:9999"] {
+        display: none !important;
+        visibility: hidden !important;
+        pointer-events: none !important;
+        opacity: 0 !important;
+      }
+      .touch-joystick-zone {
+        width: 136px;
+        height: 136px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        touch-action: none;
+        pointer-events: auto;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      .touch-joystick-base {
+        position: relative;
+        width: 130px;
+        height: 130px;
+        border-radius: 50%;
+        background: radial-gradient(circle at center, rgba(34, 22, 18, 0.82) 0%, rgba(14, 10, 8, 0.94) 80%);
+        border: 2px solid rgba(255, 154, 77, 0.5);
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6), inset 0 0 20px rgba(255, 154, 77, 0.18);
+        backdrop-filter: blur(8px);
+        -webkit-backdrop-filter: blur(8px);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        touch-action: none;
+      }
+      .joystick-ring {
+        position: absolute;
+        width: 76px;
+        height: 76px;
+        border-radius: 50%;
+        border: 1px dashed rgba(255, 166, 94, 0.35);
+        pointer-events: none;
+      }
+      .joystick-arrow {
+        position: absolute;
+        font-size: 10px;
+        color: rgba(255, 180, 120, 0.45);
+        font-weight: 900;
+        pointer-events: none;
+        user-select: none;
+        transition: color 0.12s ease, transform 0.12s ease;
+      }
+      .joystick-arrow-up { top: 7px; left: 50%; transform: translateX(-50%); }
+      .joystick-arrow-down { bottom: 7px; left: 50%; transform: translateX(-50%); }
+      .joystick-arrow-left { left: 7px; top: 50%; transform: translateY(-50%); }
+      .joystick-arrow-right { right: 7px; top: 50%; transform: translateY(-50%); }
+      .joystick-arrow.active {
+        color: #ff9a4d;
+        text-shadow: 0 0 8px #ff9a4d;
+      }
+      .joystick-arrow-up.active { transform: translateX(-50%) scale(1.35); }
+      .joystick-arrow-down.active { transform: translateX(-50%) scale(1.35); }
+      .joystick-arrow-left.active { transform: translateY(-50%) scale(1.35); }
+      .joystick-arrow-right.active { transform: translateY(-50%) scale(1.35); }
+
+      .touch-joystick-knob {
+        position: absolute;
+        width: 56px;
+        height: 56px;
+        border-radius: 50%;
+        background: radial-gradient(circle at 35% 32%, #ffbe8d 0%, #e06f28 55%, #7a2807 100%);
+        border: 2px solid #fff2e0;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.7), 0 0 16px rgba(255, 154, 77, 0.5), inset 0 2px 4px rgba(255, 255, 255, 0.6);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        touch-action: none;
+        pointer-events: none;
+        will-change: transform;
+        transform: translate3d(0, 0, 0);
+        transition: transform 0.1s cubic-bezier(0.18, 0.89, 0.32, 1.25);
+      }
+      .touch-joystick-knob.dragging {
+        transition: none;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.8), 0 0 24px rgba(255, 170, 85, 0.85), inset 0 2px 5px rgba(255, 255, 255, 0.8);
+      }
+      .knob-cap {
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        border: 1.5px solid rgba(255, 255, 255, 0.5);
+        background: radial-gradient(circle at 35% 35%, rgba(255, 255, 255, 0.28) 0%, rgba(0, 0, 0, 0.45) 100%);
+        box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.6);
+      }
+      .touch-pedals {
+        display: grid;
+        grid-template-columns: repeat(2, 64px);
+        grid-template-rows: 62px 72px;
+        gap: 8px;
+        pointer-events: auto;
+      }
+      .touch-btn {
+        width: 64px;
+        height: 64px;
+        border-radius: 16px;
+        border: 1px solid rgba(255, 166, 94, 0.5);
+        background: rgba(16, 12, 11, 0.68);
+        backdrop-filter: blur(6px);
+        -webkit-backdrop-filter: blur(6px);
+        color: #fff8ee;
+        font-size: 18px;
+        font-weight: 900;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        line-height: 1;
+        touch-action: none;
+        transition: background 0.08s ease, transform 0.08s ease;
+      }
+      .touch-btn small {
+        font-size: 8px;
+        font-weight: 800;
+        letter-spacing: 0.08em;
+        opacity: 0.8;
+        margin-top: 3px;
+      }
+      .touch-btn-steer {
+        width: 70px;
+        height: 70px;
+        font-size: 22px;
+      }
+      .touch-btn-gas {
+        height: 72px;
+        border-color: rgba(134, 239, 172, 0.62);
+        background: rgba(16, 36, 22, 0.72);
+      }
+      .touch-btn-nitro {
+        height: 62px;
+        border-color: rgba(103, 232, 249, 0.62);
+        background: rgba(10, 32, 42, 0.72);
+        color: #a5f3fc;
+      }
+      .touch-btn-brake {
+        height: 62px;
+        border-color: rgba(252, 165, 165, 0.58);
+        background: rgba(46, 16, 16, 0.72);
+        color: #fecaca;
+      }
+      .touch-btn-rev {
+        height: 72px;
+        border-color: rgba(253, 224, 71, 0.48);
+      }
+      .touch-btn.active {
+        background: rgba(255, 154, 77, 0.9);
+        border-color: #fff3e0;
+        color: #140f0d;
+        transform: scale(0.95);
+      }
+      .touch-btn-gas.active { background: rgba(74, 222, 128, 0.9); color: #052e16; }
+      .touch-btn-nitro.active { background: rgba(34, 211, 238, 0.92); color: #083344; }
+      .touch-btn-brake.active { background: rgba(248, 113, 113, 0.9); color: #450a0a; }
+      #hud-loading {
+        position: fixed;
+        inset: 0;
+        background: radial-gradient(circle at center, #2d1810 0%, #110b09 75%);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        z-index: 12000;
+        transition: opacity 0.35s ease;
+      }
+      #hud-loading h1 {
+        margin: 0;
+        font-size: 28px;
+        letter-spacing: 0.14em;
+        color: #ff9a4d;
+        text-transform: uppercase;
+      }
+      #hud-loading p {
+        margin: 10px 0 0;
+        font-size: 13px;
+        letter-spacing: 0.08em;
+        color: rgba(255, 248, 238, 0.78);
+      }
+      #matrix-net {
+        z-index: 11000;
+      }
+      #hud-gfx-panel {
+        position: fixed;
+        top: 118px;
+        right: 16px;
+        width: 296px;
+        max-height: calc(100dvh - 150px);
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        touch-action: pan-y;
+        background: rgba(16, 12, 11, 0.92);
+        border: 1px solid rgba(255, 166, 94, 0.38);
+        border-radius: 12px;
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        padding: 12px 14px;
+        z-index: 10500;
+        pointer-events: auto;
+        display: none;
+        box-shadow: 0 18px 42px rgba(0, 0, 0, 0.55);
+        font-size: 11px;
+        text-align: left;
+      }
+      #hud-gfx-panel.open { display: block; }
+      .gfx-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border-bottom: 1px solid rgba(255, 166, 94, 0.22);
+        padding-bottom: 8px;
+        margin-bottom: 10px;
+      }
+      .gfx-title {
+        font-size: 12px;
+        font-weight: 800;
+        letter-spacing: 0.14em;
+        color: #ff9a4d;
+      }
+      .gfx-close {
+        appearance: none;
+        border: 1px solid rgba(255, 255, 255, 0.2);
+        background: rgba(255, 255, 255, 0.06);
+        color: #fff;
+        border-radius: 6px;
+        padding: 2px 8px;
+        font-size: 11px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .gfx-sec {
+        border-top: 1px solid rgba(255, 255, 255, 0.08);
+        padding-top: 9px;
+        margin-top: 9px;
+      }
+      .gfx-sec:first-of-type {
+        border-top: none;
+        padding-top: 0;
+        margin-top: 0;
+      }
+      .gfx-sec-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 0.12em;
+        color: rgba(255, 200, 145, 0.9);
+        margin-bottom: 6px;
+      }
+      .gfx-sec-head label {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        cursor: pointer;
+      }
+      .gfx-seg {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 4px;
+        margin-bottom: 8px;
+      }
+      .gfx-color-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 6px;
+        font-size: 10px;
+        color: rgba(244, 239, 232, 0.78);
+      }
+      .gfx-color-row input[type="color"] {
+        width: 44px;
+        height: 22px;
+        padding: 0;
+        border: 1px solid rgba(255, 166, 94, 0.45);
+        border-radius: 5px;
+        background: transparent;
+        cursor: pointer;
+      }
+      .gfx-seg button {
+        appearance: none;
+        border: 1px solid rgba(255, 166, 94, 0.28);
+        background: rgba(255, 255, 255, 0.04);
+        color: rgba(244, 239, 232, 0.8);
+        border-radius: 6px;
+        padding: 5px 4px;
+        font-size: 9px;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        cursor: pointer;
+      }
+      .gfx-seg button.active {
+        background: rgba(255, 154, 77, 0.88);
+        border-color: #ff9a4d;
+        color: #140f0d;
+      }
+      .gfx-row {
+        display: grid;
+        grid-template-columns: 1fr 44px;
+        gap: 6px;
+        align-items: center;
+        margin-bottom: 6px;
+      }
+      .gfx-row span {
+        color: rgba(244, 239, 232, 0.78);
+        font-size: 10px;
+      }
+      .gfx-row strong {
+        text-align: right;
+        font-size: 10px;
+        font-variant-numeric: tabular-nums;
+        color: #fff;
+      }
+      .gfx-row input[type="range"] {
+        grid-column: 1 / -1;
+        width: 100%;
+        height: 5px;
+        accent-color: #ff9a4d;
+        margin: 0;
+        cursor: pointer;
+      }
+      .gfx-select {
+        width: 100%;
+        background: rgba(28, 20, 18, 0.95);
+        color: #fff8ee;
+        border: 1px solid rgba(255, 166, 94, 0.35);
+        border-radius: 6px;
+        padding: 4px 8px;
+        font-size: 11px;
+        margin-bottom: 7px;
+      }
+      .gfx-checks {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+        margin-bottom: 8px;
+      }
+      .gfx-checks label {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        color: rgba(244, 239, 232, 0.86);
+        font-size: 10px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .gfx-reset {
+        width: 100%;
+        margin-top: 6px;
+        appearance: none;
+        border: 1px solid rgba(255, 166, 94, 0.42);
+        background: rgba(255, 154, 77, 0.14);
+        color: #ffd3a8;
+        border-radius: 7px;
+        padding: 7px;
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 0.1em;
+        cursor: pointer;
+      }
+      .gfx-reset:hover { background: rgba(255, 154, 77, 0.28); }
+      #hud-about-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(8, 5, 4, 0.68);
+        backdrop-filter: blur(6px);
+        -webkit-backdrop-filter: blur(6px);
+        z-index: 10800;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        padding:
+          max(16px, env(safe-area-inset-top))
+          max(16px, env(safe-area-inset-right))
+          max(16px, env(safe-area-inset-bottom))
+          max(16px, env(safe-area-inset-left));
+        pointer-events: auto;
+      }
+      #hud-about-backdrop.open { display: flex; }
+      #hud-about-panel {
+        width: min(560px, 100%);
+        max-height: min(82dvh, 680px);
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        touch-action: pan-y;
+        background: rgba(18, 13, 12, 0.96);
+        border: 1px solid rgba(255, 166, 94, 0.45);
+        border-radius: 14px;
+        padding: 16px 18px;
+        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.7);
+        text-align: left;
+        font-size: 12px;
+        line-height: 1.5;
+        color: rgba(244, 239, 232, 0.88);
+      }
+      #hud-about-panel p {
+        background: none;
+        margin: 0 0 10px;
+        padding: 0;
+        width: auto;
+        font-size: 12px;
+        color: rgba(244, 239, 232, 0.86);
+      }
+      .about-sec {
+        border-top: 1px solid rgba(255, 255, 255, 0.1);
+        padding-top: 11px;
+        margin-top: 11px;
+      }
+      .about-sec h3 {
+        margin: 0 0 7px;
+        font-size: 10px;
+        font-weight: 800;
+        letter-spacing: 0.14em;
+        color: #ffb26b;
+        text-transform: uppercase;
+      }
+      .about-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        gap: 7px;
+      }
+      .about-list li {
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid rgba(255, 166, 94, 0.16);
+        border-radius: 8px;
+        padding: 8px 10px;
+        font-size: 11px;
+      }
+      .about-list strong {
+        color: #fff8ee;
+      }
+      .about-badge {
+        display: inline-block;
+        margin-left: 6px;
+        padding: 1px 6px;
+        border-radius: 4px;
+        background: rgba(255, 154, 77, 0.18);
+        border: 1px solid rgba(255, 154, 77, 0.42);
+        color: #ffd3a8;
+        font-size: 9px;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        vertical-align: middle;
+      }
+      .about-list a, #hud-about-panel a {
+        color: #7dd3fc;
+        text-decoration: underline;
+      }
+      .about-meta {
+        font-size: 10px;
+        color: rgba(244, 239, 232, 0.62);
+        margin-top: 3px;
+        word-break: break-word;
+      }
+      @media (pointer: coarse), (max-width: 900px) {
+        .hud-keys { display: none; }
+        #hud-touch { display: flex; }
+        .hud-panel { padding: 8px 10px; }
+        .hud-cull-box { display: none; }
+        .hud-actions { gap: 5px; }
+        .hud-btn { padding: 6px 8px; font-size: 10px; }
+        .hud-bottom { padding-bottom: 132px; }
+        .hud-speed-num { font-size: 32px; }
+        .hud-nitro-track { width: 112px; }
+        #hud-gfx-panel {
+          left: max(12px, env(safe-area-inset-left));
+          right: max(12px, env(safe-area-inset-right));
+          top: max(76px, calc(env(safe-area-inset-top) + 64px));
+          width: auto;
+          max-width: 420px;
+          margin-inline: auto;
+          max-height: calc(100dvh - 170px);
+        }
+        .gfx-row input[type="range"] { height: 8px; }
+      }
+      @media (max-width: 720px) {
+        .hud-row:first-child {
+          flex-direction: column;
+          align-items: stretch;
+          gap: 6px;
+        }
+        .hud-brand { font-size: 9px; letter-spacing: 0.12em; }
+        .hud-biome { font-size: 14px; }
+        .hud-stats-line { gap: 10px; margin-top: 3px; font-size: 10px; }
+        .hud-actions { justify-content: flex-start; }
+        .hud-bottom { padding-bottom: 158px; }
+        .touch-joystick-zone { width: 124px; height: 124px; }
+        .touch-joystick-base { width: 120px; height: 120px; }
+        .touch-joystick-knob { width: 52px; height: 52px; }
+        .touch-pedals { grid-template-columns: repeat(2, 60px); grid-template-rows: 58px 68px; gap: 6px; }
+        .touch-btn { width: 60px; height: 60px; }
+        .touch-btn-gas, .touch-btn-rev { height: 68px; }
+        .touch-btn-nitro, .touch-btn-brake { height: 58px; }
+        #hud-banner { top: 26%; font-size: 12px; padding: 8px 16px; }
+      }
+      @media (pointer: coarse) and (max-height: 540px) {
+        .hud-row:first-child { flex-direction: row; align-items: flex-start; }
+        .hud-brand { display: none; }
+        .hud-biome { font-size: 13px; margin-top: 0; }
+        .hud-stats-line { font-size: 10px; gap: 8px; margin-top: 2px; }
+        .hud-btn { padding: 5px 7px; font-size: 9px; }
+        .hud-bottom { padding-bottom: 124px; }
+        .hud-speed-num { font-size: 26px; }
+        .hud-nitro-track { width: 92px; height: 6px; }
+        .touch-joystick-zone { width: 114px; height: 114px; }
+        .touch-joystick-base { width: 110px; height: 110px; }
+        .touch-joystick-knob { width: 48px; height: 48px; }
+        .touch-pedals { grid-template-columns: repeat(2, 60px); grid-template-rows: 52px 62px; gap: 6px; }
+        .touch-btn { width: 60px; }
+        .touch-btn-nitro, .touch-btn-brake { height: 52px; }
+        .touch-btn-gas, .touch-btn-rev { height: 62px; }
+        #hud-gfx-panel { top: max(56px, calc(env(safe-area-inset-top) + 46px)); max-height: calc(100dvh - 80px); }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="matrix-net"></div>
+    <div id="log" class="msg-box animate1"></div>
+    <div id="msgBox" class="msg-box animate1" onclick="mb.copy()"></div>
+
+    <div id="hud-loading">
+      <h1>Barbarian Road Machines</h1>
+      <p>Streaming endless WebGPU terrain &amp; physics chunks…</p>
+    </div>
+
+    <div id="hud-banner"></div>
+
+    <div id="hud-layer">
+      <div class="hud-row">
+        <div class="hud-panel">
+          <div class="hud-brand">Barbarian Road Machines</div>
+          <div id="hud-biome" class="hud-biome">RED CANYON</div>
+          <div class="hud-stats-line">
+            <span>DIST <strong id="hud-dist">0 m</strong></span>
+            <span>CP <strong id="hud-cp">0</strong></span>
+            <span>SCORE <strong id="hud-score">0</strong></span>
+          </div>
+        </div>
+
+        <div class="hud-panel">
+          <div class="hud-cull-box">
+            <div class="hud-cull-title">ACTIVE CHUNKS (GPU CULLED)</div>
+            <div id="hud-chunks" class="hud-cull-val">49 / 49</div>
+            <div id="hud-streamed" class="hud-cull-sub">0 culled • 0 streamed</div>
+          </div>
+          <div class="hud-actions">
+            <button id="hud-cull-btn" class="hud-btn" type="button">CULL: 520m</button>
+            <button id="hud-cam-btn" class="hud-btn" type="button">CAM: CHASE</button>
+            <button id="hud-mute-btn" class="hud-btn" type="button">SOUND: ON</button>
+            <button id="hud-track-btn" class="hud-btn" type="button">TRACK</button>
+            <button id="hud-reset-btn" class="hud-btn" type="button" title="R: Road recovery • Shift+R: Full restart">RESET</button>
+            <button id="hud-gfx-btn" class="hud-btn" type="button">GRAPHICS</button>
+            <button id="hud-about-btn" class="hud-btn" type="button">ABOUT</button>
+            <button id="hud-fs-btn" class="hud-btn" type="button">FS</button>
+            <button id="hud-mp-btn" class="hud-btn hud-btn-accent" type="button">MP</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-row hud-bottom">
+        <div class="hud-panel">
+          <div class="hud-speed-wrap">
+            <span id="hud-speed" class="hud-speed-num">0</span>
+            <span class="hud-speed-unit">KM/H</span>
+          </div>
+          <div class="hud-nitro-row">
+            <span>NITRO</span>
+            <span id="hud-nitro-label">100%</span>
+          </div>
+          <div class="hud-nitro-track">
+            <div id="hud-nitro-fill"></div>
+          </div>
+        </div>
+
+        <div class="hud-panel hud-keys">
+          <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Drive &nbsp;
+          <kbd>Shift</kbd> Nitro &nbsp;
+          <kbd>Space</kbd> Brake &nbsp;
+          <kbd>C</kbd> Camera &nbsp;
+          <kbd>V</kbd> Cull Range &nbsp;
+          <kbd>N</kbd> Track &nbsp;
+          <kbd>G</kbd> Graphics &nbsp;
+          <kbd>R</kbd> Reset
+        </div>
+      </div>
+    </div>
+
+    <aside id="hud-gfx-panel" aria-label="Graphics Options">
+      <div class="gfx-head">
+        <span class="gfx-title">GRAPHICS OPTIONS</span>
+        <button id="gfx-close" class="gfx-close" type="button">✕</button>
+      </div>
+
+      <div class="gfx-sec">
+        <div class="gfx-sec-head">VOLUMETRICS / CLOUDS</div>
+        <div class="gfx-seg">
+          <button id="gfx-vol-off" type="button">OFF</button>
+          <button id="gfx-vol-clouds" class="active" type="button">CLOUDS</button>
+          <button id="gfx-vol-light" type="button">VOL LIGHT</button>
+          <button id="gfx-vol-texproj" type="button">TEX PROJ</button>
+        </div>
+
+        <div id="gfx-sub-clouds">
+          <div class="gfx-row"><span>Cloud Coverage</span><strong id="gfx-cloud-cov-val">0.58</strong><input id="gfx-cloud-cov" type="range" min="0.1" max="0.9" step="0.02" value="0.58" /></div>
+          <div class="gfx-row"><span>Density</span><strong id="gfx-cloud-density-val">0.030</strong><input id="gfx-cloud-density" type="range" min="0.005" max="0.15" step="0.005" value="0.03" /></div>
+          <div class="gfx-row"><span>Wind Speed</span><strong id="gfx-cloud-wind-val">0.80</strong><input id="gfx-cloud-wind" type="range" min="0" max="3.0" step="0.05" value="0.8" /></div>
+          <div class="gfx-row"><span>Scattering</span><strong id="gfx-cloud-scatter-val">1.20</strong><input id="gfx-cloud-scatter" type="range" min="0.1" max="3.0" step="0.05" value="1.2" /></div>
+          <div class="gfx-row"><span>Cloud Base</span><strong id="gfx-cloud-base-val">24</strong><input id="gfx-cloud-base" type="range" min="10" max="60" step="2" value="24" /></div>
+          <div class="gfx-row"><span>Cloud Top</span><strong id="gfx-cloud-top-val">58</strong><input id="gfx-cloud-top" type="range" min="30" max="120" step="2" value="58" /></div>
+          <div class="gfx-row"><span>Noise Scale</span><strong id="gfx-cloud-noise-val">0.035</strong><input id="gfx-cloud-noise" type="range" min="0.01" max="0.10" step="0.002" value="0.035" /></div>
+          <div class="gfx-row"><span>Ray Steps</span><strong id="gfx-cloud-steps-val">24</strong><input id="gfx-cloud-steps" type="range" min="12" max="48" step="2" value="24" /></div>
+        </div>
+
+        <div id="gfx-sub-light" style="display:none;">
+          <div class="gfx-row"><span>Fog Density</span><strong id="gfx-vl-density-val">0.030</strong><input id="gfx-vl-density" type="range" min="0.005" max="0.15" step="0.005" value="0.03" /></div>
+          <div class="gfx-row"><span>Scatter Strength</span><strong id="gfx-vl-scatter-val">1.20</strong><input id="gfx-vl-scatter" type="range" min="0.1" max="3.0" step="0.05" value="1.2" /></div>
+          <div class="gfx-row"><span>Height Falloff</span><strong id="gfx-vl-falloff-val">0.080</strong><input id="gfx-vl-falloff" type="range" min="0.01" max="0.40" step="0.005" value="0.08" /></div>
+          <div class="gfx-row"><span>Range</span><strong id="gfx-vl-range-val">70</strong><input id="gfx-vl-range" type="range" min="15" max="180" step="5" value="70" /></div>
+          <div class="gfx-row"><span>Ray Steps</span><strong id="gfx-vl-steps-val">32</strong><input id="gfx-vl-steps" type="range" min="8" max="48" step="2" value="32" /></div>
+          <div class="gfx-color-row"><span>Light Color</span><input id="gfx-vl-color" type="color" value="#ffe0a6" /></div>
+        </div>
+
+        <div id="gfx-sub-texproj" style="display:none;">
+          <select id="gfx-tp-tex" class="gfx-select" aria-label="Projection Texture">
+            <option value="res/textures/shooter/hang3d.png" selected>Proj Tex: Hang3D Gobo</option>
+            <option value="res/textures/matrix.png">Proj Tex: Matrix Grid</option>
+            <option value="res/textures/cube-g1.webp">Proj Tex: Grunge Panel</option>
+            <option value="res/textures/red1.webp">Proj Tex: Red Hazard</option>
+            <option value="res/textures/rpg/logo.png">Proj Tex: Emblem Logo</option>
+          </select>
+          <select id="gfx-tp-light" class="gfx-select" aria-label="Projection Light Source">
+            <option value="0" selected>Light: Overhead Follow</option>
+            <option value="1">Light: Car Headlight</option>
+          </select>
+          <select id="gfx-tp-mode" class="gfx-select" aria-label="Projection Effect Mode">
+            <option value="0">Effect: Static</option>
+            <option value="1" selected>Effect: Spinning Gobo</option>
+            <option value="2">Effect: Scrolling Drift</option>
+            <option value="3">Effect: Pulse / Flicker</option>
+            <option value="4">Effect: Chromatic Split</option>
+          </select>
+          <div class="gfx-row"><span>Proj Intensity</span><strong id="gfx-tp-intensity-val">1.35</strong><input id="gfx-tp-intensity" type="range" min="0" max="2.0" step="0.05" value="1.35" /></div>
+          <div class="gfx-row"><span>Fog Density</span><strong id="gfx-tp-density-val">0.045</strong><input id="gfx-tp-density" type="range" min="0.005" max="0.20" step="0.005" value="0.045" /></div>
+          <div class="gfx-row"><span>Scatter Strength</span><strong id="gfx-tp-scatter-val">1.30</strong><input id="gfx-tp-scatter" type="range" min="0" max="3.0" step="0.05" value="1.3" /></div>
+          <div class="gfx-row"><span>Height Falloff</span><strong id="gfx-tp-falloff-val">0.080</strong><input id="gfx-tp-falloff" type="range" min="0.01" max="0.50" step="0.005" value="0.08" /></div>
+          <div class="gfx-row"><span>Range</span><strong id="gfx-tp-range-val">95</strong><input id="gfx-tp-range" type="range" min="20" max="180" step="5" value="95" /></div>
+          <div class="gfx-row"><span>Ray Steps</span><strong id="gfx-tp-steps-val">28</strong><input id="gfx-tp-steps" type="range" min="8" max="48" step="2" value="28" /></div>
+          <div class="gfx-row"><span>Temporal Blend</span><strong id="gfx-tp-tblend-val">0.75</strong><input id="gfx-tp-tblend" type="range" min="0" max="0.95" step="0.05" value="0.75" /></div>
+          <div class="gfx-checks">
+            <label><input id="gfx-tp-temporal" type="checkbox" checked /> Temporal Reproj</label>
+          </div>
+          <div class="gfx-color-row"><span>Light Color</span><input id="gfx-tp-color" type="color" value="#ffd899" /></div>
+        </div>
+      </div>
+
+      <div class="gfx-sec">
+        <div class="gfx-sec-head"><label><input id="gfx-bloom-on" type="checkbox" checked /> BLOOM</label></div>
+        <div class="gfx-row"><span>Intensity</span><strong id="gfx-bloom-int-val">0.45</strong><input id="gfx-bloom-int" type="range" min="0" max="2.0" step="0.05" value="0.45" /></div>
+        <div class="gfx-row"><span>Threshold</span><strong id="gfx-bloom-thr-val">0.95</strong><input id="gfx-bloom-thr" type="range" min="0.2" max="2.0" step="0.05" value="0.95" /></div>
+        <div class="gfx-row"><span>Blur Radius</span><strong id="gfx-bloom-blur-val">1.40</strong><input id="gfx-bloom-blur" type="range" min="0.5" max="3.5" step="0.1" value="1.4" /></div>
+      </div>
+
+      <div class="gfx-sec">
+        <div class="gfx-sec-head"><label><input id="gfx-grade-on" type="checkbox" checked /> COLOR GRADE</label></div>
+        <select id="gfx-tonemap" class="gfx-select" aria-label="Tonemap">
+          <option value="aces" selected>Tonemap: ACES</option>
+          <option value="agx">Tonemap: AgX</option>
+          <option value="reinhard">Tonemap: Reinhard</option>
+          <option value="neutral">Tonemap: Neutral</option>
+        </select>
+        <div class="gfx-row"><span>Exposure</span><strong id="gfx-exposure-val">0.98</strong><input id="gfx-exposure" type="range" min="0.4" max="2.0" step="0.02" value="0.98" /></div>
+        <div class="gfx-row"><span>Saturation</span><strong id="gfx-sat-val">1.15</strong><input id="gfx-sat" type="range" min="0" max="2.0" step="0.05" value="1.15" /></div>
+        <div class="gfx-row"><span>Contrast</span><strong id="gfx-con-val">1.09</strong><input id="gfx-con" type="range" min="0.6" max="1.8" step="0.02" value="1.09" /></div>
+        <div class="gfx-row"><span>Vignette</span><strong id="gfx-vig-val">0.26</strong><input id="gfx-vig" type="range" min="0" max="0.8" step="0.02" value="0.26" /></div>
+        <div class="gfx-row"><span>Chromatic</span><strong id="gfx-chr-val">0.0016</strong><input id="gfx-chr" type="range" min="0" max="0.01" step="0.0002" value="0.0016" /></div>
+        <div class="gfx-row"><span>Film Grain</span><strong id="gfx-grain-val">0.015</strong><input id="gfx-grain" type="range" min="0" max="0.08" step="0.002" value="0.015" /></div>
+      </div>
+
+      <div class="gfx-sec">
+        <div class="gfx-sec-head">FX &amp; REFLECTIONS</div>
+        <div class="gfx-checks">
+          <label><input id="gfx-mb-on" type="checkbox" checked /> Motion Blur</label>
+          <label><input id="gfx-fxaa-on" type="checkbox" checked /> FXAA</label>
+          <label><input id="gfx-flare-on" type="checkbox" checked /> Sun Flare</label>
+          <label><input id="gfx-ssr-on" type="checkbox" checked /> HZB / SSR</label>
+        </div>
+        <div class="gfx-row"><span>Motion Blur Scale</span><strong id="gfx-mb-scale-val">1.00x</strong><input id="gfx-mb-scale" type="range" min="0" max="1.5" step="0.05" value="1.0" /></div>
+        <div class="gfx-row"><span>Sun Flare Intensity</span><strong id="gfx-flare-int-val">0.52</strong><input id="gfx-flare-int" type="range" min="0" max="1.5" step="0.04" value="0.52" /></div>
+      </div>
+
+      <button id="gfx-reset" class="gfx-reset" type="button">RESET DEFAULTS</button>
+    </aside>
+
+    <div id="hud-about-backdrop" role="dialog" aria-modal="true" aria-labelledby="about-modal-title">
+      <div id="hud-about-panel">
+        <div class="gfx-head">
+          <span id="about-modal-title" class="gfx-title">ABOUT &amp; ASSET LICENSES</span>
+          <button id="about-close" class="gfx-close" type="button" aria-label="Close About">✕</button>
+        </div>
+
+        <p>
+          <strong>Barbarian Road Machines</strong> is an endless procedural WebGPU racing game built on
+          <strong>Matrix Engine WGPU (The Beast) v2.2.2</strong> with <strong>Ammo.js</strong> vehicle physics,
+          GPU frustum culling, dynamic chunk streaming, physical checkpoint arches, jump ramps, live post-processing
+          effects, mobile touch controls, and optional WebRTC multiplayer.
+        </p>
+
+        <div class="about-sec">
+          <h3>Background Music &amp; Audio Licenses</h3>
+          <ul class="about-list">
+            <li>
+              <strong>Black Fly</strong> <span class="about-badge">CC BY 4.0</span>
+              <div class="about-meta">
+                Music by Jason Shaw — <a href="https://audionautix.com/" target="_blank" rel="noopener noreferrer">Audionautix</a>
+                (<code>res/audios/audionautix-black-fly.mp3</code>). Licensed under Creative Commons Attribution 4.0 International.
+              </div>
+            </li>
+            <li>
+              <strong>Wizard Rider &amp; Overdrive (Music)</strong> <span class="about-badge">PIXABAY</span>
+              <div class="about-meta">
+                Music by <a href="https://pixabay.com/users/sonican-38947841/" target="_blank" rel="noopener noreferrer">Dvir Silverstone (sonican)</a>
+                and <a href="https://pixabay.com/users/emmraan-24732583/" target="_blank" rel="noopener noreferrer">Emmraan</a> from
+                <a href="https://pixabay.com/" target="_blank" rel="noopener noreferrer">Pixabay</a>
+                (<code>res/audios/rpg/wizard-rider.mp3</code>, <code>res/audios/rpg/music.mp3</code>).
+                RPG sound effect attribution: <a href="https://pixabay.com/users/freesound_crunchpixstudio-49769582/" target="_blank" rel="noopener noreferrer">Crunchpix Studio</a> (Pixabay).
+              </div>
+            </li>
+            <li>
+              <strong>High Torque</strong> <span class="about-badge">PROJECT ASSET</span>
+              <div class="about-meta">
+                Bundled soundtrack file (<code>res/audios/gemini-src/high_torque.mp3</code>) included with the repository.
+              </div>
+            </li>
+            <li>
+              <strong>Engine, Crash, Start Lights &amp; Boost SFX</strong> <span class="about-badge">PROJECT ASSETS</span>
+              <div class="about-meta">
+                Real recorded audio loops and effects (<code>res/audios/car/car_idle_loop</code>, <code>car_mid_loop</code>,
+                <code>crash_car_01</code>, <code>start_lights</code>, <code>push.mp3</code>, <code>start.mp3</code>).
+              </div>
+            </li>
+            <li>
+              <strong>Interface Sounds (Repository Pack)</strong> <span class="about-badge">CC0 1.0</span>
+              <div class="about-meta">
+                Created by <a href="https://www.kenney.nl/" target="_blank" rel="noopener noreferrer">Kenney</a> —
+                Creative Commons Zero (Public Domain), <code>res/audios/kenney/License.txt</code>.
+              </div>
+            </li>
+          </ul>
+        </div>
+
+        <div class="about-sec">
+          <h3>3D Models &amp; Fonts</h3>
+          <ul class="about-list">
+            <li>
+              <strong>DavoCar (Vehicle Chassis)</strong> <span class="about-badge">CC0</span>
+              <div class="about-meta">
+                By <strong>DavoY2K</strong> via BlendSwap (#15018) — Creative Commons Zero (Public Domain).
+                See <code>BLENDSWAP_LICENSE.txt</code>.
+              </div>
+            </li>
+            <li>
+              <strong>4WD Tire (Wheels)</strong> <span class="about-badge">CC0</span>
+              <div class="about-meta">
+                By <strong>lbrztq</strong> via BlendSwap (#76104) — Creative Commons Zero (Public Domain).
+                See <code>76104 - 4WD Tire - License.html</code>.
+              </div>
+            </li>
+            <li>
+              <strong>Ruined Rock Fence (Environment Asset)</strong> <span class="about-badge">CC BY 4.0</span>
+              <div class="about-meta">
+                By <strong>VladNeko</strong> (<a href="https://skfb.ly/6RLwN" target="_blank" rel="noopener noreferrer">skfb.ly/6RLwN</a>) — Creative Commons Attribution 4.0.
+              </div>
+            </li>
+            <li>
+              <strong>Stormfaze Display Font</strong> <span class="about-badge">FREEWARE</span>
+              <div class="about-meta">
+                Cheapskate Fonts (<code>res/fonts/stormfaze.ttf</code>) — redistributed with <code>res/fonts/readme.txt</code>.
+              </div>
+            </li>
+          </ul>
+        </div>
+
+        <div class="about-sec">
+          <h3>Engine &amp; Source</h3>
+          <ul class="about-list">
+            <li>
+              <strong>Matrix Engine WGPU (The Beast) v2.2.2</strong> <span class="about-badge">MIT</span>
+              <div class="about-meta">
+                Author: <strong>Nikola Lukic</strong> —
+                <a href="https://github.com/zlatnaspirala/matrix-engine-wgpu" target="_blank" rel="noopener noreferrer">github.com/zlatnaspirala/matrix-engine-wgpu</a>.
+                Includes BSD-3-Clause notice for WebGPU Samples Contributors (<code>LICENSE</code>).
+              </div>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div id="hud-touch">
+      <div class="touch-left-col">
+        <button id="hud-auto-btn" class="touch-auto-btn" type="button">AUTO GAS</button>
+        <div id="touch-joystick-zone" class="touch-joystick-zone" aria-label="Steering Joystick">
+          <div id="touch-joystick-base" class="touch-joystick-base">
+            <div class="joystick-ring"></div>
+            <span class="joystick-arrow joystick-arrow-up">▲</span>
+            <span class="joystick-arrow joystick-arrow-left">◀</span>
+            <span class="joystick-arrow joystick-arrow-right">▶</span>
+            <span class="joystick-arrow joystick-arrow-down">▼</span>
+            <div id="touch-joystick-knob" class="touch-joystick-knob">
+              <div class="knob-cap"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="touch-pedals">
+        <button class="touch-btn touch-btn-brake" type="button" data-touch-key="Space" aria-label="Handbrake">■<small>BRAKE</small></button>
+        <button class="touch-btn touch-btn-nitro" type="button" data-touch-key="ShiftLeft" aria-label="Nitro">⚡<small>NITRO</small></button>
+        <button class="touch-btn touch-btn-rev" type="button" data-touch-key="KeyS" aria-label="Reverse">▼<small>REV</small></button>
+        <button class="touch-btn touch-btn-gas" type="button" data-touch-key="KeyW" aria-label="Gas">▲<small>GAS</small></button>
+      </div>
+    </div>
+
+    <script type="module" src="./brm-cannon.js?v=1.0.2"></script>
+  </body>
+</html>

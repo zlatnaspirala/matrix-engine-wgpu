@@ -101,6 +101,27 @@ class MatrixCannon {
     this.clothDataPackets = [];
     this.cloths = [];
     this.vehicles = [];
+    this._materialCache = new Map();
+    this._contactMaterialCache = new Set();
+  }
+
+  _getMaterial(friction, restitution) {
+    const f = friction !== undefined ? friction : 0.5;
+    const r = restitution !== undefined ? restitution : 0.05;
+    const key = `${f}:${r}`;
+    let mat = this._materialCache.get(key);
+    if(!mat) {
+      mat = new this.CANNON.Material(`mat-${key}`);
+      this._materialCache.set(key, mat);
+    }
+    if(this.world && !this._contactMaterialCache.has(key)) {
+      this._contactMaterialCache.add(key);
+      this.world.addContactMaterial(new this.CANNON.ContactMaterial(
+        this.world.defaultMaterial, mat,
+        {friction: f, restitution: r}
+      ));
+    }
+    return mat;
   }
 
   _allocBuffer(bodyCount) {
@@ -168,9 +189,6 @@ class MatrixCannon {
     }
     this.world.addBody(groundBody);
     this.world.addEventListener('beginContact', (e) => {
-
-
-
       const b1Idx = this.bodyMap.get(e.bodyA);
       const b2Idx = this.bodyMap.get(e.bodyB);
       if(b1Idx !== undefined && b2Idx !== undefined) {
@@ -178,10 +196,12 @@ class MatrixCannon {
         const b2 = this.rigidBodies[b2Idx];
         if(!b1.name) b1.name = "NO_NAME";
         if(!b2.name) b2.name = "NO_NAME";
+        const ni = e.contact?.ni;
         self.postMessage({
           cmd: "collision",
           body0Name: b1.name,
           body1Name: b2.name,
+          normal: ni ? [ni.x, ni.y, ni.z] : null,
           manifold: null
         });
       }
@@ -271,7 +291,16 @@ class MatrixCannon {
     this._allocBuffer(this.rigidBodies.length);
 
     const vid = this.vehicles.length;
-    this.vehicles.push({vehicle, chassisIdx, wheelStart, count: wheels.length, frontIdx, rearIdx});
+    this.vehicles.push({
+      vehicle,
+      chassisIdx,
+      wheelStart,
+      count: wheels.length,
+      frontIdx,
+      rearIdx,
+      maxAngularSpeed: cfg.maxAngularSpeed ?? 0,
+      spinDamping: cfg.spinDamping ?? 0.9
+    });
     return {idx: chassisIdx, vid, wheelStart, count: wheels.length, sab: this._useSAB ? this._sab : undefined};
   }
 
@@ -282,6 +311,42 @@ class MatrixCannon {
     for(const i of v.rearIdx) v.vehicle.applyEngineForce(engine, i);
     for(let i = 0;i < v.count;i++) v.vehicle.setBrake(brake, i);
     this.rigidBodies[v.chassisIdx]?.wakeUp();
+  }
+
+  resetVehicle(vid, position, yawDeg = 180) {
+    const v = this.vehicles[vid];
+    if(!v) return;
+    const chassis = this.rigidBodies[v.chassisIdx];
+    if(!chassis) return;
+    chassis.position.set(position?.x ?? 0, position?.y ?? 10, position?.z ?? 0);
+    chassis.quaternion.setFromEuler(0, degToRad(yawDeg), 0);
+    chassis.velocity.set(0, 0, 0);
+    chassis.angularVelocity.set(0, 0, 0);
+    chassis.force.set(0, 0, 0);
+    chassis.torque.set(0, 0, 0);
+    chassis.aabbNeedsUpdate = true;
+    chassis.wakeUp();
+    if(v.vehicle) {
+      for(let i = 0;i < v.count;i++) {
+        v.vehicle.setBrake(0, i);
+        v.vehicle.applyEngineForce(0, i);
+        v.vehicle.updateWheelTransform(i);
+      }
+    }
+  }
+
+  applyVehicleBoost(vid, ix, iy, iz, maxSpeed = 62) {
+    const v = this.vehicles[vid];
+    if(!v) return;
+    const chassis = this.rigidBodies[v.chassisIdx];
+    if(!chassis) return;
+    const vel = chassis.velocity;
+    const speed = Math.hypot(vel.x, vel.y, vel.z);
+    if(speed < maxSpeed) {
+      this._v1.set(ix, iy, iz);
+      chassis.applyImpulse(this._v1, chassis.position);
+      chassis.wakeUp();
+    }
   }
 
   getVehicleSpeed(vid, msgID) {
@@ -339,25 +404,28 @@ class MatrixCannon {
 
     const bodyOptions = {
       mass: mass,
+      type: isKinematic ? CANNON.Body.KINEMATIC : (mass === 0 ? CANNON.Body.STATIC : CANNON.Body.DYNAMIC),
       shape: shape,
       collisionFilterGroup: group,
       collisionFilterMask: mask,
-      allowSleep: true
+      allowSleep: !isKinematic
     };
 
-    if(pOptions.restitution !== undefined) bodyOptions.restitution = pOptions.restitution;
-    if(pOptions.friction !== undefined) bodyOptions.friction = pOptions.friction;
+    if(pOptions.restitution !== undefined || pOptions.friction !== undefined) {
+      bodyOptions.material = this._getMaterial(pOptions.friction, pOptions.restitution);
+    }
 
     const body = new CANNON.Body(bodyOptions);
     if(pOptions.sensor) body.isSensor = true;
     body.position.set(pos.x, pos.y, pos.z);
     body.quaternion.copy(quat);
     body.isKinematic = isKinematic;
-    body.allowSleep = true;
+    body.allowSleep = !isKinematic;
     body.sleepSpeedLimit = 0.1;
     body.sleepTimeLimit = 0.5;
     body.angularDamping = 0.5;
     body.linearDamping = 0.8;
+    if(isKinematic) body.wakeUp();
     this.world.addBody(body);
     this.world.broadphase.dirty = true;
     this.world.broadphase.needsUpdate = true;
@@ -426,15 +494,29 @@ class MatrixCannon {
     const v = pOptions.vertices;
     const idx = pOptions.indices;
     const [sx, sy, sz] = pOptions.scale ?? [1, 1, 1];
-    const vertices = [];
+    const scaled = [];
     for(let i = 0;i < v.length;i += 3) {
-      vertices.push(
-        v[i] * sx,
-        v[i + 1] * sy,
-        v[i + 2] * sz
-      );
+      scaled.push(v[i] * sx, v[i + 1] * sy, v[i + 2] * sz);
     }
-    const shape = new CANNON.ConvexPolyhedron(vertices, idx);
+    const vertCount = Math.floor(scaled.length / 3);
+    const triIndices = (idx && idx.length >= 3)
+      ? Array.from(idx)
+      : Array.from({length: vertCount - (vertCount % 3)}, (_, i) => i);
+
+    if((pOptions.mass ?? 0) === 0 && triIndices.length >= 3) {
+      const shape = new CANNON.Trimesh(scaled, triIndices);
+      return this._createBody({...pOptions, mass: 0}, shape);
+    }
+
+    const vertices = [];
+    for(let i = 0;i < scaled.length;i += 3) {
+      vertices.push(new CANNON.Vec3(scaled[i], scaled[i + 1], scaled[i + 2]));
+    }
+    const faces = [];
+    for(let i = 0;i + 2 < triIndices.length;i += 3) {
+      faces.push([triIndices[i], triIndices[i + 1], triIndices[i + 2]]);
+    }
+    const shape = new CANNON.ConvexPolyhedron({vertices, faces});
     return this._createBody(pOptions, shape);
   }
 
@@ -460,7 +542,7 @@ class MatrixCannon {
     return this._registerBody(body, pOptions);
   }
 
-  _addHeightfield(pOptions) {
+  _buildHeightfieldBody(pOptions) {
     const CANNON = this.CANNON;
     const {heightData, columns, rows} = pOptions;
     const elementSize = pOptions.elementSize ?? 1;
@@ -481,18 +563,18 @@ class MatrixCannon {
     }
 
     const shape = new CANNON.Heightfield(data, {elementSize});
-    const body = new CANNON.Body({mass: 0});
+    const body = new CANNON.Body({
+      mass: 0,
+      collisionFilterGroup: pOptions.group ?? LAYER_WORLD,
+      collisionFilterMask: pOptions.mask ?? -1
+    });
     const orientation = new CANNON.Quaternion();
     orientation.setFromAxisAngle(new CANNON.Vec3(1, 0, 0), -Math.PI / 2);
     const pos = pOptions.position || {x: 0, y: 0, z: 0};
     const width = (columns - 1) * elementSize;
     const depth = (rows - 1) * elementSize;
 
-    // Keep the rigid-body origin at the procedural mesh origin. The Cannon
-    // heightfield itself starts at local (0, 0), so offset the shape by half
-    // its dimensions before rotating it into the engine's Y-up coordinates.
-    // This prevents PhysicsBridge._syncToObjects() from moving the visual mesh
-    // to the heightfield's lower-left corner.
+    // Keep the rigid-body origin at the procedural mesh origin.
     body.addShape(
       shape,
       new CANNON.Vec3(-width * 0.5, 0, depth * 0.5),
@@ -502,18 +584,48 @@ class MatrixCannon {
     body.name = pOptions.name || 'heightfield';
 
     if(pOptions.friction !== undefined) {
-      const terrainMaterial = new CANNON.Material('heightfield-' + body.name);
-      body.material = terrainMaterial;
-      this.world.addContactMaterial(new CANNON.ContactMaterial(
-        this.world.defaultMaterial, terrainMaterial,
-        {friction: pOptions.friction, restitution: pOptions.restitution ?? 0}
-      ));
+      body.material = this._getMaterial(pOptions.friction, pOptions.restitution ?? 0);
     }
+    return body;
+  }
 
+  _addHeightfield(pOptions) {
+    const body = this._buildHeightfieldBody(pOptions);
     this.world.addBody(body);
     this.world.broadphase.dirty = true;
     this.world.broadphase.needsUpdate = true;
     return this._registerBody(body, pOptions);
+  }
+
+  replaceHeightfield(idx, pOptions) {
+    if(!Number.isInteger(idx) || idx < 0 || idx >= this.rigidBodies.length) {
+      return -1;
+    }
+    const oldBody = this.rigidBodies[idx];
+    if(oldBody) {
+      this.world.removeBody(oldBody);
+      this.bodyMap.delete(oldBody);
+    }
+    let body;
+    try {
+      body = this._buildHeightfieldBody(pOptions);
+    } catch(error) {
+      console.error('[cannon-worker] replaceHeightfield failed:', error);
+      this.rigidBodies[idx] = null;
+      return -1;
+    }
+    this.world.addBody(body);
+    this.world.broadphase.dirty = true;
+    this.world.broadphase.needsUpdate = true;
+    this.rigidBodies[idx] = body;
+    this.bodyMap.set(body, idx);
+    if(this._snapshot) {
+      const base = idx * FLOATS_PER_BODY;
+      this._snapshot[base + 0] = body.position.x;
+      this._snapshot[base + 1] = body.position.y;
+      this._snapshot[base + 2] = body.position.z;
+    }
+    return idx;
   }
 
   _addCloth(pOptions) {
@@ -733,6 +845,33 @@ class MatrixCannon {
       b.position.set(x, y, z);
       b.velocity.set(0, 0, 0);
       b.angularVelocity.set(0, 0, 0);
+      b.aabbNeedsUpdate = true;
+      b.wakeUp();
+    }
+  }
+
+  setKinematicPose(idx, x, y, z, qx, qy, qz, qw = 1) {
+    const b = this.rigidBodies[idx];
+    if(b) {
+      b.position.set(x, y, z);
+      b.quaternion.set(qx, qy, qz, qw);
+      b.velocity.set(0, 0, 0);
+      b.angularVelocity.set(0, 0, 0);
+      b.aabbNeedsUpdate = true;
+      b.wakeUp();
+    }
+  }
+
+  setStaticTransform(idx, x, y, z, yawDeg = 0) {
+    const b = this.rigidBodies[idx];
+    if(b) {
+      b.position.set(x ?? 0, y ?? 0, z ?? 0);
+      b.quaternion.setFromEuler(0, degToRad(yawDeg || 0), 0);
+      b.velocity.set(0, 0, 0);
+      b.angularVelocity.set(0, 0, 0);
+      b.aabbNeedsUpdate = true;
+      this.world.broadphase.dirty = true;
+      this.world.broadphase.needsUpdate = true;
     }
   }
 
@@ -1134,6 +1273,19 @@ class MatrixCannon {
     for(let i = 0;i < this.speedUp;i++) {
       this.world.step(1 / 60);
     }
+    for(const v of this.vehicles) {
+      if(v.maxAngularSpeed > 0) {
+        const chassis = this.rigidBodies[v.chassisIdx];
+        if(chassis) {
+          const av = chassis.angularVelocity;
+          const mag = Math.hypot(av.x, av.y, av.z);
+          if(mag > v.maxAngularSpeed) {
+            const s = v.maxAngularSpeed / mag;
+            av.set(av.x * s, av.y * s, av.z * s);
+          }
+        }
+      }
+    }
     const snap = this._snapshot;
     if(!snap) return;
     const count = this.rigidBodies.length;
@@ -1211,6 +1363,17 @@ self.onmessage = async ({data}) => {
     case 'vehicleControl':
       cannon.vehicleControl(data.vid, data.engine, data.steering, data.brake);
       break;
+    case 'resetVehicle':
+      cannon.resetVehicle(data.vid, data.position, data.yawDeg);
+      break;
+    case 'applyVehicleBoost':
+      cannon.applyVehicleBoost(data.vid, data.ix, data.iy, data.iz, data.maxSpeed);
+      break;
+    case 'replaceHeightfield': {
+      const rIdx = cannon.replaceHeightfield(data.idx, data.pOptions);
+      self.postMessage({cmd: 'heightfieldReplaced', id, idx: rIdx});
+      break;
+    }
     case 'getVehicleSpeed':
       cannon.getVehicleSpeed(data.vid, id);
       break;
@@ -1238,6 +1401,8 @@ self.onmessage = async ({data}) => {
     case 'setBodyAngularVelocity': cannon.setBodyAngularVelocity(data.idx, data.x, data.y, data.z); break;
     case 'setKinematicRotation': cannon.setKinematicRotation(data.idx, data.x, data.y, data.z, data.w); break;
     case 'setKinematicTransform': cannon.setKinematicTransform(data.idx, data.x, data.y, data.z); break;
+    case 'setKinematicPose': cannon.setKinematicPose(data.idx, data.x, data.y, data.z, data.qx, data.qy, data.qz, data.qw); break;
+    case 'setStaticTransform': cannon.setStaticTransform(data.idx, data.x, data.y, data.z, data.yawDeg ?? 0); break;
     case 'setGravity': cannon.setGravity(data.x, data.y, data.z); break;
     case 'addHingeConstraint': cannon.addHingeConstraint(data.idxA, data.idxB, data.options, data.id); break;
     case 'enableAngularMotor': cannon.enableAngularMotor(data.constraintIdx, data.enable, data.targetVelocity, data.maxMotorImpulse); break;

@@ -31,6 +31,33 @@ class MatrixAmmoWorker {
     this.softBodies = [];
     this.softBodyDataPackets = [];
     this._heightfieldAllocations = []; // btHeightfieldTerrainShape keeps a pointer into Ammo.HEAPF32.
+    this._heightfieldAllocationsByIdx = new Map();
+    this._freeHeightfieldPtrs = new Map(); // byteLength -> number[] freelist when Ammo._free is absent
+  }
+
+  _allocHeightfieldBuffer(byteLength) {
+    const Ammo = this.Ammo;
+    const pool = this._freeHeightfieldPtrs?.get(byteLength);
+    if(pool && pool.length > 0) {
+      return pool.pop();
+    }
+    return Ammo._malloc(byteLength);
+  }
+
+  _releaseHeightfieldBuffer(ptr, byteLength) {
+    if(!ptr) return;
+    const Ammo = this.Ammo;
+    if(typeof Ammo._free === 'function') {
+      Ammo._free(ptr);
+      return;
+    }
+    if(!this._freeHeightfieldPtrs) this._freeHeightfieldPtrs = new Map();
+    let pool = this._freeHeightfieldPtrs.get(byteLength);
+    if(!pool) {
+      pool = [];
+      this._freeHeightfieldPtrs.set(byteLength, pool);
+    }
+    pool.push(ptr);
   }
 
   async init(options = {}) {
@@ -149,6 +176,8 @@ class MatrixAmmoWorker {
     }
     if(pOptions.state === 4) {
       body.setCollisionFlags(CF_KINEMATIC);
+      body.setMassProps(0, this._zero);
+      body.updateInertiaTensor();
       body.setActivationState(4);
       body.isKinematic = true;
       return;
@@ -229,7 +258,8 @@ class MatrixAmmoWorker {
 
     // Bullet reads the height samples directly from WASM memory. Keep both the allocation
     // and shape alive for as long as the body exists; never pass a temporary JS array here.
-    const ptr = Ammo._malloc(heights.length * Float32Array.BYTES_PER_ELEMENT);
+    const byteLength = heights.length * Float32Array.BYTES_PER_ELEMENT;
+    const ptr = this._allocHeightfieldBuffer(byteLength);
     if(!ptr) {
       console.error('[ammo-worker] unable to allocate Heightfield sample buffer');
       return null;
@@ -242,7 +272,7 @@ class MatrixAmmoWorker {
         columns, rows, ptr, 1, minHeight, maxHeight, 1, Ammo.PHY_FLOAT ?? 0, false
       );
     } catch(error) {
-      Ammo._free(ptr);
+      this._releaseHeightfieldBuffer(ptr, byteLength);
       console.error('[ammo-worker] btHeightfieldTerrainShape creation failed:', error);
       return null;
     }
@@ -269,8 +299,121 @@ class MatrixAmmoWorker {
     if(pOptions.friction !== undefined) body.setFriction(pOptions.friction);
     if(pOptions.restitution !== undefined) body.setRestitution(pOptions.restitution);
     this._applyBodyFlags(body, {...pOptions, mass: 0});
-    this._heightfieldAllocations.push({ptr, shape});
-    return this._registerBody(body, {...pOptions, mass: 0});
+    this._heightfieldAllocations.push({ptr, byteLength, shape});
+    const registered = this._registerBody(body, {...pOptions, mass: 0});
+    this._heightfieldAllocationsByIdx.set(this.rigidBodies.length - 1, {ptr, byteLength, shape, motionState, body});
+    return registered;
+  }
+
+  _freeHeightfieldAt(idx, keepPtr = false) {
+    const alloc = this._heightfieldAllocationsByIdx?.get(idx);
+    if(!alloc) return null;
+    const Ammo = this.Ammo;
+    try {
+      if(alloc.body) {
+        this.ptrToName?.delete(Ammo.getPointer(alloc.body));
+        this.dynamicsWorld.removeRigidBody(alloc.body);
+        Ammo.destroy(alloc.body);
+      }
+      if(alloc.motionState) Ammo.destroy(alloc.motionState);
+      if(alloc.shape) Ammo.destroy(alloc.shape);
+      if(!keepPtr && alloc.ptr) this._releaseHeightfieldBuffer(alloc.ptr, alloc.byteLength || 0);
+    } catch(err) {
+      console.warn('[ammo-worker] failed to free heightfield slot', idx, err);
+    }
+    this._heightfieldAllocationsByIdx.delete(idx);
+    const listIdx = this._heightfieldAllocations.findIndex(a => a.ptr === alloc.ptr);
+    if(listIdx !== -1) this._heightfieldAllocations.splice(listIdx, 1);
+    return keepPtr ? alloc : null;
+  }
+
+  replaceHeightfield(idx, pOptions) {
+    const Ammo = this.Ammo;
+    if(!Number.isInteger(idx) || idx < 0 || idx >= this.rigidBodies.length) {
+      return -1;
+    }
+    const columns = pOptions.columns, rows = pOptions.rows;
+    const source = pOptions.heightData;
+    if(!Number.isInteger(columns) || !Number.isInteger(rows) || columns < 2 || rows < 2 ||
+      !source || source.length !== columns * rows) {
+      console.error('[ammo-worker] invalid replaceHeightfield dimensions/data');
+      return -1;
+    }
+    const heights = source instanceof Float32Array ? source : new Float32Array(source);
+    let minHeight = pOptions.minHeight ?? Infinity;
+    let maxHeight = pOptions.maxHeight ?? -Infinity;
+    for(let i = 0; i < heights.length; i++) {
+      const h = heights[i];
+      if(!Number.isFinite(h)) return -1;
+      if(pOptions.minHeight === undefined) minHeight = Math.min(minHeight, h);
+      if(pOptions.maxHeight === undefined) maxHeight = Math.max(maxHeight, h);
+    }
+    if(!Number.isFinite(minHeight) || !Number.isFinite(maxHeight) || minHeight > maxHeight) return -1;
+
+    const byteLength = heights.length * Float32Array.BYTES_PER_ELEMENT;
+    let ptr = 0;
+
+    // Destroy the old native heightfield body/motionState/shape, reusing its WASM buffer when size matches.
+    if(this._heightfieldAllocationsByIdx.has(idx)) {
+      const existing = this._heightfieldAllocationsByIdx.get(idx);
+      const canReuse = existing && existing.ptr && existing.byteLength === byteLength;
+      this._freeHeightfieldAt(idx, canReuse);
+      if(canReuse) ptr = existing.ptr;
+    } else if(this.rigidBodies[idx]) {
+      const oldBody = this.rigidBodies[idx];
+      this.ptrToName?.delete(Ammo.getPointer(oldBody));
+      this.dynamicsWorld.removeRigidBody(oldBody);
+    }
+
+    if(!ptr) {
+      ptr = this._allocHeightfieldBuffer(byteLength);
+    }
+    if(!ptr) return -1;
+    Ammo.HEAPF32.set(heights, ptr >> 2);
+
+    let shape;
+    try {
+      shape = new Ammo.btHeightfieldTerrainShape(
+        columns, rows, ptr, 1, minHeight, maxHeight, 1, Ammo.PHY_FLOAT ?? 0, false
+      );
+    } catch(error) {
+      this._releaseHeightfieldBuffer(ptr, byteLength);
+      console.error('[ammo-worker] btHeightfieldTerrainShape replace failed:', error);
+      this.rigidBodies[idx] = null;
+      return -1;
+    }
+
+    const elementSize = pOptions.elementSize ?? 1;
+    const localScale = new Ammo.btVector3(elementSize, 1, elementSize);
+    shape.setLocalScaling(localScale);
+    Ammo.destroy(localScale);
+
+    const pos = pOptions.position || {x: 0, y: 0, z: 0};
+    this._origin.setValue(pos.x ?? 0, (pos.y ?? 0) + (minHeight + maxHeight) * 0.5, pos.z ?? 0);
+    this._transform2.setIdentity();
+    this._transform2.setOrigin(this._origin);
+    this._quat.setEulerZYX(0, 0, 0);
+    this._transform2.setRotation(this._quat);
+
+    const inertia = new Ammo.btVector3(0, 0, 0);
+    const motionState = new Ammo.btDefaultMotionState(this._transform2);
+    const rbInfo = new Ammo.btRigidBodyConstructionInfo(0, motionState, shape, inertia);
+    const body = new Ammo.btRigidBody(rbInfo);
+    Ammo.destroy(rbInfo);
+    Ammo.destroy(inertia);
+    if(pOptions.friction !== undefined) body.setFriction(pOptions.friction);
+    if(pOptions.restitution !== undefined) body.setRestitution(pOptions.restitution);
+    this._applyBodyFlags(body, {...pOptions, mass: 0});
+    body.name = pOptions.name || `terrain-chunk-${idx}`;
+    const group = pOptions.group ?? 1;
+    const mask = pOptions.mask ?? -1;
+    this.dynamicsWorld.addRigidBody(body, group, mask);
+    this.rigidBodies[idx] = body;
+    if(!this.ptrToName) this.ptrToName = new Map();
+    this.ptrToName.set(Ammo.getPointer(body), body.name);
+    this._heightfieldAllocations.push({ptr, byteLength, shape});
+    this._heightfieldAllocationsByIdx.set(idx, {ptr, byteLength, shape, motionState, body});
+    return idx;
   }
 
   _addBox(pOptions) {
@@ -286,13 +429,16 @@ class MatrixAmmoWorker {
       degToRad(pOptions.rotation?.x ?? 0)
     );
     this._transform2.setRotation(this._quat);
-    const mass = pOptions.mass ?? 1;
+    const isKinematicInit = pOptions.state === 4;
+    const mass = isKinematicInit ? 0 : (pOptions.mass ?? 1);
     this.inertia.setValue(0, 0, 0);
     if(mass > 0) shape.calculateLocalInertia(mass, this.inertia);
     const motionState = new Ammo.btDefaultMotionState(this._transform2);
     const rbInfo = new Ammo.btRigidBodyConstructionInfo(mass, motionState, shape, this.inertia);
     const body = new Ammo.btRigidBody(rbInfo);
     Ammo.destroy(rbInfo);
+    if(pOptions.friction !== undefined) body.setFriction(pOptions.friction);
+    if(pOptions.restitution !== undefined) body.setRestitution(pOptions.restitution);
     this._applyBodyFlags(body, pOptions);
     return this._registerBody(body, pOptions);
   }
@@ -306,7 +452,9 @@ class MatrixAmmoWorker {
     const chassis = this._addBox({...pOptions, geometry: 'Cube', mass: pOptions.mass ?? 800});
     const chassisIdx = this.rigidBodies.length - 1;
     chassis.setActivationState(4); // never sleep
-    chassis.setFriction(0.5);
+    chassis.setFriction(pOptions.friction ?? 0.5);
+    if(cfg.restitution !== undefined) chassis.setRestitution(cfg.restitution);
+    if(cfg.linearDamping !== undefined || cfg.angularDamping !== undefined) chassis.setDamping(cfg.linearDamping ?? 0, cfg.angularDamping ?? 0);
 
     const tuning = new Ammo.btVehicleTuning();
     const raycaster = new Ammo.btDefaultVehicleRaycaster(this.dynamicsWorld);
@@ -348,7 +496,18 @@ class MatrixAmmoWorker {
     this._allocBuffer(this.rigidBodies.length);
 
     if(!this.vehicles) this.vehicles = [];
-    this.vehicles.push({vehicle, chassisIdx, wheelStart, count: wheels.length, frontIdx, rearIdx});
+    this.vehicles.push({
+      vehicle,
+      chassisIdx,
+      wheelStart,
+      count: wheels.length,
+      frontIdx,
+      rearIdx,
+      lastSpeed: 0,
+      lastCrashAt: 0,
+      maxAngularSpeed: cfg.maxAngularSpeed,
+      spinDamping: cfg.spinDamping
+    });
     return {idx: chassisIdx, vid: this.vehicles.length - 1, wheelStart, count: wheels.length};
   }
 
@@ -358,6 +517,48 @@ class MatrixAmmoWorker {
     for(const i of v.frontIdx) v.vehicle.setSteeringValue(steering, i);
     for(const i of v.rearIdx) v.vehicle.applyEngineForce(engine, i);
     for(let i = 0;i < v.count;i++) v.vehicle.setBrake(brake, i);
+  }
+
+  resetVehicle(vid, position, yawDeg = 180) {
+    const v = this.vehicles?.[vid];
+    if(!v) return;
+    const chassis = this.rigidBodies[v.chassisIdx];
+    if(!chassis) return;
+    const t = chassis.getWorldTransform();
+    this._origin2.setValue(position.x ?? 0, position.y ?? 10, position.z ?? 0);
+    t.setOrigin(this._origin2);
+    this._quat.setEulerZYX(0, degToRad(yawDeg), 0);
+    t.setRotation(this._quat);
+    chassis.setWorldTransform(t);
+    chassis.getMotionState()?.setWorldTransform(t);
+    this._origin3.setValue(0, 0, 0);
+    chassis.setLinearVelocity(this._origin3);
+    chassis.setAngularVelocity(this._origin3);
+    chassis.clearForces();
+    chassis.activate();
+    if(v.vehicle) {
+      v.lastSpeed = 0;
+      v.vehicle.resetSuspension();
+      for(let i = 0; i < v.count; i++) {
+        v.vehicle.setBrake(0, i);
+        v.vehicle.applyEngineForce(0, i);
+        v.vehicle.updateWheelTransform(i, true);
+      }
+    }
+  }
+
+  applyVehicleBoost(vid, ix, iy, iz, maxSpeed = 62) {
+    const v = this.vehicles?.[vid];
+    if(!v) return;
+    const chassis = this.rigidBodies[v.chassisIdx];
+    if(!chassis) return;
+    const vel = chassis.getLinearVelocity();
+    const speed = Math.hypot(vel.x(), vel.y(), vel.z());
+    if(speed < maxSpeed) {
+      this._origin3.setValue(ix, iy, iz);
+      chassis.applyCentralImpulse(this._origin3);
+      chassis.activate();
+    }
   }
 
   getVehicleSpeed(vid, msgID) {
@@ -678,16 +879,41 @@ class MatrixAmmoWorker {
   setKinematicTransform(idx, x, y, z) {
     const body = this.rigidBodies[idx];
     if(!body || !body.isKinematic) return;
-    const pos = body.getWorldTransform().getOrigin();
-    pos.setValue(x, y, z);
+    const t = body.getWorldTransform();
+    this._origin2.setValue(x, y, z);
+    t.setOrigin(this._origin2);
+    body.setWorldTransform(t);
+    body.getMotionState()?.setWorldTransform(t);
+    this.dynamicsWorld.updateSingleAabb(body);
+    body.activate(true);
+  }
+
+  setKinematicPose(idx, x, y, z, qx, qy, qz, qw = 1) {
+    const body = this.rigidBodies[idx];
+    if(!body || !body.isKinematic) return;
+    this._origin2.setValue(x, y, z);
+    this._quat.setValue(qx, qy, qz, qw);
+    this._transform.setIdentity();
+    this._transform.setOrigin(this._origin2);
+    this._transform.setRotation(this._quat);
+    body.setWorldTransform(this._transform);
+    body.getMotionState()?.setWorldTransform(this._transform);
+    this.dynamicsWorld.updateSingleAabb(body);
+    body.activate(true);
+  }
+
+  setStaticTransform(idx, x, y, z, yawDeg = 0) {
+    const body = this.rigidBodies[idx];
+    if(!body) return;
+    this._origin2.setValue(x ?? 0, y ?? 0, z ?? 0);
+    this._quat.setEulerZYX(0, degToRad(yawDeg || 0), 0);
+    this._transform.setIdentity();
+    this._transform.setOrigin(this._origin2);
+    this._transform.setRotation(this._quat);
+    body.setWorldTransform(this._transform);
     const ms = body.getMotionState();
-    if(ms) {
-      this._transform.setIdentity();
-      this._transform.setOrigin(pos);
-      ms.setWorldTransform(this._transform);
-      body.setWorldTransform(this._transform);
-      this.dynamicsWorld.updateSingleAabb(body);
-    }
+    if(ms) ms.setWorldTransform(this._transform);
+    this.dynamicsWorld.updateSingleAabb(body);
   }
 
   getPosition(idx, msgID) {
@@ -952,6 +1178,49 @@ class MatrixAmmoWorker {
     for(let i = 0;i < this.speedUp;i++) {
       this.dynamicsWorld.stepSimulation(deltaTime, this.maxSubSteps);
     }
+    // Realistic vehicle crash stabilization: damp/clamp runaway spin and emit hard-impact events
+    if(this.vehicles && this.vehicles.length) {
+      const nowMs = Date.now();
+      for(let vid = 0; vid < this.vehicles.length; vid++) {
+        const v = this.vehicles[vid];
+        const chassis = this.rigidBodies[v.chassisIdx];
+        if(!chassis) continue;
+        const av = chassis.getAngularVelocity();
+        if(av && (v.maxAngularSpeed !== undefined || v.spinDamping !== undefined)) {
+          let ax = av.x(), ay = av.y(), az = av.z();
+          const angMag = Math.hypot(ax, ay, az);
+          const maxAng = v.maxAngularSpeed ?? 2.4;
+          if(angMag > 0.65) {
+            // Extra roll/pitch damping so crashes settle heavily instead of spinning endlessly
+            const pitchRollDamp = v.spinDamping ?? 0.88;
+            ax *= pitchRollDamp;
+            az *= pitchRollDamp;
+            ay *= 0.92;
+            const dampedMag = Math.hypot(ax, ay, az);
+            if(dampedMag > maxAng) {
+              const s = maxAng / dampedMag;
+              ax *= s; ay *= s; az *= s;
+            }
+            this._origin3.setValue(ax, ay, az);
+            chassis.setAngularVelocity(this._origin3);
+          }
+        }
+        const lv = chassis.getLinearVelocity();
+        if(lv) {
+          const speed = Math.hypot(lv.x(), lv.y(), lv.z());
+          const drop = v.lastSpeed - speed;
+          if(drop > 8.5 && (nowMs - v.lastCrashAt) > 450) {
+            v.lastCrashAt = nowMs;
+            self.postMessage({
+              cmd: 'vehicleCrash',
+              vid,
+              intensity: Math.min(1, (drop - 8.5) / 20)
+            });
+          }
+          v.lastSpeed = speed;
+        }
+      }
+    }
     const snap = this._snapshot;
     if(!snap) return;
     const bodies = this.rigidBodies;
@@ -1039,13 +1308,13 @@ class MatrixAmmoWorker {
   setKinematicRotation(idx, x, y, z, w = 1) {
     const body = this.rigidBodies[idx];
     if(!body) return;
-    const q = new this.Ammo.btQuaternion(x, y, z, w);
+    this._quat.setValue(x, y, z, w);
     const transform = body.getWorldTransform();
-    transform.setRotation(q);
+    transform.setRotation(this._quat);
     body.setWorldTransform(transform);
     body.getMotionState()?.setWorldTransform(transform);
-    this.Ammo.destroy(q);
-    body.activate();
+    this.dynamicsWorld.updateSingleAabb(body);
+    body.activate(true);
   }
 
   isSleeping(idx, msgID) {
@@ -1075,6 +1344,8 @@ class MatrixAmmoWorker {
     b.setMassProps(0, localInertia);
     b.updateInertiaTensor();
     b.setActivationState(4);
+    this.dynamicsWorld.updateSingleAabb(b);
+    b.activate(true);
   }
 
   switchToDinamic(idx) {
@@ -1092,9 +1363,17 @@ class MatrixAmmoWorker {
   }
 
   removeRigidBody(idx) {
+    if(this._heightfieldAllocationsByIdx?.has(idx)) {
+      this._freeHeightfieldAt(idx);
+      this.rigidBodies[idx] = null;
+      return;
+    }
     const b = this.rigidBodies[idx];
-    if(b) this.dynamicsWorld.removeRigidBody(b);
-    this.rigidBodies.splice(idx, 1);
+    if(b) {
+      this.ptrToName?.delete(this.Ammo.getPointer(b));
+      this.dynamicsWorld.removeRigidBody(b);
+    }
+    this.rigidBodies[idx] = null;
   }
 
   setBodyTransform(idx, x, y, z) {
@@ -1196,6 +1475,13 @@ self.onmessage = async ({data}) => {
       break;
     }
     case 'vehicleControl': ammo.vehicleControl(data.vid, data.engine, data.steering, data.brake); break;
+    case 'resetVehicle': ammo.resetVehicle(data.vid, data.position, data.yawDeg); break;
+    case 'applyVehicleBoost': ammo.applyVehicleBoost(data.vid, data.ix, data.iy, data.iz, data.maxSpeed); break;
+    case 'replaceHeightfield': {
+      const rIdx = ammo.replaceHeightfield(data.idx, data.pOptions);
+      self.postMessage({cmd: 'heightfieldReplaced', id, idx: rIdx});
+      break;
+    }
     case 'getVehicleSpeed': ammo.getVehicleSpeed(data.vid, data.id); break;
     case 'applyClothForce': ammo.applyClothForce(data.startIndex, data.x, data.y, data.z); break;
     case 'applyImpulse': ammo.applyImpulse(data.idx, data.x, data.y, data.z); break;
@@ -1213,6 +1499,8 @@ self.onmessage = async ({data}) => {
     case 'setBodyAngularVelocity': ammo.setBodyAngularVelocity(data.idx, data.x, data.y, data.z); break;
     case 'setKinematicRotation': ammo.setKinematicRotation(data.idx, data.x, data.y, data.z, data.w); break;
     case 'setKinematicTransform': ammo.setKinematicTransform(data.idx, data.x, data.y, data.z); break;
+    case 'setKinematicPose': ammo.setKinematicPose(data.idx, data.x, data.y, data.z, data.qx, data.qy, data.qz, data.qw); break;
+    case 'setStaticTransform': ammo.setStaticTransform(data.idx, data.x, data.y, data.z, data.yawDeg ?? 0); break;
     case 'setGravity': ammo.setGravity(data.x, data.y, data.z); break;
     case 'setSleepingThresholds': ammo.setSleepingThresholds(data.idx, data.linear, data.angular); break;
     case 'setAngularFactor': ammo.setAngularFactor(data.idx, data.x, data.y, data.z); break;

@@ -88,7 +88,8 @@ export async function GPUIndirectDraws() {
         radius = bounds.radius;
       } else {
         const matrix = mesh.modelMatrix || mesh._modelMatrix;
-        center = matrix ? [matrix[12], matrix[13], matrix[14]] : [mesh.position?.x ?? 0, mesh.position?.y ?? 0, mesh.position?.z ?? 0];
+        const offY = mesh._cullCenterOffsetY || 0;
+        center = matrix ? [matrix[12], matrix[13] + offY, matrix[14]] : [mesh.position?.x ?? 0, (mesh.position?.y ?? 0) + offY, mesh.position?.z ?? 0];
       }
       this.computeCulling.setMeshDrawCommand(drawIndex, mesh.indexCount, instanceCount);
       this.computeCulling.updateInstance(drawIndex, center, radius, drawIndex);

@@ -61,7 +61,7 @@ export class MatrixSounds {
         cc++;
       }
       if(this.audios[name + cc]) {
-        this.audios[name + cc].play();
+        this.audios[name + cc].play().catch(() => {});
       }
     } catch(err) {
       console.warn("Clone play failed:", err);

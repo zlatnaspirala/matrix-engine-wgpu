@@ -1,63 +1,64 @@
 ## CHANGES [Started from feb 2026]
 
+[2.3.0]
 
-[2.2.x]
+- world.js: after init, leaving fullscreen or run_mobile_fs no longer resizes the canvas in most paths.
+  Test this on your other examples, especially on mobile.
+  bridge.js and the Ammo worker: removeRigidBody now leaves a null slot instead of using splice,
+  so other bodies keep their indices.
 
- - Sync TRS for race game template - not resolved collision between players objs.
+- Sync TRS for race game template - not resolved collision between players objs.
 
- - Sync real physics networking system done. Example in chat app demo.
+- Sync real physics networking system done. Example in chat app demo.
 
- - Test SunFlarePass  - app.activateSunFlare() passed.
+- Test SunFlarePass - app.activateSunFlare() passed.
 
- - Removed Limitation: glb loader not handled for non animation case. Use obj loader for static mesh.
+- Removed Limitation: glb loader not handled for non animation case. Use obj loader for static mesh.
 
- - fixxed mult material in glb loader and passed pipeline nice.
+- fixxed mult material in glb loader and passed pipeline nice.
 
- - Added support for loading SOG splat files.
- - Fixed codepen links (npm for now use 1.8.6)
+- Added support for loading SOG splat files.
+- Fixed codepen links (npm for now use 1.8.6)
 
- New postproccessing
+New postproccessing
 
- - Added Google AI Studio projects as external tools:
+- Added Google AI Studio projects as external tools:
+  - https://github.com/zlatnaspirala/the-beast-animator
 
-   - https://github.com/zlatnaspirala/the-beast-animator
-   
-   Browser-based Natural User Interface (NUI) motion capture studio that converts live webcam video, uploaded video tracks, and 478-point MediaPipe Face Mesh streams into **Mixamo-compatible `.bvh`** and **multi-animation `.glb`** files ready for **The Beast Engine (`matrix-engine-wgpu`)**, **Blender**, and **Mixamo (`mixamo.com`)** pipelines.
+  Browser-based Natural User Interface (NUI) motion capture studio that converts live webcam video, uploaded video tracks, and 478-point MediaPipe Face Mesh streams into **Mixamo-compatible `.bvh`** and **multi-animation `.glb`** files ready for **The Beast Engine (`matrix-engine-wgpu`)**, **Blender**, and **Mixamo (`mixamo.com`)** pipelines.
+  - https://github.com/zlatnaspirala/the-beast-block
+    like a tools - totally indipendent but distributed in engine repo.
 
+  A compact 3D blocking volume, level layout, and physics/asset metadata creator built for game engines.
+  - **Upstream Updates:** [https://github.com/zlatnaspirala/the-beast-block](https://github.com/zlatnaspirala/the-beast-block)
+  - **Distributed Into:** The Beast Engine — [https://github.com/zlatnaspirala/matrix-engine-wgpu](https://github.com/zlatnaspirala/matrix-engine-wgpu)
+  - **License:** [MIT](./LICENSE)
 
-   - https://github.com/zlatnaspirala/the-beast-block
-   like a tools - totally indipendent but distributed in engine repo.
+- FXAA
+- GRADE
+- MotionBlurPass
+- CloudsVolumetric
+- CloudsVolumetric2
+- Networking is now modular/driven:
+  - Kurento/Openvidu support
+  - Native nodejs singnaling server (npm run dedicated)
+    NETWORK API Level same : NET DRIVE (kurento,node signaling)
 
-    A compact 3D blocking volume, level layout, and physics/asset metadata creator built for game engines.
-    - **Upstream Updates:** [https://github.com/zlatnaspirala/the-beast-block](https://github.com/zlatnaspirala/the-beast-block)
-    - **Distributed Into:** The Beast Engine — [https://github.com/zlatnaspirala/matrix-engine-wgpu](https://github.com/zlatnaspirala/matrix-engine-wgpu)
-    - **License:** [MIT](./LICENSE)
+- addHeightfield for AMMO ,cannonjs + example
+- addVehicle for AMMO, cannonjs + example
 
- - FXAA
- - GRADE
- - MotionBlurPass
- - CloudsVolumetric
- - CloudsVolumetric2
- - Networking is now modular/driven:
-    - Kurento/Openvidu support
-    - Native nodejs singnaling server (npm run dedicated)
-    NETWORK API Level same :  NET DRIVE (kurento,node signaling)
-
- - addHeightfield for AMMO ,cannonjs + example
- - addVehicle for AMMO, cannonjs + example
-
- - Test claude vs  chatgpt race gaem with the beast
-
+- Test claude vs chatgpt race gaem with the beast
 
 NET:
+
 ```js
 // Easy way
 freekyChat.net = activateNet2({
-  backend: 'webrtc',
-  sessionName: 'beast-room-01',
+  backend: "webrtc",
+  sessionName: "beast-room-01",
   domain: "https://localhost",
-  signalingUrl: 'ws://localhost:2020',
-  media: {audio: true, video: true}
+  signalingUrl: "ws://localhost:2020",
+  media: {audio: true, video: true},
 });
 
 // or core access:
@@ -68,44 +69,71 @@ net = new NativeWebRTC({
   sessionName: sessionOption.sessionName,
   customData: sessionOption.customData,
   media: sessionOption.media || false,
-  rtcConfig: sessionOption.rtcConfig
+  rtcConfig: sessionOption.rtcConfig,
 });
-
 ```
+
+## BRM multiplayer rollback report (2026-12-25)
+
+All BRM and generated bundle changes from the multiplayer test session were reverted on branch `dev`. The worktree is back to `HEAD`; no commit was created and `main` was not modified.
+
+Core changes attempted during investigation, and why they were not retained:
+
+- `PhysicsBridge.setKinematicTransform()` gained an optional render-update flag. It was intended to prevent the network pose from overwriting a remote visual mesh while the kinematic body still moved in Ammo. This is a broad bridge behavior change and was reverted because it needs a named, reviewed visual/physics API rather than an implicit example-specific flag.
+- `_syncToObjects()` gained a `netVisualOnly` mesh exclusion. It was intended to keep the remote visual mesh independent from the physics snapshot. This could affect every physics-backed scene object if generalized incorrectly, so it was reverted.
+- `getPosition()` and `getQuaternion()` in `PhysicsBridge` were considered for SharedArrayBuffer snapshot reads, including vehicle wheel slots. No implementation was retained. Wheel slots are snapshot-only vehicle data, and changing the bridge contract requires explicit review.
+- The Ammo worker was not modified and no worker edits remain.
+- `physics-replication.js` was restored to its baseline behavior. Euler conversion, visual-only wheel handling, full wheel pose replication, and collision-kinematic coupling are not retained.
+- BRM was restored to its pre-session source and generated bundle. The networking UI and remote vehicle implementation must be retested from the clean baseline.
+
+Existing engine-native paths are preferred for a future implementation:
+
+- `Position.netObject` for position emission.
+- `Rotation.emitY` / `Rotation.emitX` / `Rotation.emitZ` for axis rotation emission.
+- `webrtc-message` for custom physics-pose messages.
+- `_bodyIndexMap`, `addVehicle()`, wheel snapshot slots, and `_syncToObjects()` for physics registration.
+
+Before any future core edit, document the exact API contract, affected render overrides, and a focused regression test for public-chat, Moba, and BRM.
 
 ```js
 carDemo.addProceduralMeshObj({
-  name: 'car-terrain',
+  name: "car-terrain",
   position: {x: 0, y: 0, z: -10},
   scale: [1, 1, 1],
   geometryA: {
-    type: 'heightfield', size: 1, segments: terrainColumns - 1,
+    type: "heightfield",
+    size: 1,
+    segments: terrainColumns - 1,
     options: {
-      heightData: terrainHeights, columns: terrainColumns, rows: terrainRows,
-      elementSize: terrainElementSize
-    }
+      heightData: terrainHeights,
+      columns: terrainColumns,
+      rows: terrainRows,
+      elementSize: terrainElementSize,
+    },
   },
-  texturesPaths: ['res/icons/editor/chatgpt-gen-bg-inv.webp'],
-  material: {type: 'standard'},
-  physics: {enabled: false}
+  texturesPaths: ["res/icons/editor/chatgpt-gen-bg-inv.webp"],
+  material: {type: "standard"},
+  physics: {enabled: false},
 });
 
 await carDemo.matrixPhysics.addHeightfield({
-  heightData: terrainHeights, columns: terrainColumns, rows: terrainRows,
-  elementSize: terrainElementSize, position: {x: 0, y: 0, z: -10},
-  friction: 1, name: 'car-terrain'
+  heightData: terrainHeights,
+  columns: terrainColumns,
+  rows: terrainRows,
+  elementSize: terrainElementSize,
+  position: {x: 0, y: 0, z: -10},
+  friction: 1,
+  name: "car-terrain",
 });
 ```
 
-
 Render warn log , this is price for better micro optimisation in render loop fn's.
+
 ```js
 No bind group set at group index 3.
  - While encoding [RenderPassEncoder "mainRenderPassDesc"].DrawIndexed(36, 1, 0, 0, 0).
  - While finishing [CommandEncoder (unlabeled)].
 ```
-
-
 
 [2.0.0]
 
@@ -116,11 +144,11 @@ No bind group set at group index 3.
 - Control Body of GLB mesh with NUI mediapipe.
 - Added body NUI skeletal control custom procedural mesh.
 - New main arg also config property `GPUCullingRad` GPU culling radius.
-- New dep:  npm install @mediapipe/face_mesh
+- New dep: npm install @mediapipe/face_mesh
   for face pipe.
 
 - Effects system render part use from now cache pipelinf per effect type.
-  `Effects system` is full standalone bonus render principe thats why better per  effect caching.
+  `Effects system` is full standalone bonus render principe thats why better per effect caching.
 
 - MSDF text preview effect
 - added dev tool `npm install --save-dev msdf-bmfont-xml` ]
@@ -129,6 +157,7 @@ No bind group set at group index 3.
 
   Elegant creating of font atlas
   test :
+
 ```js
 msdf-bmfont --reuse -o public/res/3d-fonts/atlas.png -m 512,256 -s 42 -r 3 -p 1 -t msdf public/res/fonts/stormfaze.ttf
 ```
@@ -142,6 +171,7 @@ msdf-bmfont --reuse -o public/res/3d-fonts/atlas.png -m 512,256 -s 42 -r 3 -p 1 
 
 - BC TEX COMPRESSION option (not default)
   call
+
   ```js
   "webp-to-dds": "npm run webp-to-dds0 && npm run webp-to-dds1",
   "webp-to-dds0": "cd public/res/textures/ && for %f in (*.webp) do magick \"%f\" \"%~nf.dds\"",
@@ -169,7 +199,6 @@ export var mazeGame = function() {
   }, () => {
 ...
 ```
-
 
 ```
 const gpuSettings = {
@@ -579,3 +608,67 @@ pass.setBindGroup(
 }
 
 ```
+
+## BRM multiplayer restoration (2026-12-25)
+
+Restored implementation work on branch `dev` without committing.
+
+- BRM starts the existing networking panel directly and no longer uses a custom multiplayer button.
+- Remote BRM chassis meshes use a mass-zero kinematic collision proxy with the local chassis footprint (`[2, 1, 3]`).
+- Physics replication publishes local chassis and wheel snapshot poses for remote visual replicas.
+- Remote wheel meshes are replicated as separate visual NET OBJECTS instead of synthetic fixed-offset gears.
+- `physics-replication.js` visual mode now interpolates full Euler rotation and marks visual position updates for matrix refresh.
+
+Core impact:
+
+- [physics-replication.js](src/engine/networking/physics-replication.js) visual mode is modified for full Euler interpolation and `position.inMove` refresh.
+- BRM owns peer creation, remote-name mapping, and kinematic proxy setup.
+
+## Public-chat BRM architecture alignment (2026-12-25)
+
+- Replaced the BRM custom pose protocol with the existing `activatePhysicsReplication` public-chat pattern.
+- Remote chassis meshes are now paired kinematic physics proxies with the local chassis body.
+- Removed `remoteChassis.position.netObject` to prevent legacy networking from emitting a second remote pose path.
+- Chassis replication now uses the generic `brm-car-pose` physics message and receiver.
+
+## Remote visual/kinematic ownership (2026-12-25)
+
+- Added `netVisualOnly` ownership to `PhysicsBridge`:
+  - kinematic transforms no longer write the render `Position` for visual-only proxies;
+  - physics snapshot sync skips visual-only proxies.
+- Visual physics replication now applies received pose to both the remote scene mesh and its kinematic collision body.
+- BRM marks only the remote chassis as `netVisualOnly` and keeps it in Ammo for collision.
+- Remote wheels set `Position.inMove` explicitly so their matrices refresh on every replicated frame.
+
+## Semi-stable rollback (2026-12-25)
+
+BRM, physics replication, bridge, and generated bundle implementation changes were restored to `HEAD` on branch `dev`.
+
+- No implementation commit was created.
+- `main` was not modified.
+- Further wheel-axis and remote-car work is deferred until the next session.
+
+## Public-chat degree emitter correction (2026-12-25)
+
+- BRM now uses the existing `Position.netObject` and `Rotation.emitY` networking fields.
+- The remote chassis receives one peer-specific position and Y-rotation stream.
+- Only front wheel objects emit Y steering degrees.
+- Removed quaternion, snapshot-wheel, fixed-offset, and custom pose replication paths from BRM.
+
+## Remote wheel quaternion tuning (2026-12-25)
+
+- Visual replication now stores and interpolates full Euler components from the published wheel quaternion.
+- Yaw-only remote gear rotation was removed.
+- Front and rear wheels retain separate Ammo vehicle snapshot transforms:
+  - front wheels receive steering plus rolling snapshots;
+  - rear wheels receive rolling snapshots only.
+- Remote gears no longer use fixed offsets or fixed axle angles.
+
+## BRM legacy naming diagnosis (2026-12-25)
+
+The `mmo-err` was not a missing-object guard problem.
+
+- Root cause: a remote BRM chassis was assigned `position.netObject = remoteChassis.name`.
+- That enabled the engine legacy emitter for a visual proxy whose name exists only on the receiving peer setup, creating legacy `netPos` traffic for remote names.
+- The fix is top-level ownership separation: remote proxies no longer emit legacy `netPos`; the local chassis keeps legacy emission disabled; custom `brm-car-pose` remains the only BRM pose envelope.
+- No networking receiver guards or core networking behavior changes are retained.

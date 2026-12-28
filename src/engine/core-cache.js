@@ -102,9 +102,21 @@ export class TextureCache {
   }
 
   async #load(path, format) {
-    const response = await fetch(path);
-    const blob = await response.blob();
-    const imageBitmap = await createImageBitmap(blob);
+    let imageBitmap;
+    try {
+      const response = await fetch(path);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const blob = await response.blob();
+      imageBitmap = await createImageBitmap(blob);
+    } catch (err) {
+      console.warn(`Texture decode failed for ${path}, using fallback:`, err);
+      const cv = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(64, 64) : document.createElement("canvas");
+      cv.width = 64; cv.height = 64;
+      const ctx = cv.getContext("2d");
+      ctx.fillStyle = "#3a4454"; ctx.fillRect(0, 0, 64, 64);
+      ctx.fillStyle = "#5c6b82"; ctx.fillRect(0, 0, 32, 32); ctx.fillRect(32, 32, 32, 32);
+      imageBitmap = await createImageBitmap(cv);
+    }
 
     const texture = this.device.createTexture({
       size: [imageBitmap.width, imageBitmap.height, 1],
@@ -133,9 +145,25 @@ export class TextureCache {
   }
 
   async #loadEnvMap(path) {
-    const response = await fetch(path);
-    const blob = await response.blob();
-    const imageBitmap = await createImageBitmap(blob);
+    let imageBitmap;
+    try {
+      const response = await fetch(path);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const blob = await response.blob();
+      imageBitmap = await createImageBitmap(blob);
+    } catch (err) {
+      console.warn(`EnvMap decode failed for ${path}, using fallback:`, err);
+      const cv = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(256, 128) : document.createElement("canvas");
+      cv.width = 256; cv.height = 128;
+      const ctx = cv.getContext("2d");
+      const grad = ctx.createLinearGradient(0, 0, 0, 128);
+      grad.addColorStop(0, "#2c5282");
+      grad.addColorStop(0.5, "#63b3ed");
+      grad.addColorStop(1, "#1a202c");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 256, 128);
+      imageBitmap = await createImageBitmap(cv);
+    }
     const width = imageBitmap.width;
     const height = imageBitmap.height;
     // Calculate mip levels for better quality

@@ -26,6 +26,7 @@ export default class MEMeshObjInstances extends MaterialsInstanced {
       this.raycast = o.raycast;
     }
     this.pointerEffect = o.pointerEffect;
+    this.effects = {};
     this.name = o.name;
     this.done = false;
     this.canvas = canvas;

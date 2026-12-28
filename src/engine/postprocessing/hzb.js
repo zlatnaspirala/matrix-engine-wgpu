@@ -3,9 +3,11 @@ import {DEPTH_BLIT_WGSL, HZB_BUILD_WGSL, SSR_PASS_WGSL} from "../../shaders/hzb/
 export class SSRPass {
   constructor(device, width, height, globalSceneUniformBuffer, mainDepthView) {
     this.device = device;
+    width = Math.max(2, Math.floor(width) || 2);
+    height = Math.max(2, Math.floor(height) || 2);
     this.width = width;
     this.height = height;
-    this.mipCount = Math.floor(Math.log2(Math.max(width, height)));
+    this.mipCount = Math.max(1, Math.floor(Math.log2(Math.max(width, height))));
     this.enabled = true;
     this._globalSceneUniformBuffer = globalSceneUniformBuffer;
     this.ssrOutputTexture = device.createTexture({

@@ -459,66 +459,6 @@ var FullscreenManager = class {
     );
   }
 };
-var PATHS = {
-  snake: (t2, CENTER = { x: 0, z: 0 }) => ({
-    x: CENTER.x + Math.sin(t2) * 20,
-    z: CENTER.z + Math.sin(t2 * 2) * 12
-  }),
-  circle: (t2, CENTER = { x: 0, z: 0 }) => ({
-    x: CENTER.x + Math.cos(t2) * 18,
-    z: CENTER.z + Math.sin(t2) * 18
-  }),
-  star: (t2, CENTER = { x: 0, z: 0 }) => {
-    const r2 = 14 + 7 * Math.cos(t2 * 5);
-    return {
-      x: CENTER.x + r2 * Math.cos(t2),
-      z: CENTER.z + r2 * Math.sin(t2)
-    };
-  },
-  infinity: (t2, CENTER = { x: 0, z: 0 }) => ({
-    x: CENTER.x + 18 * Math.cos(t2),
-    z: CENTER.z + 10 * Math.sin(t2 * 2)
-  }),
-  heart: (t2, CENTER = { x: 0, z: 0 }) => ({
-    x: CENTER.x + 13 * Math.pow(Math.sin(t2), 3),
-    z: CENTER.z - 10 * (Math.cos(t2) - 0.5 * Math.cos(2 * t2) - 0.25 * Math.cos(3 * t2) - 0.1 * Math.cos(4 * t2))
-  }),
-  rose: (t2, CENTER = { x: 0, z: 0 }) => {
-    const r2 = 16 * Math.cos(t2 * 3);
-    return {
-      x: CENTER.x + r2 * Math.cos(t2),
-      z: CENTER.z + r2 * Math.sin(t2)
-    };
-  },
-  spiral: (t2, CENTER = { x: 0, z: 0 }) => {
-    const r2 = 3 + t2 % (Math.PI * 2) * 1.2;
-    return {
-      x: CENTER.x + r2 * Math.cos(t2 * 3),
-      z: CENTER.z + r2 * Math.sin(t2 * 3)
-    };
-  },
-  letterS: (t2, CENTER = { x: 0, z: 0 }) => {
-    const phase = (t2 % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
-    if (phase < Math.PI) {
-      return {
-        x: CENTER.x + 4 * Math.cos(phase + Math.PI) + 2,
-        z: CENTER.z + 4 * Math.sin(phase) - 3
-      };
-    }
-    return {
-      x: CENTER.x + 4 * Math.cos(phase) - 2,
-      z: CENTER.z + 4 * Math.sin(phase) + 3
-    };
-  },
-  letterO: (t2, CENTER = { x: 0, z: 0 }) => ({
-    x: CENTER.x + 8 * Math.cos(t2),
-    z: CENTER.z + 11 * Math.sin(t2)
-  }),
-  wave: (t2, CENTER = { x: 0, z: 0 }) => ({
-    x: CENTER.x + t2 * 3,
-    z: CENTER.z + 7 * Math.sin(t2 * 2.5)
-  })
-};
 
 // src/me-config.js
 window.urlQ = urlQuery;
@@ -14542,6 +14482,7 @@ var MEMeshObj = class extends Materials {
       this.pointerEffect = { enabled: false };
     }
     this.pointerEffect = o2.pointerEffect;
+    this.effects = {};
     this.name = o2.name;
     this.done = false;
     this.canvas = canvas;
@@ -15752,7 +15693,8 @@ var MatrixSounds = class {
         cc++;
       }
       if (this.audios[name2 + cc]) {
-        this.audios[name2 + cc].play();
+        this.audios[name2 + cc].play().catch(() => {
+        });
       }
     } catch (err) {
       console.warn("Clone play failed:", err);
@@ -23673,6 +23615,7 @@ var MEMeshObjInstances = class extends MaterialsInstanced {
       this.raycast = o2.raycast;
     }
     this.pointerEffect = o2.pointerEffect;
+    this.effects = {};
     this.name = o2.name;
     this.done = false;
     this.canvas = canvas;
@@ -36637,6 +36580,7 @@ var ProceduralMeshObj = class extends Materials {
     this.presentationFormat = navigator.gpu.getPreferredCanvasFormat();
     this.raycast = o2.raycast || { enabled: false, radius: 2 };
     this.pointerEffect = o2.pointerEffect || { enabled: false };
+    this.effects = {};
     if (typeof o2.vertexWGSL !== "undefined") {
       this.vertexWGSL = o2.vertexWGSL;
     }
@@ -36805,7 +36749,7 @@ var ProceduralMeshObj = class extends Materials {
   }
   _setupBuffers() {
     this.context.configure({ device: this.device, format: this.presentationFormat, alphaMode: "premultiplied" });
-    const createBuffer = (data, usage = GPUBufferUsage.VERTEX) => {
+    const createBuffer = (data, usage = GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST) => {
       const buf = this.device.createBuffer({ size: data.byteLength, usage, mappedAtCreation: true });
       new data.constructor(buf.getMappedRange()).set(data);
       buf.unmap();
@@ -36828,6 +36772,12 @@ var ProceduralMeshObj = class extends Materials {
     this.vertexColorBuffer = createBuffer(vertexColors);
     this.indexCount = this.meshA.indices.length;
     this.indexBuffer = createBuffer(this.meshA.indices, GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST);
+    this._buffersReady = true;
+    if (this._pendingChunkUpload) {
+      const pending = this._pendingChunkUpload;
+      this._pendingChunkUpload = null;
+      this.updateTerrainChunkBuffers(pending);
+    }
     const dummyJoints = new Uint32Array(this.vertexCount * 4).fill(0);
     this.dummyJointsBuffer = createBuffer(dummyJoints);
     const dummyWeights = new Float32Array(this.vertexCount * 4);
@@ -37352,6 +37302,47 @@ var ProceduralMeshObj = class extends Materials {
   updateModelUniformBuffer() {
     const modelMatrix = this.getModelMatrix(this.position, this.useScale);
     this.device.queue.writeBuffer(this.modelUniformBuffer, 0, modelMatrix.buffer, modelMatrix.byteOffset, modelMatrix.byteLength);
+  }
+  updateTerrainChunkBuffers(payload) {
+    if (!payload) return;
+    if (payload.centerX !== void 0 && payload.centerZ !== void 0) {
+      const cy = payload.centerY ?? 0;
+      this.position.setPosition(payload.centerX, cy, payload.centerZ);
+      if (this._modelMatrix) {
+        mat4Impl.identity(this._modelMatrix);
+        this._modelMatrix[12] = payload.centerX;
+        this._modelMatrix[13] = cy;
+        this._modelMatrix[14] = payload.centerZ;
+        this.modelMatrix = this._modelMatrix;
+      }
+    }
+    if (payload.boundingRadius !== void 0) {
+      this.boundingSphere = { center: [0, payload.cullCenterOffsetY ?? 0, 0], radius: payload.boundingRadius };
+    }
+    if (payload.cullCenterOffsetY !== void 0) {
+      this._cullCenterOffsetY = payload.cullCenterOffsetY;
+    }
+    if (!this._buffersReady || !this.vertexBufferA) {
+      this._pendingChunkUpload = payload;
+      return;
+    }
+    if (payload.vertices) {
+      this.device.queue.writeBuffer(this.vertexBufferA, 0, payload.vertices);
+      this.device.queue.writeBuffer(this.vertexBufferB, 0, payload.vertices);
+      if (this.meshA) this.meshA.vertices = payload.vertices;
+    }
+    if (payload.normals) {
+      this.device.queue.writeBuffer(this.normalBufferA, 0, payload.normals);
+      this.device.queue.writeBuffer(this.normalBufferB, 0, payload.normals);
+      if (this.meshA) this.meshA.normals = payload.normals;
+    }
+    if (payload.vertexColors) {
+      this.device.queue.writeBuffer(this.vertexColorBuffer, 0, payload.vertexColors);
+      this.vertexColors = payload.vertexColors;
+    }
+    if (this.modelUniformBuffer) {
+      this.updateModelUniformBuffer();
+    }
   }
   updateTime(time) {
     this.time += time * this.deltaTimeAdapter;
@@ -38660,9 +38651,25 @@ var TextureCache = class {
     return promise;
   }
   async #load(path2, format) {
-    const response = await fetch(path2);
-    const blob = await response.blob();
-    const imageBitmap = await createImageBitmap(blob);
+    let imageBitmap;
+    try {
+      const response = await fetch(path2);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const blob = await response.blob();
+      imageBitmap = await createImageBitmap(blob);
+    } catch (err) {
+      console.warn(`Texture decode failed for ${path2}, using fallback:`, err);
+      const cv = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(64, 64) : document.createElement("canvas");
+      cv.width = 64;
+      cv.height = 64;
+      const ctx = cv.getContext("2d");
+      ctx.fillStyle = "#3a4454";
+      ctx.fillRect(0, 0, 64, 64);
+      ctx.fillStyle = "#5c6b82";
+      ctx.fillRect(0, 0, 32, 32);
+      ctx.fillRect(32, 32, 32, 32);
+      imageBitmap = await createImageBitmap(cv);
+    }
     const texture = this.device.createTexture({
       size: [imageBitmap.width, imageBitmap.height, 1],
       format,
@@ -38683,9 +38690,26 @@ var TextureCache = class {
     return { texture, sampler };
   }
   async #loadEnvMap(path2) {
-    const response = await fetch(path2);
-    const blob = await response.blob();
-    const imageBitmap = await createImageBitmap(blob);
+    let imageBitmap;
+    try {
+      const response = await fetch(path2);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const blob = await response.blob();
+      imageBitmap = await createImageBitmap(blob);
+    } catch (err) {
+      console.warn(`EnvMap decode failed for ${path2}, using fallback:`, err);
+      const cv = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(256, 128) : document.createElement("canvas");
+      cv.width = 256;
+      cv.height = 128;
+      const ctx = cv.getContext("2d");
+      const grad = ctx.createLinearGradient(0, 0, 0, 128);
+      grad.addColorStop(0, "#2c5282");
+      grad.addColorStop(0.5, "#63b3ed");
+      grad.addColorStop(1, "#1a202c");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 256, 128);
+      imageBitmap = await createImageBitmap(cv);
+    }
     const width = imageBitmap.width;
     const height = imageBitmap.height;
     const mipLevelCount = 1;
@@ -39914,6 +39938,17 @@ var PhysicsBridge = class {
     if (idx === void 0 || idx < 0) return;
     this._worker.postMessage({ cmd: "setKinematicTransform", count: 1, idx, x: x2, y: y2, z });
   }
+  setKinematicPose(idx, x2, y2, z, qx, qy, qz, qw = 1) {
+    const meObj = this._bodyIndexMap.get(idx);
+    if (meObj?.position?.setPosition) meObj.position.setPosition(x2, y2, z, false);
+    if (idx === void 0 || idx < 0) return;
+    if (this._physicsDrive === "AMMO" || this._physicsDrive === "CANNON") {
+      this._worker.postMessage({ cmd: "setKinematicPose", idx, x: x2, y: y2, z, qx, qy, qz, qw });
+      return;
+    }
+    this._worker.postMessage({ cmd: "setKinematicTransform", count: 1, idx, x: x2, y: y2, z });
+    this._worker.postMessage({ cmd: "setKinematicRotation", idx, x: qx, y: qy, z: qz, w: qw });
+  }
   updatePhysics() {
     this._worker.postMessage({ cmd: "step" });
   }
@@ -40047,6 +40082,26 @@ var PhysicsBridge = class {
     }).then((idx) => idx);
   }
   // Ammo, Cannon, and Jolt vehicles register chassis and wheel snapshot slots here.
+  replaceHeightfield(idx, { heightData, columns, rows, elementSize = 1, position = { x: 0, y: 0, z: 0 }, minHeight, maxHeight, friction = 1, name: name2 = "heightfield" } = {}) {
+    if (!Number.isInteger(idx) || idx < 0) return Promise.resolve(-1);
+    if (!(heightData instanceof Float32Array)) throw new TypeError("heightData must be a Float32Array");
+    return this._send("replaceHeightfield", {
+      idx,
+      pOptions: {
+        geometry: "Heightfield",
+        heightData,
+        columns,
+        rows,
+        elementSize,
+        position,
+        minHeight,
+        maxHeight,
+        friction,
+        mass: 0,
+        name: name2
+      }
+    });
+  }
   addVehicle(chassisObj, wheelObjs, pOptions) {
     return this._send("addVehicle", { pOptions }).then(({ idx, vid, wheelStart }) => {
       for (const [i, obj2] of [[idx, chassisObj], ...wheelObjs.map((w, k) => [wheelStart + k, w])]) {
@@ -40059,6 +40114,19 @@ var PhysicsBridge = class {
   }
   vehicleControl(vid, engine, steering, brake = 0) {
     this._worker.postMessage({ cmd: "vehicleControl", vid, engine, steering, brake });
+  }
+  resetVehicle(vid, position, yawDeg = 180) {
+    this._worker.postMessage({ cmd: "resetVehicle", vid, position, yawDeg });
+  }
+  applyVehicleBoost(vid, ix, iy, iz, maxSpeed = 62) {
+    this._worker.postMessage({ cmd: "applyVehicleBoost", vid, ix, iy, iz, maxSpeed });
+  }
+  addStaticBody(pOptions) {
+    return this._send("addBody", { pOptions: { ...pOptions, mass: 0 } }).then((res) => typeof res === "object" ? res.idx : res);
+  }
+  setStaticTransform(idx, x2, y2, z, yawDeg = 0) {
+    if (!Number.isInteger(idx) || idx < 0) return;
+    this._worker.postMessage({ cmd: "setStaticTransform", idx, x: x2, y: y2, z, yawDeg });
   }
   getVehicleSpeed(vid) {
     return this._send("getVehicleSpeed", { vid });
@@ -40121,7 +40189,7 @@ var PhysicsBridge = class {
     if (!snap) return;
     const STRIDE = 8;
     for (const [idx, meObj] of this._bodyIndexMap) {
-      if (!meObj.modelMatrix) continue;
+      if (!meObj.modelMatrix || meObj._isStaticTerrainChunk) continue;
       const b = idx * STRIDE;
       const x2 = snap[b], y2 = snap[b + 1], z = snap[b + 2];
       const quat = this._quatScratch;
@@ -40237,6 +40305,13 @@ var PhysicsBridge = class {
       case "isSleeping":
         this._pending.get(data.id)?.(data.isSleeping);
         this._pending.delete(data.id);
+        break;
+      case "heightfieldReplaced":
+        this._pending.get(data.id)?.(data.idx);
+        this._pending.delete(data.id);
+        break;
+      case "vehicleCrash":
+        dispatchEvent(new CustomEvent("vehicleCrash", { detail: { vid: data.vid, intensity: data.intensity ?? 0.5 } }));
         break;
     }
   }
@@ -40629,9 +40704,11 @@ fn fs(in: VertOut) -> @location(0) vec4f {
 var SSRPass = class {
   constructor(device2, width, height, globalSceneUniformBuffer, mainDepthView) {
     this.device = device2;
+    width = Math.max(2, Math.floor(width) || 2);
+    height = Math.max(2, Math.floor(height) || 2);
     this.width = width;
     this.height = height;
-    this.mipCount = Math.floor(Math.log2(Math.max(width, height)));
+    this.mipCount = Math.max(1, Math.floor(Math.log2(Math.max(width, height))));
     this.enabled = true;
     this._globalSceneUniformBuffer = globalSceneUniformBuffer;
     this.ssrOutputTexture = device2.createTexture({
@@ -41800,7 +41877,8 @@ async function GPUIndirectDraws() {
         radius = bounds.radius;
       } else {
         const matrix = mesh.modelMatrix || mesh._modelMatrix;
-        center = matrix ? [matrix[12], matrix[13], matrix[14]] : [mesh.position?.x ?? 0, mesh.position?.y ?? 0, mesh.position?.z ?? 0];
+        const offY = mesh._cullCenterOffsetY || 0;
+        center = matrix ? [matrix[12], matrix[13] + offY, matrix[14]] : [mesh.position?.x ?? 0, (mesh.position?.y ?? 0) + offY, mesh.position?.z ?? 0];
       }
       this.computeCulling.setMeshDrawCommand(drawIndex, mesh.indexCount, instanceCount);
       this.computeCulling.updateInstance(drawIndex, center, radius, drawIndex);
@@ -44919,19 +44997,19 @@ var MatrixEngineWGPU = class {
       if (this.options.fastRender && !isNaN(this.options.fastRender)) {
         this.applyCanvasSize(this.options.fastRender);
       } else if (isMobile() == true) {
-        canvas.width = isMobile() == false ? window.innerWidth : screen.availWidth;
-        canvas.height = isMobile() == false ? window.innerHeight : screen.availHeight * 0.98;
+        canvas.width = Math.max(1, Math.floor((isMobile() == false ? window.innerWidth : screen.availWidth) || 1280));
+        canvas.height = Math.max(1, Math.floor((isMobile() == false ? window.innerHeight : screen.availHeight * 0.98) || 720));
       } else if (this.options.fastRenderAlternative) {
-        canvas.width = isMobile() == false ? window.innerWidth : window.innerWidth * 0.5;
-        canvas.height = isMobile() == false ? window.innerHeight : window.innerHeight * 0.5;
+        canvas.width = Math.max(1, Math.floor((isMobile() == false ? window.innerWidth : window.innerWidth * 0.5) || 1280));
+        canvas.height = Math.max(1, Math.floor((isMobile() == false ? window.innerHeight : window.innerHeight * 0.5) || 720));
         if (isMobile() == true) canvas.style.zoom = "200%";
       } else {
-        canvas.width = isMobile() == false ? window.innerWidth : window.innerWidth;
-        canvas.height = isMobile() == false ? window.innerHeight : window.innerHeight;
+        canvas.width = Math.max(1, Math.floor((isMobile() == false ? window.innerWidth : window.innerWidth) || 1280));
+        canvas.height = Math.max(1, Math.floor((isMobile() == false ? window.innerHeight : window.innerHeight) || 720));
       }
     } else {
-      canvas.width = this.options.canvasSize.w;
-      canvas.height = this.options.canvasSize.h;
+      canvas.width = Math.max(1, Math.floor(this.options.canvasSize.w || 1280));
+      canvas.height = Math.max(1, Math.floor(this.options.canvasSize.h || 720));
     }
     target.append(canvas);
     this.submitQueue = [null];
@@ -44998,12 +45076,12 @@ var MatrixEngineWGPU = class {
         this.applyCanvasSize(this.options.fastRender);
         this.init({ canvas, callback });
         this.MEConfig.fsManager.onChange((isFS, target2) => {
-          if (isFS == false) {
+          if (isFS == false && !this.sceneTexture) {
             setTimeout(() => this.applyCanvasSize(this.options.fastRender), 100);
           }
         });
         addEventListener("run_mobile_fs", () => {
-          if (this.options.fastRender && !isNaN(this.options.fastRender)) {
+          if (this.options.fastRender && !isNaN(this.options.fastRender) && !this.sceneTexture) {
             this.applyCanvasSizeMobile(this.options.fastRender);
           }
         });
@@ -45019,7 +45097,7 @@ var MatrixEngineWGPU = class {
             this.applyCanvasSize(this.options.fastRender);
             this.init({ canvas, callback });
             this.MEConfig.fsManager.onChange((isFS, target2) => {
-              if (isFS == false) {
+              if (isFS == false && !this.sceneTexture) {
                 setTimeout(() => this.applyCanvasSize(this.options.fastRender), 100);
               }
             });
@@ -45122,16 +45200,16 @@ var MatrixEngineWGPU = class {
   applyCanvasSize(scale4) {
     const screenWidth = window.innerWidth;
     const screenHeight = window.innerHeight;
-    this.canvas.width = screenWidth * scale4;
-    this.canvas.height = screenHeight * scale4;
+    this.canvas.width = Math.max(1, (screenWidth || 1280) * scale4);
+    this.canvas.height = Math.max(1, (screenHeight || 720) * scale4);
     this.canvas.style.width = screenWidth + "px";
     this.canvas.style.height = screenHeight + "px";
   }
   applyCanvasSizeMobile(scaleX = 1, scaleY = 1) {
     const screenWidth = window.innerWidth;
     const screenHeight = window.innerHeight;
-    this.canvas.width = screenWidth * scaleX;
-    this.canvas.height = screenHeight * scaleY;
+    this.canvas.width = Math.max(1, (screenWidth || 1280) * scaleX);
+    this.canvas.height = Math.max(1, (screenHeight || 720) * scaleY);
     this.canvas.style.width = screenWidth + "px";
     this.canvas.style.height = screenHeight + "px";
   }
@@ -45278,6 +45356,8 @@ var MatrixEngineWGPU = class {
     this.fxaaPass = { enabled: false };
     this.motionBlurPass = { enabled: false };
     this.gradePass = { enabled: false };
+    if (this.canvas.width < 1) this.canvas.width = Math.max(1, window.innerWidth || 1280);
+    if (this.canvas.height < 1) this.canvas.height = Math.max(1, window.innerHeight || 720);
     this.bloomOutputTex = this.device.createTexture({
       size: [this.canvas.width, this.canvas.height],
       format: "rgba16float",
@@ -45326,7 +45406,7 @@ var MatrixEngineWGPU = class {
       `
         }),
         entryPoint: "main",
-        targets: [{ format: isMobile() == true ? "rgba8unorm" : "bgra8unorm" }]
+        targets: [{ format: this.presentationFormat }]
       }
     });
     this.createBloomBindGroup();
@@ -46501,7 +46581,7 @@ var MatrixEngineWGPU = class {
   };
   activateFXAA = () => {
     if (this.fxaaPass.enabled != true) {
-      this.fxaaPass = new FXAAPass(this.device, isMobile() == true ? "rgba8unorm" : "bgra8unorm");
+      this.fxaaPass = new FXAAPass(this.device, this.presentationFormat || (isMobile() == true ? "rgba8unorm" : "bgra8unorm"));
       this.fxaaPass.enabled = true;
     }
   };
@@ -46538,513 +46618,805 @@ var MatrixEngineWGPU = class {
   };
 };
 
-// src/engine/procedures/block-loader.js
-var DEFAULT_TEXTURE = "./res/textures/blankgray2.webp";
-var vector3 = (value, fallback = [0, 0, 0]) => {
-  if (Array.isArray(value) && value.length >= 3) {
-    return value.slice(0, 3).map((n2, i) => Number.isFinite(Number(n2)) ? Number(n2) : fallback[i]);
-  }
-  return fallback.slice();
-};
-var asPosition = ([x2, y2, z]) => ({ x: x2, y: y2, z });
-var asRotation = ([x2, y2, z]) => ({ x: x2, y: y2, z });
-function rotatedHalfExtents(half, rotationDeg) {
-  const [x2, y2, z] = rotationDeg.map((v) => v * Math.PI / 180);
-  const sx = Math.sin(x2), cx = Math.cos(x2);
-  const sy = Math.sin(y2), cy = Math.cos(y2);
-  const sz = Math.sin(z), cz = Math.cos(z);
-  const r00 = cz * cy;
-  const r01 = cz * sy * sx - sz * cx;
-  const r02 = cz * sy * cx + sz * sx;
-  const r10 = sz * cy;
-  const r11 = sz * sy * sx + cz * cx;
-  const r12 = sz * sy * cx - cz * sx;
-  const r20 = -sy;
-  const r21 = cy * sx;
-  const r22 = cy * cx;
-  return {
-    x: Math.abs(r00) * half[0] + Math.abs(r01) * half[1] + Math.abs(r02) * half[2],
-    y: Math.abs(r10) * half[0] + Math.abs(r11) * half[1] + Math.abs(r12) * half[2],
-    z: Math.abs(r20) * half[0] + Math.abs(r21) * half[1] + Math.abs(r22) * half[2]
-  };
-}
-var BlockLoader = class {
-  /**
-   * @param {object} engine MatrixEngineWGPU instance
-   * @param {object} cubeMesh Loaded cube mesh (usually meshes.cube)
-   * @param {object|null} collisionSystem CollisionSystem instance for kinematic mode
-   * @param {object} options Defaults: { mode: 'kinematic' }
-   */
-  constructor(engine, cubeMesh, collisionSystem = null, options2 = {}) {
-    if (!engine || typeof engine.addMeshObj !== "function") {
-      throw new TypeError("BlockLoader requires a MatrixEngineWGPU instance");
-    }
-    if (!cubeMesh) throw new TypeError("BlockLoader requires a loaded cube mesh");
-    this.engine = engine;
-    this.cubeMesh = cubeMesh;
-    this.collisionSystem = collisionSystem;
-    this.options = {
-      mode: "kinematic",
-      texture: DEFAULT_TEXTURE,
-      material: { type: "standard", shared: true },
-      mass: 0,
-      raycast: { enabled: true, radius: 1 },
-      pointerEffect: { enabled: false },
-      ...options2
-    };
-    this.objects = [];
-    this.collisionEntries = [];
-    this.map = null;
-  }
-  /**
-   * Load an already parsed export object.
-   * @param {object} mapData Exported JSON object or an array of volumes
-   * @param {object} options Per-load overrides: mode, texture, material, mass
-   */
-  load(mapData, options2 = {}) {
-    const settings = { ...this.options, ...options2 };
-    const mode = settings.mode || "kinematic";
-    if (mode !== "kinematic" && mode !== "physics") {
-      throw new RangeError(`Unknown BlockLoader mode "${mode}". Use "kinematic" or "physics".`);
-    }
-    if (mode === "kinematic" && !this.collisionSystem) {
-      throw new Error("Kinematic BlockLoader mode requires a CollisionSystem instance");
-    }
-    if (mode === "physics" && !this.engine.matrixPhysics) {
-      throw new Error("Physics BlockLoader mode requires an initialized physics backend (Ammo, Jolt, or Cannon)");
-    }
-    const volumes = Array.isArray(mapData) ? mapData : mapData?.volumes;
-    if (!Array.isArray(volumes)) {
-      throw new TypeError("Invalid block map: expected an array or an object with a volumes array");
-    }
-    const created = [];
-    const collisionEntries = [];
-    for (let i = 0; i < volumes.length; i++) {
-      const volume = volumes[i];
-      if (!volume || typeof volume !== "object") continue;
-      const positionArray = vector3(volume.position);
-      const rotationArray = vector3(volume.rotationDeg ?? volume.rotation);
-      const scale4 = vector3(volume.scale ?? volume.halfExtents, [1, 1, 1]).map((v) => Math.abs(v));
-      if (scale4.some((v) => v <= 0)) {
-        console.warn("[BlockLoader] Skipping block with invalid scale:", volume.name || volume.id || i);
-        continue;
-      }
-      const name2 = String(volume.name || volume.id || `block_${i}`);
-      const position = asPosition(positionArray);
-      const rotation3 = asRotation(rotationArray);
-      const category = volume.category || "solid";
-      const physicsEnabled = mode === "physics";
-      const object = this.engine.addMeshObj({
-        name: name2,
-        mesh: this.cubeMesh,
-        position,
-        rotation: rotation3,
-        rotationSpeed: { x: 0, y: 0, z: 0 },
-        scale: scale4,
-        material: settings.material,
-        texturesPaths: volume.texture ? [volume.texture] : [settings.texture],
-        raycast: settings.raycast,
-        pointerEffect: settings.pointerEffect,
-        physics: {
-          enabled: physicsEnabled,
-          geometry: "Cube",
-          mass: physicsEnabled ? settings.mass ?? 0 : 0,
-          name: name2,
-          position,
-          rotation: rotation3,
-          scale: scale4
-        }
-      });
-      created.push(object);
-      if (mode === "kinematic" && category !== "trigger" && (!settings.collisionCategories || settings.collisionCategories.includes(category))) {
-        const half = rotatedHalfExtents(scale4, rotationArray);
-        const isFloor = half.y <= Math.min(half.x, half.z) * (settings.floorAspect ?? 0.15);
-        const group = isFloor ? "floor" : category === "hazard" ? "hazard" : "walls";
-        const entry = this.collisionSystem.registerStatic(name2, position, Math.max(half.x, half.y, half.z), group, half);
-        collisionEntries.push(entry);
-      }
-    }
-    this.objects.push(...created);
-    this.collisionEntries.push(...collisionEntries);
-    this.map = mapData;
-    return {
-      objects: created,
-      collisionEntries,
-      count: created.length,
-      mode,
-      map: mapData
-    };
-  }
-  /** Fetch and load a JSON export. */
-  async loadFromURL(url, options2 = {}) {
-    if (typeof url !== "string" || !url) throw new TypeError("loadFromURL requires a URL");
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`Unable to load block map (${response.status}): ${url}`);
-    return this.load(await response.json(), options2);
-  }
-  /** Remove this loader's kinematic entries and rendered objects. */
-  dispose() {
-    if (this.collisionSystem && this.collisionEntries.length) {
-      const owned = new Set(this.collisionEntries);
-      this.collisionSystem.staticEntries = this.collisionSystem.staticEntries.filter((entry) => !owned.has(entry));
-      this.collisionSystem._staticGrid?.forEach((cell, key, grid) => {
-        const remaining = cell.filter((entry) => !owned.has(entry));
-        if (remaining.length) grid.set(key, remaining);
-        else grid.delete(key);
-      });
-    }
-    for (const object of this.objects) {
-      if (object?.name) this.engine.removeSceneObjectByName?.(object.name);
-    }
-    this.objects.length = 0;
-    this.collisionEntries.length = 0;
-    this.map = null;
-  }
-};
-var block_loader_default = BlockLoader;
-
-// src/engine/procedures/scene-map-loader.js
-var SceneMapLoader = class {
-  constructor(engine, meshes = {}, options2 = {}) {
-    if (!engine || typeof engine.addMeshObj !== "function" || typeof engine.addProceduralMeshObj !== "function") {
-      throw new TypeError("SceneMapLoader requires a MatrixEngineWGPU instance");
-    }
-    this.engine = engine;
-    this.meshes = meshes;
-    this.options = options2;
-    this.blockLoader = null;
-    this.terrainObjects = [];
-    this.blockObjects = [];
-    this.map = null;
-  }
-  async _readSource(source, label) {
-    if (source == null) return null;
-    if (typeof source === "object" && !(source instanceof URL)) return source;
-    const response = await fetch(source);
-    if (!response.ok) {
-      throw new Error(`Unable to load ${label}: ${response.status}`);
-    }
-    return response.json();
-  }
-  _normalizeScene(blockingData, terrainData) {
-    const volumes = Array.isArray(blockingData) ? blockingData : blockingData?.volumes ?? blockingData?.blocking?.volumes ?? blockingData?.blocks ?? [];
-    let terrains = [];
-    if (Array.isArray(terrainData)) {
-      terrains = terrainData;
-    } else if (Array.isArray(terrainData?.terrains)) {
-      terrains = terrainData.terrains;
-    } else if (Array.isArray(terrainData?.terrain)) {
-      terrains = terrainData.terrain;
-    } else if (Array.isArray(terrainData?.heights)) {
-      terrains = [terrainData];
-    }
-    return {
-      ...blockingData && !Array.isArray(blockingData) ? blockingData : {},
-      ...terrainData && !Array.isArray(terrainData) ? terrainData : {},
-      volumes,
-      terrains
-    };
-  }
-  /**
-   * Load a combined scene JSON or the two legacy JSON exports.
-   *
-   * @param {object} sources
-   * @param {string|URL|object} [sources.url] Combined scene JSON URL or data
-   * @param {string|URL|object} [sources.data] Already parsed combined scene
-   * @param {string|URL|object} [sources.blockingMap] Legacy blocking export
-   * @param {string|URL|object} [sources.terrain] Legacy terrain export
-   * @param {object} [sources.blockingOptions] BlockLoader options
-   * @param {object} [sources.terrainOptions] Terrain material/physics options
-   * @param {object} [sources.spawn] X/Z position used to sample initial terrain height
-   */
-  async load(sources = {}) {
-    const settings = { ...this.options, ...sources };
-    let sceneData;
-    if (settings.data) {
-      sceneData = settings.data;
-    } else if (settings.url) {
-      sceneData = await this._readSource(settings.url, "scene map JSON");
-    } else if (settings.blockingMap || settings.terrain) {
-      const [blockingData, terrainData] = await Promise.all([
-        this._readSource(settings.blockingMap, "blocking map JSON"),
-        this._readSource(settings.terrain, "terrain JSON")
-      ]);
-      sceneData = this._normalizeScene(blockingData, terrainData);
-    } else {
-      throw new TypeError("SceneMapLoader.load requires url, data, blockingMap, or terrain");
-    }
-    const scene = this._normalizeScene(sceneData, sceneData);
-    if (scene.volumes.length === 0 && scene.terrains.length === 0) {
-      throw new Error("Scene map contains neither blocking volumes nor terrains");
-    }
-    const blockingOptions = {
-      mode: "physics",
-      mass: 0,
-      ...settings.blockingOptions || {}
-    };
-    const terrainOptions = settings.terrainOptions || {};
-    const spawn = settings.spawn || { x: 0, z: -10 };
-    let spawnHeight = 0;
-    this.blockObjects = [];
-    this.terrainObjects = [];
-    this.map = scene;
-    if (scene.volumes.length > 0) {
-      if (!this.meshes.cube) {
-        throw new Error("SceneMapLoader needs meshes.cube when the scene contains blocking volumes");
-      }
-      this.blockLoader = new block_loader_default(
-        this.engine,
-        this.meshes.cube,
-        settings.collisionSystem || null
-      );
-      const blockResult = this.blockLoader.load(
-        { volumes: scene.volumes },
-        blockingOptions
-      );
-      this.blockObjects = blockResult.objects;
-    }
-    for (let i = 0; i < scene.terrains.length; i++) {
-      const terrain = scene.terrains[i];
-      const columns = Number(terrain.cols ?? Number(terrain.segmentsX) + 1);
-      const rows = Number(terrain.rows ?? Number(terrain.segmentsZ) + 1);
-      const elementSizeX = Number(terrain.cellSizeX);
-      const elementSizeZ = Number(terrain.cellSizeZ);
-      const terrainName = terrain.name || terrain.id || i;
-      if (!Number.isInteger(columns) || !Number.isInteger(rows) || columns < 2 || rows < 2 || !Array.isArray(terrain.heights) || terrain.heights.length !== columns * rows) {
-        throw new Error(`Invalid exported heightfield grid: ${terrainName}`);
-      }
-      if (!Number.isFinite(elementSizeX) || elementSizeX <= 0 || !Number.isFinite(elementSizeZ) || elementSizeZ <= 0 || Math.abs(elementSizeX - elementSizeZ) > 1e-4) {
-        throw new Error("Heightfields currently require matching positive X/Z cell sizes");
-      }
-      const rawHeightScale = Number(terrain.heightScale);
-      const heightScale = Number.isFinite(rawHeightScale) ? rawHeightScale : 1;
-      const heightData = Float32Array.from(terrain.heights, (value) => Number(value) * heightScale);
-      const vertexColorsEnabled = terrain.material?.vertexColorsEnabled !== false;
-      let vertexColors = null;
-      const exportedVertexColors = terrain.material?.vertexColors;
-      if (vertexColorsEnabled && terrain.material?.colorMode === "height-gradient-vertex-colors") {
-        const expectedCount = columns * rows;
-        if (!exportedVertexColors || exportedVertexColors.count !== expectedCount || !Array.isArray(exportedVertexColors.data) || exportedVertexColors.data.length !== expectedCount * 4) {
-          throw new Error(`Invalid terrain vertex colors for ${terrainName}: expected ${expectedCount} RGBA colors`);
-        }
-        vertexColors = Float32Array.from(exportedVertexColors.data);
-      }
-      const positionArray = terrain.position || [0, 0, 0];
-      const rotationArray = terrain.rotationDeg || [0, 0, 0];
-      const position = {
-        x: Number(positionArray[0]) || 0,
-        y: Number(positionArray[1]) || 0,
-        z: Number(positionArray[2]) || 0
-      };
-      const rotation3 = {
-        x: Number(rotationArray[0]) || 0,
-        y: Number(rotationArray[1]) || 0,
-        z: Number(rotationArray[2]) || 0
-      };
-      const exportedMaterial = terrain.material?.materialParameters || {};
-      const exportedAmbient = exportedMaterial.ambientColor || { r: 0.5, g: 0.5, b: 0.5 };
-      const materialOptions = terrainOptions.material || {};
-      const physicsOptions = terrainOptions.physics || {};
-      const elementSize = elementSizeX;
-      const terrainChunks = terrain.chunking?.enabled === true && Array.isArray(terrain.chunks) ? terrain.chunks : null;
-      if (terrainChunks?.length) {
-        for (const chunk of terrainChunks) {
-          const geometry = chunk.geometry;
-          const chunkColumns = Number(chunk.vertexDimensions?.cols ?? Number(chunk.gridCells?.x) + 1);
-          const chunkRows = Number(chunk.vertexDimensions?.rows ?? Number(chunk.gridCells?.z) + 1);
-          const chunkVertexCount = chunkColumns * chunkRows;
-          if (!geometry || !Array.isArray(geometry.positions) || geometry.positions.length !== chunkVertexCount * 3 || !Array.isArray(geometry.normals) || geometry.normals.length !== chunkVertexCount * 3 || !Array.isArray(geometry.uvs) || geometry.uvs.length !== chunkVertexCount * 2 || !Array.isArray(geometry.indices) || !Number.isInteger(chunkColumns) || !Number.isInteger(chunkRows) || chunkColumns < 2 || chunkRows < 2) {
-            throw new Error(`Invalid exported terrain chunk: ${chunk.id || terrainName}`);
-          }
-          const bounds = chunk.boundingBox;
-          const center = bounds?.center;
-          if (!Array.isArray(center) || center.length < 3) {
-            throw new Error(`Terrain chunk is missing world-space bounds: ${chunk.id || terrainName}`);
-          }
-          const chunkPosition = { x: Number(center[0]), y: 0, z: Number(center[2]) };
-          const chunkHeightData = new Float32Array(chunkVertexCount);
-          for (let vertex = 0; vertex < chunkVertexCount; vertex++) {
-            chunkHeightData[vertex] = Number(geometry.positions[vertex * 3 + 1]);
-          }
-          const halfChunkX = (chunkColumns - 1) * elementSize * 0.5;
-          const halfChunkZ = (chunkRows - 1) * elementSize * 0.5;
-          let maxAbsHeight = 0;
-          for (const height of chunkHeightData) {
-            maxAbsHeight = Math.max(maxAbsHeight, Math.abs(height));
-          }
-          const chunkRadius = Math.hypot(halfChunkX, maxAbsHeight, halfChunkZ);
-          const rawChunkColors = vertexColorsEnabled ? chunk.vertexColors?.data ?? geometry.vertexColors?.data : null;
-          const chunkColors = rawChunkColors?.length === chunkVertexCount * 4 ? Float32Array.from(rawChunkColors) : null;
-          const chunkMesh = this.engine.addProceduralMeshObj({
-            name: `scene-terrain-chunk-${chunk.id || this.terrainObjects.length}`,
-            position: chunkPosition,
-            rotation: { x: 0, y: 0, z: 0 },
-            scale: [1, 1, 1],
-            geometryA: {
-              type: "heightfield",
-              size: 1,
-              segments: chunkColumns - 1,
-              options: {
-                heightData: chunkHeightData,
-                columns: chunkColumns,
-                rows: chunkRows,
-                elementSize
-              }
-            },
-            vertexColorsEnabled,
-            vertexColors: chunkColors,
-            // An empty texture list prevents addProceduralMeshObj from injecting
-            // its default image when vertex colors are the terrain's base color.
-            // Explicit terrain texture paths still work and are multiplied by vertex colors.
-            texturesPaths: terrainOptions.texturesPaths ?? terrain.texturesPaths ?? (chunkColors ? [] : void 0),
-            material: {
-              type: "standard",
-              ...materialOptions,
-              metalness: Number(materialOptions.metalness ?? exportedMaterial.metalness ?? 1.5),
-              roughness: Number(materialOptions.roughness ?? exportedMaterial.roughness ?? 1.5),
-              ambientColor: materialOptions.ambientColor || [
-                Number(exportedAmbient.r ?? 1.5),
-                Number(exportedAmbient.g ?? 1.5),
-                Number(exportedAmbient.b ?? 1.5)
-              ]
-            },
-            physics: {
-              enabled: physicsOptions.enabled ?? terrain.physics?.enabled !== false,
-              geometry: "Heightfield",
-              heightData: chunkHeightData,
-              columns: chunkColumns,
-              rows: chunkRows,
-              elementSize,
-              mass: 0,
-              friction: Number(physicsOptions.friction ?? 0.9)
-            },
-            raycast: terrainOptions.raycast || { enabled: true, radius: 1 }
-          });
-          chunkMesh.boundingSphere = {
-            center: [0, 0, 0],
-            radius: chunkRadius
-          };
-          this.terrainObjects.push(chunkMesh);
-        }
-      } else {
-        const terrainMesh = this.engine.addProceduralMeshObj({
-          name: `scene-heightfield-${terrain.id || i}`,
-          position,
-          rotation: rotation3,
-          scale: terrainOptions.scale || [1, 1, 1],
-          geometryA: {
-            type: "heightfield",
-            size: 1,
-            segments: columns - 1,
-            options: { heightData, columns, rows, elementSize }
-          },
-          vertexColorsEnabled,
-          vertexColors,
-          // Keep the default texture for ordinary terrain, but use the neutral
-          // 1x1 white texture when vertex colors are the only color source.
-          texturesPaths: terrainOptions.texturesPaths ?? terrain.texturesPaths ?? (vertexColors ? [] : void 0),
-          material: {
-            type: "standard",
-            ...materialOptions,
-            metalness: Number(materialOptions.metalness ?? exportedMaterial.metalness ?? 1.5),
-            roughness: Number(materialOptions.roughness ?? exportedMaterial.roughness ?? 1.5),
-            ambientColor: materialOptions.ambientColor || [
-              Number(exportedAmbient.r ?? 1.5),
-              Number(exportedAmbient.g ?? 1.5),
-              Number(exportedAmbient.b ?? 1.5)
-            ]
-          },
-          physics: {
-            enabled: physicsOptions.enabled ?? terrain.physics?.enabled !== false,
-            geometry: "Heightfield",
-            heightData,
-            columns,
-            rows,
-            elementSize,
-            mass: Number(physicsOptions.mass ?? terrain.physics?.mass ?? 0),
-            friction: Number(physicsOptions.friction ?? 0.9)
-          },
-          raycast: terrainOptions.raycast || { enabled: true, radius: 1 }
-        });
-        this.terrainObjects.push(terrainMesh);
-      }
-      if (i === 0) {
-        const spawnX = Number(spawn.x) || 0;
-        const spawnZ = Number(spawn.z) || 0;
-        const sampleX = Math.max(0, Math.min(
-          columns - 1,
-          (spawnX - position.x) / elementSize + (columns - 1) * 0.5
-        ));
-        const sampleZ = Math.max(0, Math.min(
-          rows - 1,
-          (spawnZ - position.z) / elementSize + (rows - 1) * 0.5
-        ));
-        const x0 = Math.floor(sampleX), z0 = Math.floor(sampleZ);
-        const x1 = Math.min(columns - 1, x0 + 1), z1 = Math.min(rows - 1, z0 + 1);
-        const tx = sampleX - x0, tz = sampleZ - z0;
-        const h00 = heightData[z0 * columns + x0], h10 = heightData[z0 * columns + x1];
-        const h01 = heightData[z1 * columns + x0], h11 = heightData[z1 * columns + x1];
-        const h0 = h00 + (h10 - h00) * tx;
-        const h1 = h01 + (h11 - h01) * tx;
-        spawnHeight = position.y + h0 + (h1 - h0) * tz;
-      }
-    }
-    const allObjects = [...this.blockObjects, ...this.terrainObjects];
-    await Promise.all(allObjects.map((object) => object?.ready));
-    return {
-      spawnHeight,
-      terrainCount: this.terrainObjects.length,
-      blockCount: this.blockObjects.length,
-      terrainObjects: this.terrainObjects,
-      blockObjects: this.blockObjects,
-      objects: allObjects,
-      map: scene
-    };
-  }
-  dispose() {
-    this.blockLoader?.dispose();
-    for (const object of this.terrainObjects) {
-      if (object?.name) this.engine.removeSceneObjectByName?.(object.name);
-    }
-    this.blockLoader = null;
-    this.blockObjects.length = 0;
-    this.terrainObjects.length = 0;
-    this.map = null;
-  }
-};
-var scene_map_loader_default = SceneMapLoader;
-
 // examples/games/barbarian-road-machines/map-trace.js
 var ground1;
-async function loadMapTrace(raceGame, meshes) {
-  const mapLoader = new scene_map_loader_default(raceGame, meshes);
-  const mapInfo = await mapLoader.load({
-    url: new URL("./res/blocking-map/big-map.json", import.meta.url),
-    blockingOptions: {
-      mode: "physics",
-      mass: 0
-    },
-    terrainOptions: {
-      physics: {
-        friction: 0.9
+var BRM_WORLD_CONFIG = {
+  GRID_SIZE: 7,
+  HALF_GRID: 3,
+  CHUNK_CELLS: 24,
+  ELEMENT_SIZE: 6,
+  CHUNK_WORLD: 24 * 6,
+  // 144m per chunk -> 1008m x 1008m active sliding window
+  ROAD_HALF_WIDTH: 11.5,
+  SHOULDER_WIDTH: 5.5,
+  BASE_ROAD_Y: 6.5,
+  DEFAULT_CULL_RAD: 520,
+  BIOME_SPAN: 950
+};
+var BRM_BIOMES = [
+  {
+    name: "RED CANYON",
+    sky: { r: 0.24, g: 0.14, b: 0.12, a: 1 },
+    road: [0.22, 0.21, 0.22],
+    shoulder: [0.76, 0.49, 0.29],
+    low: [0.78, 0.44, 0.24],
+    mid: [0.62, 0.27, 0.16],
+    high: [0.85, 0.57, 0.36],
+    cliff: [0.42, 0.19, 0.13]
+  },
+  {
+    name: "SOLAR DUNES",
+    sky: { r: 0.28, g: 0.21, b: 0.12, a: 1 },
+    road: [0.2, 0.2, 0.23],
+    shoulder: [0.87, 0.72, 0.42],
+    low: [0.92, 0.76, 0.42],
+    mid: [0.81, 0.6, 0.28],
+    high: [0.96, 0.85, 0.58],
+    cliff: [0.58, 0.38, 0.2]
+  },
+  {
+    name: "HIGHLAND PASS",
+    sky: { r: 0.14, g: 0.22, b: 0.29, a: 1 },
+    road: [0.19, 0.2, 0.22],
+    shoulder: [0.49, 0.47, 0.37],
+    low: [0.26, 0.48, 0.23],
+    mid: [0.2, 0.37, 0.19],
+    high: [0.54, 0.56, 0.53],
+    cliff: [0.35, 0.34, 0.33]
+  },
+  {
+    name: "FROST RIDGE",
+    sky: { r: 0.13, g: 0.19, b: 0.28, a: 1 },
+    road: [0.23, 0.26, 0.31],
+    shoulder: [0.64, 0.71, 0.78],
+    low: [0.52, 0.62, 0.72],
+    mid: [0.7, 0.79, 0.88],
+    high: [0.92, 0.95, 0.99],
+    cliff: [0.34, 0.41, 0.5]
+  }
+];
+function _brmSmoothstep(edge0, edge1, x2) {
+  const t2 = Math.max(0, Math.min(1, (x2 - edge0) / (edge1 - edge0)));
+  return t2 * t2 * (3 - 2 * t2);
+}
+function _brmLerp(a, b, t2) {
+  return a + (b - a) * t2;
+}
+function _brmHash2(x2, z) {
+  const s = Math.sin(x2 * 127.1 + z * 311.7) * 43758.5453123;
+  return s - Math.floor(s);
+}
+function sampleRoadCenterX(wz) {
+  const leadIn = _brmSmoothstep(20, 140, Math.abs(wz));
+  const raw = Math.sin(wz * 44e-4) * 62 + Math.sin(wz * 19e-4 + 0.9) * 38 + Math.cos(wz * 95e-5 - 0.6) * 20 - 20 * Math.cos(-0.6);
+  return raw * leadIn;
+}
+function sampleRoadTangentYawDeg(wz) {
+  const eps = 2;
+  const x0 = sampleRoadCenterX(wz + eps);
+  const x1 = sampleRoadCenterX(wz - eps);
+  const dx = x1 - x0;
+  const dz = -2 * eps;
+  return Math.atan2(dx, dz) * (180 / Math.PI);
+}
+function sampleRoadElevation(wz) {
+  const leadIn = _brmSmoothstep(10, 120, Math.abs(wz));
+  const hills = Math.sin(wz * 68e-4) * 5.2 + Math.sin(wz * 0.0155 + 0.7) * 2.1 + Math.cos(wz * 28e-4) * 3.4 - 3.4;
+  return BRM_WORLD_CONFIG.BASE_ROAD_Y + hills * leadIn;
+}
+function getBiomeBlend(wz) {
+  const dist2 = Math.max(0, -wz);
+  const pos2 = dist2 / BRM_WORLD_CONFIG.BIOME_SPAN;
+  const idx0 = Math.floor(pos2) % BRM_BIOMES.length;
+  const idx1 = (idx0 + 1) % BRM_BIOMES.length;
+  const frac = pos2 - Math.floor(pos2);
+  const blend = _brmSmoothstep(0.68, 1, frac);
+  return { a: BRM_BIOMES[idx0], b: BRM_BIOMES[idx1], t: blend, index: idx0, name: blend > 0.5 ? BRM_BIOMES[idx1].name : BRM_BIOMES[idx0].name };
+}
+function sampleWorldHeight(wx, wz) {
+  const roadX = sampleRoadCenterX(wz);
+  const roadY = sampleRoadElevation(wz);
+  const distFromRoad = Math.abs(wx - roadX);
+  const hw = BRM_WORLD_CONFIG.ROAD_HALF_WIDTH;
+  const sw = BRM_WORLD_CONFIG.SHOULDER_WIDTH;
+  const roadBlend = _brmSmoothstep(hw, hw + sw + 22, distFromRoad);
+  const macro = Math.sin(wx * 0.012 + wz * 9e-3) * 9.5 + Math.cos(wx * 8e-3 - wz * 0.011) * 8 + Math.sin(wx * 0.021 - wz * 0.017 + 1.3) * 3.4;
+  const ridge = Math.pow(Math.abs(Math.sin(wx * 62e-4 + Math.cos(wz * 52e-4) * 1.4)), 1.6) * 20;
+  const canyonWall = _brmSmoothstep(hw + 18, hw + 135, distFromRoad) * (10 + Math.abs(Math.sin(wz * 85e-4 + wx * 4e-3)) * 24);
+  const rawOffroad = Math.max(2.2, roadY + macro * 0.85 + ridge * 0.55 + canyonWall - 3.5);
+  const camber = (1 - _brmSmoothstep(0, hw, distFromRoad)) * 0.12;
+  const h = _brmLerp(roadY + camber, rawOffroad, roadBlend);
+  return Math.max(2, h);
+}
+function sampleWorldNormal(wx, wz) {
+  const eps = 2;
+  const hL = sampleWorldHeight(wx - eps, wz);
+  const hR = sampleWorldHeight(wx + eps, wz);
+  const hD = sampleWorldHeight(wx, wz - eps);
+  const hU = sampleWorldHeight(wx, wz + eps);
+  const nx = hL - hR;
+  const ny = 2 * eps;
+  const nz = hD - hU;
+  const invLen = 1 / (Math.hypot(nx, ny, nz) || 1);
+  return [nx * invLen, ny * invLen, nz * invLen];
+}
+function sampleWorldColor(wx, wz, h, ny) {
+  const roadX = sampleRoadCenterX(wz);
+  const distFromRoad = Math.abs(wx - roadX);
+  const hw = BRM_WORLD_CONFIG.ROAD_HALF_WIDTH;
+  const sw = BRM_WORLD_CONFIG.SHOULDER_WIDTH;
+  const biome = getBiomeBlend(wz);
+  const pick = (k) => [
+    _brmLerp(biome.a[k][0], biome.b[k][0], biome.t),
+    _brmLerp(biome.a[k][1], biome.b[k][1], biome.t),
+    _brmLerp(biome.a[k][2], biome.b[k][2], biome.t)
+  ];
+  if (distFromRoad < hw) {
+    const base = pick("road");
+    const edgeFactor = _brmSmoothstep(hw - 2.6, hw - 0.6, distFromRoad);
+    const centerDash = distFromRoad < 1.9 && Math.sin(wz * 0.32) > 0.15 ? 1 : 0;
+    const grain = (_brmHash2(Math.floor(wx * 0.5), Math.floor(wz * 0.5)) - 0.5) * 0.04;
+    let r3 = base[0] + grain;
+    let g2 = base[1] + grain;
+    let b2 = base[2] + grain;
+    if (centerDash) {
+      r3 = _brmLerp(r3, 0.96, 0.85);
+      g2 = _brmLerp(g2, 0.72, 0.85);
+      b2 = _brmLerp(b2, 0.16, 0.85);
+    } else if (edgeFactor > 0.25) {
+      r3 = _brmLerp(r3, 0.92, edgeFactor * 0.7);
+      g2 = _brmLerp(g2, 0.88, edgeFactor * 0.7);
+      b2 = _brmLerp(b2, 0.8, edgeFactor * 0.7);
+    }
+    return [Math.min(1, Math.max(0.05, r3)), Math.min(1, Math.max(0.05, g2)), Math.min(1, Math.max(0.05, b2)), 1];
+  }
+  if (distFromRoad < hw + sw) {
+    const t2 = _brmSmoothstep(hw, hw + sw, distFromRoad);
+    const sh = pick("shoulder");
+    const lo2 = pick("low");
+    return [
+      _brmLerp(sh[0], lo2[0], t2),
+      _brmLerp(sh[1], lo2[1], t2),
+      _brmLerp(sh[2], lo2[2], t2),
+      1
+    ];
+  }
+  const lo = pick("low");
+  const mid = pick("mid");
+  const hi = pick("high");
+  const cliff = pick("cliff");
+  const elevT = _brmSmoothstep(6, 22, h);
+  const peakT = _brmSmoothstep(22, 46, h);
+  let r2 = _brmLerp(lo[0], mid[0], elevT);
+  let g = _brmLerp(lo[1], mid[1], elevT);
+  let b = _brmLerp(lo[2], mid[2], elevT);
+  r2 = _brmLerp(r2, hi[0], peakT);
+  g = _brmLerp(g, hi[1], peakT);
+  b = _brmLerp(b, hi[2], peakT);
+  const slopeT = _brmSmoothstep(0.92, 0.62, ny);
+  r2 = _brmLerp(r2, cliff[0], slopeT * 0.85);
+  g = _brmLerp(g, cliff[1], slopeT * 0.85);
+  b = _brmLerp(b, cliff[2], slopeT * 0.85);
+  const strata = Math.sin(h * 0.65 + wx * 0.02) * 0.045;
+  return [
+    Math.min(1, Math.max(0.04, r2 + strata)),
+    Math.min(1, Math.max(0.04, g + strata)),
+    Math.min(1, Math.max(0.04, b + strata)),
+    1
+  ];
+}
+function createProceduralTerrainTextureUrl() {
+  try {
+    const size2 = 128;
+    const canvas = document.createElement("canvas");
+    canvas.width = size2;
+    canvas.height = size2;
+    const ctx = canvas.getContext("2d");
+    const img = ctx.createImageData(size2, size2);
+    const d = img.data;
+    for (let y2 = 0; y2 < size2; y2++) {
+      for (let x2 = 0; x2 < size2; x2++) {
+        const idx = (y2 * size2 + x2) * 4;
+        const n2 = _brmHash2(x2, y2);
+        const macro = Math.sin(x2 * 0.24) * Math.cos(y2 * 0.24) * 10;
+        const v = Math.min(255, Math.max(198, Math.round(230 + (n2 - 0.5) * 34 + macro)));
+        d[idx] = v;
+        d[idx + 1] = v;
+        d[idx + 2] = Math.min(255, Math.max(195, v - 2));
+        d[idx + 3] = 255;
       }
-    },
-    spawn: { x: 0, z: -10 }
-  });
-  ground1 = mapInfo.terrainObjects[0] || null;
-  raceGame.physicsBodiesGeneratorWall(
-    "standard",
-    { x: -4.5, y: mapInfo.spawnHeight + 1, z: -10 },
-    { x: 0, y: 0, z: 0 },
-    ["./res/textures/rust.jpg"],
-    "my_set_walls",
-    "5x3",
-    true,
-    [1, 1, 1],
-    2.05,
-    1e3,
-    "ByZ"
-  );
+    }
+    ctx.putImageData(img, 0, 0);
+    return canvas.toDataURL("image/png");
+  } catch (err) {
+    return null;
+  }
+}
+function buildChunkPayload(cx, cz, reuse) {
+  const cells = BRM_WORLD_CONFIG.CHUNK_CELLS;
+  const cols = cells + 1;
+  const rows = cells + 1;
+  const elem = BRM_WORLD_CONFIG.ELEMENT_SIZE;
+  const worldSize = BRM_WORLD_CONFIG.CHUNK_WORLD;
+  const half = worldSize * 0.5;
+  const centerX = cx * worldSize;
+  const centerZ = cz * worldSize;
+  const vertCount = cols * rows;
+  const heightData = reuse?.heightData || new Float32Array(vertCount);
+  const vertices = reuse?.vertices || new Float32Array(vertCount * 3);
+  const normals = reuse?.normals || new Float32Array(vertCount * 3);
+  const vertexColors = reuse?.vertexColors || new Float32Array(vertCount * 4);
+  let minHeight = Infinity;
+  let maxHeight = -Infinity;
+  for (let iz = 0; iz < rows; iz++) {
+    const localZ = iz * elem - half;
+    const wz = centerZ + localZ;
+    for (let ix = 0; ix < cols; ix++) {
+      const localX = ix * elem - half;
+      const wx = centerX + localX;
+      const i = iz * cols + ix;
+      const h = sampleWorldHeight(wx, wz);
+      heightData[i] = h;
+      if (h < minHeight) minHeight = h;
+      if (h > maxHeight) maxHeight = h;
+      const v3 = i * 3;
+      vertices[v3] = localX;
+      vertices[v3 + 1] = h;
+      vertices[v3 + 2] = localZ;
+      const n2 = sampleWorldNormal(wx, wz);
+      normals[v3] = n2[0];
+      normals[v3 + 1] = n2[1];
+      normals[v3 + 2] = n2[2];
+      const c = sampleWorldColor(wx, wz, h, n2[1]);
+      const v4 = i * 4;
+      vertexColors[v4] = c[0];
+      vertexColors[v4 + 1] = c[1];
+      vertexColors[v4 + 2] = c[2];
+      vertexColors[v4 + 3] = c[3];
+    }
+  }
+  const midY = (minHeight + maxHeight) * 0.5;
+  const halfY = (maxHeight - minHeight) * 0.5;
+  const boundingRadius = Math.hypot(half, halfY, half) + 4;
+  return {
+    cx,
+    cz,
+    centerX,
+    centerZ,
+    centerY: 0,
+    columns: cols,
+    rows,
+    elementSize: elem,
+    heightData,
+    vertices,
+    normals,
+    vertexColors,
+    minHeight,
+    maxHeight,
+    cullCenterOffsetY: midY,
+    boundingRadius
+  };
+}
+var EndlessTerrainWorld = class {
+  constructor(engine, meshes) {
+    this.engine = engine;
+    this.meshes = meshes;
+    this.slots = [];
+    this.activeKeys = /* @__PURE__ */ new Set();
+    this.recycleQueue = [];
+    this.centerCX = 0;
+    this.centerCZ = 0;
+    this.streamedCount = 0;
+    this.visibleChunks = 0;
+    this.culledChunks = 0;
+    this.lastStatsTime = 0;
+    this.textureUrl = createProceduralTerrainTextureUrl();
+    this.props = {
+      checkpoints: [],
+      beacons: [],
+      ramps: [],
+      boostPads: []
+    };
+    this.nextCheckpointIndex = 1;
+  }
+  async init(spawnX, spawnZ) {
+    const half = BRM_WORLD_CONFIG.HALF_GRID;
+    const worldSize = BRM_WORLD_CONFIG.CHUNK_WORLD;
+    this.centerCX = Math.round(spawnX / worldSize);
+    this.centerCZ = Math.round(spawnZ / worldSize);
+    const initPromises = [];
+    for (let dz = -half; dz <= half; dz++) {
+      for (let dx = -half; dx <= half; dx++) {
+        const cx = this.centerCX + dx;
+        const cz = this.centerCZ + dz;
+        const slotIndex = this.slots.length;
+        const payload = buildChunkPayload(cx, cz);
+        const key = `${cx},${cz}`;
+        this.activeKeys.add(key);
+        const chunkMesh = this.engine.addProceduralMeshObj({
+          name: `endless-chunk-${slotIndex}`,
+          material: { type: "standard", share: true },
+          position: { x: payload.centerX, y: 0, z: payload.centerZ },
+          rotation: { x: 0, y: 0, z: 0 },
+          scale: [1, 1, 1],
+          texturesPaths: this.textureUrl ? [this.textureUrl] : [],
+          vertexColorsEnabled: true,
+          vertexColors: payload.vertexColors,
+          geometryA: {
+            type: "heightfield",
+            size: worldSize,
+            segments: BRM_WORLD_CONFIG.CHUNK_CELLS,
+            options: {
+              heightData: payload.heightData,
+              columns: payload.columns,
+              rows: payload.rows,
+              elementSize: payload.elementSize
+            }
+          },
+          primitive: {
+            topology: "triangle-list",
+            cullMode: "none",
+            frontFace: "ccw"
+          },
+          physics: { enabled: false }
+        });
+        chunkMesh._isStaticTerrainChunk = true;
+        chunkMesh._cullCenterOffsetY = payload.cullCenterOffsetY;
+        chunkMesh.boundingSphere = { center: [0, payload.cullCenterOffsetY, 0], radius: payload.boundingRadius };
+        const slot = {
+          index: slotIndex,
+          cx,
+          cz,
+          key,
+          mesh: chunkMesh,
+          bodyIdx: -1,
+          busy: false,
+          cullCenterX: payload.centerX,
+          cullCenterY: payload.cullCenterOffsetY,
+          cullCenterZ: payload.centerZ,
+          cullRadius: payload.boundingRadius,
+          buffers: {
+            heightData: payload.heightData,
+            vertices: payload.vertices,
+            normals: payload.normals,
+            vertexColors: payload.vertexColors
+          }
+        };
+        this.slots.push(slot);
+        const p = this.engine.matrixPhysics.addHeightfield({
+          heightData: payload.heightData,
+          columns: payload.columns,
+          rows: payload.rows,
+          elementSize: payload.elementSize,
+          position: { x: payload.centerX, y: 0, z: payload.centerZ },
+          minHeight: payload.minHeight,
+          maxHeight: payload.maxHeight,
+          friction: 1.05,
+          name: `endless-hf-${slotIndex}`
+        }).then((idx) => {
+          slot.bodyIdx = idx;
+        });
+        initPromises.push(p);
+      }
+    }
+    await Promise.all(initPromises);
+    ground1 = this.slots[Math.floor(this.slots.length / 2)]?.mesh || null;
+    await this._createRoadProps();
+    this.updateProps(spawnZ);
+    return {
+      spawnHeight: sampleWorldHeight(spawnX, spawnZ),
+      terrainCount: this.slots.length,
+      blockCount: 0,
+      terrainObjects: this.slots.map((s) => s.mesh),
+      blockObjects: [],
+      objects: this.slots.map((s) => s.mesh),
+      world: this
+    };
+  }
+  async _createRoadProps() {
+    const meshes = this.meshes;
+    const phys = this.engine.matrixPhysics;
+    const makeBox = (name2, scale4, tex) => this.engine.addMeshObj({
+      name: name2,
+      material: { type: "standard", share: true },
+      position: { x: 0, y: -500, z: 0 },
+      scale: scale4,
+      texturesPaths: [tex],
+      mesh: meshes.cube,
+      physics: { enabled: false }
+    });
+    const pillarTexVariants = [
+      "./res/textures/dark-rock.webp",
+      "./res/textures/metal/metal1.webp",
+      "./res/textures/metal/metal2.webp",
+      "./res/textures/rust.jpg",
+      "./res/textures/tex01.webp",
+      "./res/textures/tex02.webp"
+    ];
+    const barTexVariants = [
+      "./res/textures/red1.webp",
+      "./res/textures/wal1.webp",
+      "./res/textures/cube-g1.webp"
+    ];
+    const rampTexVariants = [
+      "./res/textures/metal/metal2.webp",
+      "./res/textures/cube-g1.webp",
+      "./res/textures/tex01.webp"
+    ];
+    const physPromises = [];
+    for (let i = 0; i < 6; i++) {
+      const pTex = pillarTexVariants[i % pillarTexVariants.length];
+      const bTex = barTexVariants[i % barTexVariants.length];
+      const leftPillar = makeBox(`cp-left-${i}`, [1.2, 8.5, 1.2], pTex);
+      const rightPillar = makeBox(`cp-right-${i}`, [1.2, 8.5, 1.2], pTex);
+      const topBar = makeBox(`cp-bar-${i}`, [13.2, 1.1, 1.1], bTex);
+      const orbL = this.engine.addMeshObj({
+        name: `cp-orb-l-${i}`,
+        material: { type: "standard", share: true },
+        position: { x: 0, y: -500, z: 0 },
+        scale: [1.5, 1.5, 1.5],
+        texturesPaths: ["./res/textures/gold-2.webp"],
+        mesh: meshes.ball,
+        physics: { enabled: false }
+      });
+      const orbR = this.engine.addMeshObj({
+        name: `cp-orb-r-${i}`,
+        material: { type: "standard", share: true },
+        position: { x: 0, y: -500, z: 0 },
+        scale: [1.5, 1.5, 1.5],
+        texturesPaths: ["./res/textures/gold-2.webp"],
+        mesh: meshes.ball,
+        physics: { enabled: false }
+      });
+      const arch = {
+        id: i + 1,
+        wz: 0,
+        passed: false,
+        leftPillar,
+        rightPillar,
+        topBar,
+        orbL,
+        orbR,
+        leftBodyIdx: -1,
+        rightBodyIdx: -1
+      };
+      this.props.checkpoints.push(arch);
+      physPromises.push(
+        phys.addStaticBody({
+          geometry: "Cube",
+          scale: [1.25, 8.5, 1.25],
+          position: { x: 0, y: -500, z: 0 },
+          rotation: { x: 0, y: 0, z: 0 },
+          friction: 0.72,
+          restitution: 0.14,
+          name: `cp-left-phys-${i}`
+        }).then((idx) => {
+          arch.leftBodyIdx = idx;
+        })
+      );
+      physPromises.push(
+        phys.addStaticBody({
+          geometry: "Cube",
+          scale: [1.25, 8.5, 1.25],
+          position: { x: 0, y: -500, z: 0 },
+          rotation: { x: 0, y: 0, z: 0 },
+          friction: 0.72,
+          restitution: 0.14,
+          name: `cp-right-phys-${i}`
+        }).then((idx) => {
+          arch.rightBodyIdx = idx;
+        })
+      );
+    }
+    for (let i = 0; i < 18; i++) {
+      const tex = i % 2 === 0 ? "./res/textures/white-metal2.webp" : "./res/textures/red1.webp";
+      this.props.beacons.push({
+        idx: i,
+        left: makeBox(`beacon-l-${i}`, [0.45, 2.6, 0.45], tex),
+        right: makeBox(`beacon-r-${i}`, [0.45, 2.6, 0.45], tex)
+      });
+    }
+    for (let i = 0; i < 4; i++) {
+      const pad = makeBox(`boost-pad-${i}`, [4.6, 0.18, 8.5], "./res/textures/matrix.png");
+      this.props.boostPads.push({
+        idx: i,
+        wz: 0,
+        wx: 0,
+        wy: 0,
+        cooldown: 0,
+        mesh: pad
+      });
+    }
+    const rampConfigs = [
+      { mesh: meshes.ramp1, scale: [3.2, 2.35, 3.4], label: "highway" },
+      { mesh: meshes.ramp2 || meshes.ramp1, scale: meshes.ramp2 ? [6.8, 2.85, 7.6] : [3.2, 2.35, 3.4], label: "kicker" }
+    ];
+    for (let i = 0; i < 5; i++) {
+      const cfg = rampConfigs[i % rampConfigs.length];
+      const rTex = rampTexVariants[i % rampTexVariants.length];
+      const ramp = this.engine.addMeshObj({
+        name: `endless-ramp-${i}`,
+        material: { type: "standard", share: true },
+        position: { x: 0, y: -500, z: 0 },
+        scale: cfg.scale,
+        texturesPaths: [rTex],
+        mesh: cfg.mesh,
+        physics: { enabled: false }
+      });
+      const rampEntry = {
+        idx: i,
+        wz: 0,
+        wx: 0,
+        wy: 0,
+        cooldown: 0,
+        mesh: ramp,
+        bodyIdx: -1
+      };
+      this.props.ramps.push(rampEntry);
+      const verts = cfg.mesh?.vertices;
+      if (verts && verts.length >= 12) {
+        physPromises.push(
+          phys.addStaticBody({
+            geometry: "ConvexHull",
+            vertices: Array.from(verts),
+            scale: cfg.scale,
+            position: { x: 0, y: -500, z: 0 },
+            rotation: { x: 0, y: 0, z: 0 },
+            friction: 0.92,
+            restitution: 0.04,
+            name: `endless-ramp-phys-${cfg.label}-${i}`
+          }).then((idx) => {
+            rampEntry.bodyIdx = idx;
+          })
+        );
+      }
+    }
+    await Promise.all(physPromises);
+  }
+  _placeArch(arch, cpIndex) {
+    const wz = -140 - (cpIndex - 1) * 180;
+    const wx = sampleRoadCenterX(wz);
+    const wy = sampleWorldHeight(wx, wz);
+    const yawDeg = sampleRoadTangentYawDeg(wz) - 180;
+    const yawRad = yawDeg * (Math.PI / 180);
+    const cosY = Math.cos(yawRad);
+    const sinY = Math.sin(yawRad);
+    const halfSpan = BRM_WORLD_CONFIG.ROAD_HALF_WIDTH + 1;
+    arch.id = cpIndex;
+    arch.wz = wz;
+    arch.passed = false;
+    const lx = wx - halfSpan * cosY;
+    const lz = wz + halfSpan * sinY;
+    const rx = wx + halfSpan * cosY;
+    const rz = wz - halfSpan * sinY;
+    arch.leftPillar.position.setPosition(lx, wy + 7.5, lz);
+    arch.leftPillar.rotation.y = yawDeg;
+    arch.rightPillar.position.setPosition(rx, wy + 7.5, rz);
+    arch.rightPillar.rotation.y = yawDeg;
+    arch.topBar.position.setPosition(wx, wy + 15.6, wz);
+    arch.topBar.rotation.y = yawDeg;
+    arch.orbL.position.setPosition(lx, wy + 16.5, lz);
+    arch.orbR.position.setPosition(rx, wy + 16.5, rz);
+    if (arch.leftBodyIdx >= 0) {
+      this.engine.matrixPhysics.setStaticTransform(arch.leftBodyIdx, lx, wy + 7.5, lz, yawDeg);
+    }
+    if (arch.rightBodyIdx >= 0) {
+      this.engine.matrixPhysics.setStaticTransform(arch.rightBodyIdx, rx, wy + 7.5, rz, yawDeg);
+    }
+  }
+  updateProps(carZ) {
+    const baseCp = Math.max(1, Math.floor(Math.max(0, -carZ - 60) / 180) + 1);
+    for (let i = 0; i < this.props.checkpoints.length; i++) {
+      const arch = this.props.checkpoints[i];
+      const targetCp = baseCp + i;
+      if (arch.id !== targetCp || arch.wz === 0) {
+        this._placeArch(arch, targetCp);
+      }
+    }
+    const baseBeacon = Math.floor((carZ + 72) / 36);
+    const edgeOffset = BRM_WORLD_CONFIG.ROAD_HALF_WIDTH + 1.4;
+    for (let i = 0; i < this.props.beacons.length; i++) {
+      const b = this.props.beacons[i];
+      const wz = (baseBeacon - i) * 36;
+      const wx = sampleRoadCenterX(wz);
+      const yawRad = (sampleRoadTangentYawDeg(wz) - 180) * (Math.PI / 180);
+      const cosY = Math.cos(yawRad);
+      const sinY = Math.sin(yawRad);
+      const lx = wx - edgeOffset * cosY;
+      const lz = wz + edgeOffset * sinY;
+      const rx = wx + edgeOffset * cosY;
+      const rz = wz - edgeOffset * sinY;
+      b.left.position.setPosition(lx, sampleWorldHeight(lx, lz) + 2.2, lz);
+      b.right.position.setPosition(rx, sampleWorldHeight(rx, rz) + 2.2, rz);
+    }
+    const basePad = Math.max(0, Math.floor(Math.max(0, -carZ - 40) / 210));
+    for (let i = 0; i < this.props.boostPads.length; i++) {
+      const pad = this.props.boostPads[i];
+      const slotId = basePad + i;
+      const wz = -105 - slotId * 210;
+      if (Math.abs(pad.wz - wz) > 1) {
+        const laneShift = (slotId % 3 - 1) * 4.5;
+        const wx = sampleRoadCenterX(wz) + laneShift;
+        const wy = sampleWorldHeight(wx, wz);
+        pad.wz = wz;
+        pad.wx = wx;
+        pad.wy = wy;
+        pad.cooldown = 0;
+        pad.mesh.position.setPosition(wx, wy + 0.16, wz);
+        pad.mesh.rotation.y = sampleRoadTangentYawDeg(wz) - 180;
+      }
+      if (pad.cooldown > 0) pad.cooldown -= 1;
+    }
+    const baseRamp = Math.max(0, Math.floor(Math.max(0, -carZ - 50) / 240));
+    for (let i = 0; i < this.props.ramps.length; i++) {
+      const r2 = this.props.ramps[i];
+      const slotId = baseRamp + i;
+      const wz = -160 - slotId * 240;
+      if (Math.abs(r2.wz - wz) > 1) {
+        const laneShift = slotId % 2 === 0 ? -3 : 3;
+        const wx = sampleRoadCenterX(wz) + laneShift;
+        const wy = sampleWorldHeight(wx, wz);
+        const yawDeg = sampleRoadTangentYawDeg(wz) - 180;
+        r2.wz = wz;
+        r2.wx = wx;
+        r2.wy = wy;
+        r2.cooldown = 0;
+        r2.mesh.position.setPosition(wx, wy - 0.1, wz);
+        r2.mesh.rotation.y = yawDeg;
+        if (r2.bodyIdx >= 0) {
+          this.engine.matrixPhysics.setStaticTransform(r2.bodyIdx, wx, wy - 0.1, wz, yawDeg);
+        }
+      }
+      if (r2.cooldown > 0) r2.cooldown -= 1;
+    }
+  }
+  streamAround(carX, carZ) {
+    const worldSize = BRM_WORLD_CONFIG.CHUNK_WORLD;
+    const half = BRM_WORLD_CONFIG.HALF_GRID;
+    const newCX = Math.round(carX / worldSize);
+    const newCZ = Math.round(carZ / worldSize);
+    if (newCX !== this.centerCX || newCZ !== this.centerCZ) {
+      this.centerCX = newCX;
+      this.centerCZ = newCZ;
+      const desiredKeys = /* @__PURE__ */ new Set();
+      const missingCoords = [];
+      for (let dz = -half; dz <= half; dz++) {
+        for (let dx = -half; dx <= half; dx++) {
+          const cx = newCX + dx;
+          const cz = newCZ + dz;
+          const key = `${cx},${cz}`;
+          desiredKeys.add(key);
+          if (!this.activeKeys.has(key)) {
+            missingCoords.push({
+              cx,
+              cz,
+              key,
+              distSq: (cx * worldSize - carX) ** 2 + (cz * worldSize - carZ) ** 2
+            });
+          }
+        }
+      }
+      missingCoords.sort((a, b) => a.distSq - b.distSq);
+      const freeSlots = [];
+      for (const slot of this.slots) {
+        if (!desiredKeys.has(slot.key) && !slot.busy) {
+          freeSlots.push(slot);
+        }
+      }
+      const pendingTargets = new Set(this.recycleQueue.map((j) => j.targetKey));
+      for (const target of missingCoords) {
+        if (pendingTargets.has(target.key)) continue;
+        const slot = freeSlots.pop();
+        if (!slot) break;
+        this.recycleQueue.push({
+          slot,
+          targetCX: target.cx,
+          targetCZ: target.cz,
+          targetKey: target.key
+        });
+        pendingTargets.add(target.key);
+      }
+    }
+    let processed = 0;
+    while (processed < 2 && this.recycleQueue.length > 0) {
+      const job = this.recycleQueue.shift();
+      const { slot, targetCX, targetCZ, targetKey } = job;
+      if (slot.busy || slot.bodyIdx < 0) continue;
+      if (this.activeKeys.has(targetKey)) continue;
+      slot.busy = true;
+      const oldKey = slot.key;
+      this.activeKeys.delete(oldKey);
+      this.activeKeys.add(targetKey);
+      slot.cx = targetCX;
+      slot.cz = targetCZ;
+      slot.key = targetKey;
+      const payload = buildChunkPayload(targetCX, targetCZ, slot.buffers);
+      slot.cullCenterX = payload.centerX;
+      slot.cullCenterY = payload.cullCenterOffsetY;
+      slot.cullCenterZ = payload.centerZ;
+      slot.cullRadius = payload.boundingRadius;
+      slot.mesh.updateTerrainChunkBuffers(payload);
+      this.engine.matrixPhysics.replaceHeightfield(slot.bodyIdx, {
+        heightData: payload.heightData,
+        columns: payload.columns,
+        rows: payload.rows,
+        elementSize: payload.elementSize,
+        position: { x: payload.centerX, y: 0, z: payload.centerZ },
+        minHeight: payload.minHeight,
+        maxHeight: payload.maxHeight,
+        friction: 1.05,
+        name: `endless-hf-${slot.index}`
+      }).finally(() => {
+        slot.busy = false;
+      });
+      this.streamedCount++;
+      processed++;
+    }
+  }
+  updateCullingStats(camera, maxDistance) {
+    const now = performance.now();
+    if (now - this.lastStatsTime < 120) return;
+    this.lastStatsTime = now;
+    if (!camera || !camera.view || !camera.projectionMatrix) return;
+    const vm = camera.view;
+    const pm = camera.projectionMatrix;
+    const cp = camera.position;
+    let visible = 0;
+    for (let i = 0; i < this.slots.length; i++) {
+      const s = this.slots[i];
+      const dx = s.cullCenterX - cp[0];
+      const dy = s.cullCenterY - cp[1];
+      const dz = s.cullCenterZ - cp[2];
+      const dist2 = Math.hypot(dx, dy, dz);
+      if (dist2 - s.cullRadius >= maxDistance) continue;
+      const vx = vm[0] * s.cullCenterX + vm[4] * s.cullCenterY + vm[8] * s.cullCenterZ + vm[12];
+      const vy = vm[1] * s.cullCenterX + vm[5] * s.cullCenterY + vm[9] * s.cullCenterZ + vm[13];
+      const vz = vm[2] * s.cullCenterX + vm[6] * s.cullCenterY + vm[10] * s.cullCenterZ + vm[14];
+      const cx = pm[0] * vx + pm[4] * vy + pm[8] * vz + pm[12];
+      const cy = pm[1] * vx + pm[5] * vy + pm[9] * vz + pm[13];
+      const cz = pm[2] * vx + pm[6] * vy + pm[10] * vz + pm[14];
+      const cw = pm[3] * vx + pm[7] * vy + pm[11] * vz + pm[15];
+      if (cw <= s.cullRadius) {
+        visible++;
+        continue;
+      }
+      const invW = 1 / Math.max(cw, 1e-4);
+      const nx = cx * invW;
+      const ny = cy * invW;
+      const nz = cz * invW;
+      const mx = s.cullRadius * Math.abs(pm[0]) * invW;
+      const my = s.cullRadius * Math.abs(pm[5]) * invW;
+      const mz = s.cullRadius * invW;
+      if (nx >= -1 - mx && nx <= 1 + mx && ny >= -1 - my && ny <= 1 + my && nz >= -mz && nz <= 1 + mz) {
+        visible++;
+      }
+    }
+    this.visibleChunks = visible;
+    this.culledChunks = this.slots.length - visible;
+  }
+};
+async function loadMapTrace(raceGame, meshes) {
+  const spawnX = sampleRoadCenterX(-10);
+  const spawnZ = -10;
+  const world = new EndlessTerrainWorld(raceGame, meshes);
+  const mapInfo = await world.init(spawnX, spawnZ);
+  try {
+    raceGame.physicsBodiesGeneratorWall(
+      "standard",
+      { x: spawnX - 9, y: mapInfo.spawnHeight + 1.2, z: -26 },
+      { x: 0, y: 0, z: 0 },
+      ["./res/textures/rust.jpg"],
+      "my_set_walls",
+      "4x2",
+      true,
+      [1, 1, 1],
+      2.05,
+      650,
+      "ByZ"
+    );
+  } catch (err) {
+    console.warn("Optional starter wall skipped:", err);
+  }
   return mapInfo;
 }
 
@@ -48127,11 +48499,25 @@ function activatePhysicsReplication(engine, net, options2 = {}) {
   const lastSequence = /* @__PURE__ */ new Map();
   const inFlight = /* @__PURE__ */ new Set();
   const visualTargets = /* @__PURE__ */ new Map();
+  const maxInputMagnitude = Number.isFinite(options2.maxInputMagnitude) && options2.maxInputMagnitude > 0 ? options2.maxInputMagnitude : 25e3;
   let visualUpdater = null;
   let timer = null;
   let started = false;
   let disposed = false;
   let sequence = 0;
+  const sanitizeVector = (raw, maxMag) => {
+    const x2 = Number(raw?.x ?? 0);
+    const y2 = Number(raw?.y ?? 0);
+    const z = Number(raw?.z ?? 0);
+    if (![x2, y2, z].every(Number.isFinite)) return null;
+    const mag = Math.hypot(x2, y2, z);
+    if (mag === 0) return null;
+    if (mag > maxMag) {
+      const s = maxMag / mag;
+      return { x: x2 * s, y: y2 * s, z: z * s };
+    }
+    return { x: x2, y: y2, z };
+  };
   const physics = () => engine?.matrixPhysics;
   const peerId = () => String(net?.id || "");
   const bodyKey = (name2, remoteName) => [String(name2), String(remoteName)].sort().join("|");
@@ -48218,16 +48604,22 @@ function activatePhysicsReplication(engine, net, options2 = {}) {
         }
         return;
       }
-      p2.setKinematicTransform?.(body2.idx, pos2.x, pos2.y, pos2.z);
-      p2.setKinematicRotation?.(body2.idx, q.x, q.y, q.z, q.w);
+      if (typeof p2.setKinematicPose === "function") {
+        p2.setKinematicPose(body2.idx, pos2.x, pos2.y, pos2.z, q.x, q.y, q.z, q.w);
+      } else {
+        p2.setKinematicTransform?.(body2.idx, pos2.x, pos2.y, pos2.z);
+        p2.setKinematicRotation?.(body2.idx, q.x, q.y, q.z, q.w);
+      }
       return;
     }
     if (message.type === inputMessageType) {
       if (message.ownerPeerId !== peerId() || !message.targetName) return;
       const target = findBody(message.targetName);
       if (!target || ownerFor(target.object) !== peerId()) return;
-      if (message.action === "impulse") p2.applyImpulse?.(target.idx, message.vector || {});
-      else if (message.action === "torque") p2.applyTorque?.(target.idx, message.vector || {});
+      const v = sanitizeVector(message.vector, maxInputMagnitude);
+      if (!v) return;
+      if (message.action === "impulse") p2.applyImpulse?.(target.idx, v);
+      else if (message.action === "torque") p2.applyTorque?.(target.idx, v);
     }
   };
   const publish = async () => {
@@ -48289,13 +48681,15 @@ function activatePhysicsReplication(engine, net, options2 = {}) {
     const remoteName = remoteNameFor(object, peerId());
     const owner = ownerFor(object, peerId());
     if (!object || !remoteName || !owner || owner === peerId()) return false;
+    const clean = sanitizeVector(vector, maxInputMagnitude);
+    if (!clean) return true;
     sendTo({
       type: inputMessageType,
       room: net.sessionName,
       ownerPeerId: owner,
       targetName: remoteName,
       action,
-      vector,
+      vector: clean,
       seq: ++sequence
     }, owner);
     return true;
@@ -48351,6 +48745,10 @@ function activatePhysicsReplication(engine, net, options2 = {}) {
     clearRemoteObject(remoteName) {
       if (typeof remoteName === "string" && remoteName) {
         visualTargets.delete(remoteName);
+        const suffix = "|" + remoteName;
+        for (const key of lastSequence.keys()) {
+          if (key.endsWith(suffix)) lastSequence.delete(key);
+        }
       }
     },
     dispose() {
@@ -48375,160 +48773,763 @@ function activatePhysicsReplication(engine, net, options2 = {}) {
 
 // examples/games/barbarian-road-machines/brm.js
 var multiplayerQuery = new URLSearchParams(window.location.search);
+var multiplayerIsLocal = ["localhost", "127.0.0.1"].includes(location.hostname);
 var multiplayerDefaults = {
   room: multiplayerQuery.get("room") || "barbarian-road-machines",
-  // signalingUrl: multiplayerQuery.get('signal') || `${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.hostname}:2020`
-  signalingUrl: multiplayerQuery.get("signal") || `${location.protocol === "https:" ? "wss:" : "ws:"}//127.0.0.1:2020`
+  signalingUrl: multiplayerQuery.get("signal") || (multiplayerIsLocal ? `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.hostname}:2020` : `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/signal`)
 };
 var racegame = function() {
-  console.log("RACE ");
+  if (!navigator.gpu) {
+    const ld = document.getElementById("hud-loading");
+    if (ld) {
+      ld.innerHTML = '<h1>WebGPU Required</h1><p style="max-width:340px;padding:0 16px;text-align:center;">This browser does not expose WebGPU yet. Open on Chrome/Edge for Android or a WebGPU-enabled mobile browser.</p>';
+    }
+    return;
+  }
+  const isCompactMobile = isMobile() || Math.min(window.innerWidth || 1280, window.innerHeight || 720) <= 820;
+  const CULL_PRESETS = [360, 520, 760];
+  let cullPresetIdx = isCompactMobile ? 0 : 1;
+  const CAMERA_MODES = [
+    { name: "CHASE", dist: 10.5, height: 5.2, pitch: -0.22 },
+    { name: "PANORAMA", dist: 24, height: 14.5, pitch: -0.44 },
+    { name: "HOOD", dist: -0.8, height: 2.1, pitch: -0.05 }
+  ];
+  let cameraModeIdx = 0;
   const raceGame = new MatrixEngineWGPU({
     canvasSize: "fullscreen",
-    // useJolt: true,
-    // useCannon: true,
     useAmmo: true,
-    fastRender: 0.9,
+    fastRender: isCompactMobile ? 0.72 : 0.9,
     MAX_SPOTLIGHTS: 2,
-    GPUCullingRad: 1510,
+    GPUCullingRad: CULL_PRESETS[cullPresetIdx],
     render: "GPUInstancedDraw",
     MAX_BONES: 0,
-    mainCameraParams: { noEvent: false, type: "WASD", responseCoef: 1e3, usePointerEvents: false },
-    clearColor: { r: 0, g: 0, b: 0, a: 1 }
+    mainCameraParams: { noEvents: true, type: "WASD", responseCoef: 1e3, usePointerEvents: false },
+    clearColor: { r: 0.24, g: 0.14, b: 0.12, a: 1 }
   }, () => {
-    MobileDOM.addButton("RESTART", async () => {
-    }, () => {
-    }, { left: "80", bottom: "50" });
-    raceGame.matrixSounds.createAudio("music", "res/audios/hyperball_pursuit.mp3", 1);
+    const hud = {
+      speed: document.getElementById("hud-speed"),
+      dist: document.getElementById("hud-dist"),
+      cp: document.getElementById("hud-cp"),
+      score: document.getElementById("hud-score"),
+      biome: document.getElementById("hud-biome"),
+      chunks: document.getElementById("hud-chunks"),
+      streamed: document.getElementById("hud-streamed"),
+      nitroFill: document.getElementById("hud-nitro-fill"),
+      nitroLabel: document.getElementById("hud-nitro-label"),
+      banner: document.getElementById("hud-banner"),
+      cullBtn: document.getElementById("hud-cull-btn"),
+      camBtn: document.getElementById("hud-cam-btn"),
+      muteBtn: document.getElementById("hud-mute-btn"),
+      trackBtn: document.getElementById("hud-track-btn"),
+      fsBtn: document.getElementById("hud-fs-btn"),
+      resetBtn: document.getElementById("hud-reset-btn"),
+      autoBtn: document.getElementById("hud-auto-btn"),
+      loading: document.getElementById("hud-loading")
+    };
+    if (hud.cullBtn) hud.cullBtn.textContent = `CULL: ${CULL_PRESETS[cullPresetIdx]}m`;
+    let bannerTimer = 0;
+    const showBanner = (text, ms = 1800) => {
+      if (!hud.banner) return;
+      hud.banner.textContent = text;
+      hud.banner.classList.add("show");
+      clearTimeout(bannerTimer);
+      bannerTimer = setTimeout(() => hud.banner?.classList.remove("show"), ms);
+    };
+    const testAudio = document.createElement("audio");
+    const carExt = testAudio.canPlayType('audio/ogg; codecs="vorbis"') ? "ogg" : "mp4";
+    const musicTracks = [
+      { name: "HIGH TORQUE", src: "res/audios/gemini-src/high_torque.mp3" },
+      { name: "HYPERBALL PURSUIT", src: "res/audios/hyperball_pursuit.mp3" },
+      { name: "FEEL", src: "res/audios/feel.mp3" }
+    ];
+    let musicTrackIdx = 0;
+    raceGame.matrixSounds.createAudio("music", musicTracks[0].src, 0);
+    raceGame.matrixSounds.createAudio("engineIdle", `res/audios/car/car_idle_loop.${carExt}`, 0);
+    raceGame.matrixSounds.createAudio("engineMid", `res/audios/car/car_mid_loop.${carExt}`, 0);
+    raceGame.matrixSounds.createAudio("crash", `res/audios/car/crash_car_01.${carExt}`, 2);
+    raceGame.matrixSounds.createAudio("startLights", `res/audios/car/start_lights.${carExt}`, 0);
     raceGame.matrixSounds.createAudio("push", "res/audios/push.mp3", 1);
-    raceGame.matrixSounds.audios.music.volume = 0.05;
-    raceGame.matrixSounds.audios.music.loop = true;
-    raceGame.matrixSounds.audios.push.volume = 1;
-    raceGame.matrixSounds.play("music");
+    raceGame.matrixSounds.createAudio("checkpoint", "res/audios/start.mp3", 1);
+    const snd = raceGame.matrixSounds.audios;
+    if (snd.music) {
+      snd.music.volume = 0.36;
+      snd.music.loop = true;
+    }
+    if (snd.engineIdle) {
+      snd.engineIdle.volume = 0.22;
+      snd.engineIdle.loop = true;
+    }
+    if (snd.engineMid) {
+      snd.engineMid.volume = 0;
+      snd.engineMid.loop = true;
+    }
+    if (snd.crash) {
+      snd.crash.volume = 0.68;
+    }
+    if (snd.startLights) {
+      snd.startLights.volume = 0.48;
+    }
+    if (snd.push) {
+      snd.push.volume = 0.55;
+    }
+    if (snd.checkpoint) {
+      snd.checkpoint.volume = 0.48;
+    }
+    let audioUnlocked = false;
+    let muted = false;
+    const playLoopingAudio = () => {
+      if (muted) return;
+      ["music", "engineIdle", "engineMid"].forEach((key) => {
+        const el2 = snd[key];
+        if (el2 && el2.paused) el2.play().catch(() => {
+        });
+      });
+    };
+    const pauseLoopingAudio = () => {
+      ["music", "engineIdle", "engineMid"].forEach((key) => {
+        const el2 = snd[key];
+        if (el2 && !el2.paused) el2.pause();
+      });
+    };
+    const unlockAudio = () => {
+      if (audioUnlocked) return;
+      audioUnlocked = true;
+      if (!muted) {
+        playLoopingAudio();
+        raceGame.matrixSounds.play("startLights");
+      }
+    };
+    addEventListener("pointerdown", unlockAudio, { once: true });
+    addEventListener("keydown", unlockAudio, { once: true });
+    const setMuted = (value) => {
+      muted = value;
+      raceGame.matrixSounds.enabled = !muted;
+      if (muted) {
+        pauseLoopingAudio();
+      } else {
+        playLoopingAudio();
+      }
+      if (hud.muteBtn) hud.muteBtn.textContent = muted ? "SOUND: OFF" : "SOUND: ON";
+    };
+    const nextMusicTrack = () => {
+      musicTrackIdx = (musicTrackIdx + 1) % musicTracks.length;
+      const track = musicTracks[musicTrackIdx];
+      if (snd.music) {
+        snd.music.src = track.src;
+        snd.music.currentTime = 0;
+        if (!muted && audioUnlocked) snd.music.play().catch(() => {
+        });
+      }
+      showBanner(`TRACK: ${track.name}`, 1200);
+    };
     addRaycastsListener();
     raceGame.addLight();
-    raceGame.activateSunFlare();
+    raceGame.addLight();
+    try {
+      raceGame.activateSunFlare({ intensity: 0.52 });
+    } catch (_) {
+    }
     let prevent = false;
     addEventListener("PhysicsReady", () => {
-      if (prevent == true) return;
+      if (prevent === true) return;
       prevent = true;
       downloadMeshes({
         cube: "./res/meshes/blender/cube.obj",
         ball: "./res/meshes/shapes/sphere.obj",
         wheel: "./res/meshes/obj/4wdtire.obj",
         vehicle: "./res/meshes/obj/vehicle.obj",
-        ramp1: "./res/meshes/env/ramp-jumpers/jumper2.obj"
+        ramp1: "./res/meshes/env/ramp-jumpers/jumper2.obj",
+        ramp2: "./res/meshes/env/ramp-jumpers/jumper1.obj"
       }, onMeshesLoaded, { scale: [1, 1, 1] });
     });
     async function onMeshesLoaded(meshes) {
       const mapInfo = await loadMapTrace(raceGame, meshes);
-      const vehicleSpawnY = mapInfo.spawnHeight + 5.2;
-      const ramp1 = raceGame.addMeshObj({
-        material: { type: "standard", share: true },
-        position: { x: 4.5, y: 21, z: -46 },
-        scale: [1, 1, 1],
-        texturesPaths: ["./res/textures/blankgray2.webp"],
-        name: "ramp1",
-        mesh: meshes.ramp1,
-        physics: {
-          enabled: true,
-          mass: 111,
-          geometry: "ConvexHull",
-          vertices: meshes.ramp1.vertices
-        }
-      });
+      const world = mapInfo.world;
+      const startX = sampleRoadCenterX(-10);
+      const startZ = -10;
+      const vehicleSpawnY = mapInfo.spawnHeight + 3.4;
+      if (hud.loading) {
+        hud.loading.style.opacity = "0";
+        setTimeout(() => hud.loading?.remove(), 350);
+      }
+      showBanner("ENDLESS HIGHWAY ONLINE \u2014 DRIVE!");
       const chassis = raceGame.addMeshObj({
-        position: { x: 0, y: vehicleSpawnY - 1, z: -10 },
+        position: { x: startX, y: vehicleSpawnY - 1, z: startZ },
         scale: [2, 2, 2],
         texturesPaths: ["./res/textures/rust.jpg"],
         name: "cannon-car-chassis",
         mesh: meshes.vehicle,
         physics: { enabled: false }
       });
-      const wheelMeshes = [0, 1, 2, 3].map((i) => raceGame.addMeshObj({
-        position: { x: 0, y: vehicleSpawnY - 0.7, z: -10 },
-        scale: [0.2, 0.2, 0.2],
-        texturesPaths: ["./res/textures/gold-1.webp"],
-        name: "cannon-car-wheel-" + i,
-        mesh: meshes.wheel,
-        physics: { enabled: false }
-      }));
+      const wheelMeshes = [0, 1, 2, 3].map((i) => {
+        const w = raceGame.addMeshObj({
+          position: { x: startX, y: vehicleSpawnY - 0.7, z: startZ },
+          scale: [0.22, 0.22, 0.22],
+          texturesPaths: ["./res/textures/dark-rock.webp"],
+          name: "cannon-car-wheel-" + i,
+          mesh: meshes.wheel,
+          physics: { enabled: false }
+        });
+        if (typeof w.setupMaterialPBR === "function") {
+          w.setupMaterialPBR([0.04, 0.04, 0.05, 1], 0.35, 0.72);
+        } else if (typeof w.material?.setupMaterialPBR === "function") {
+          w.material.setupMaterialPBR([0.04, 0.04, 0.05, 1], 0.35, 0.72);
+        }
+        return w;
+      });
       const vehicleId = await raceGame.matrixPhysics.addVehicle(chassis, wheelMeshes, {
         name: "car",
-        position: { x: 0, y: vehicleSpawnY, z: -10 },
-        rotation: { x: 0, y: 180, z: 0 },
+        position: { x: startX, y: vehicleSpawnY, z: startZ },
+        rotation: { x: 0, y: sampleRoadTangentYawDeg(startZ), z: 0 },
         scale: [2, 1, 3],
-        mass: 500,
-        // 180,
-        friction: 0.5,
+        mass: 1150,
+        friction: 0.78,
         vehicle: {
-          wheelRadius: 0.9,
-          suspensionRestLength: 0.6,
+          wheelRadius: 0.92,
+          suspensionRestLength: 0.68,
           wheelConnectionY: -0.5,
-          suspensionStiffness: 30,
-          frictionSlip: 15,
-          rollInfluence: 1e-3
+          suspensionStiffness: 34,
+          dampingCompression: 5.2,
+          dampingRelaxation: 3.4,
+          frictionSlip: 16,
+          rollInfluence: 0.015,
+          linearDamping: 0.08,
+          angularDamping: 0.76,
+          restitution: 0.04,
+          maxAngularSpeed: 2.4,
+          spinDamping: 0.88
         }
       });
+      const keys = /* @__PURE__ */ new Set();
+      let nitro = 100;
+      let score = 0;
+      let checkpointsPassed = 0;
+      let maxDist = 0;
+      let combo = 1;
+      let lastSpeedKmh = 0;
+      let lastCarX = startX;
+      let lastCarZ = startZ;
+      let lastSampleTime = performance.now();
+      let dirX = 0;
+      let dirZ = -1;
+      let lastEngine = 0;
+      let lastSteering = 0;
+      let lastBrake = 0;
+      let boostSoundCooldown = 0;
+      let hasSyncedAboveGround = false;
+      let belowGroundFrames = 0;
+      let lastAutoResetMs = 0;
+      const resetCar = (toOrigin = false) => {
+        const rz = toOrigin ? -10 : Math.min(-10, chassis.position.z);
+        const rx = sampleRoadCenterX(rz);
+        const ry = sampleWorldHeight(rx, rz) + 3.2;
+        const yawDeg = sampleRoadTangentYawDeg(rz);
+        raceGame.matrixPhysics.resetVehicle(vehicleId, { x: rx, y: ry, z: rz }, yawDeg);
+        if (chassis.position && typeof chassis.position.setPosition === "function") {
+          chassis.position.setPosition(rx, ry, rz);
+        }
+        lastCarX = rx;
+        lastCarZ = rz;
+        belowGroundFrames = 0;
+        lastAutoResetMs = performance.now();
+        if (toOrigin) {
+          nitro = 100;
+          score = 0;
+          checkpointsPassed = 0;
+          maxDist = 0;
+          combo = 1;
+          world.props.checkpoints.forEach((cp) => {
+            cp.id = -1;
+            cp.wz = 0;
+            cp.passed = false;
+          });
+          if (!muted && audioUnlocked) raceGame.matrixSounds.play("startLights");
+          showBanner("RUN RESTARTED");
+        } else {
+          showBanner("RECOVERED TO ROAD");
+        }
+      };
+      let lastCrashSoundMs = 0;
+      const onVehicleCrash = (e) => {
+        if (muted || !audioUnlocked || e.detail?.vid !== vehicleId) return;
+        const now = performance.now();
+        if (now - lastCrashSoundMs < 420) return;
+        lastCrashSoundMs = now;
+        const intensity = Math.max(0.25, Math.min(1, Number(e.detail?.intensity) || 0.6));
+        if (snd.crash) snd.crash.volume = 0.25 + intensity * 0.55;
+        raceGame.matrixSounds.play("crash");
+      };
+      addEventListener("vehicleCrash", onVehicleCrash);
+      const cycleCullDistance = () => {
+        cullPresetIdx = (cullPresetIdx + 1) % CULL_PRESETS.length;
+        raceGame.GPUCullingRad = CULL_PRESETS[cullPresetIdx];
+        if (hud.cullBtn) hud.cullBtn.textContent = `CULL: ${raceGame.GPUCullingRad}m`;
+        showBanner(`GPU CULL RANGE: ${raceGame.GPUCullingRad}m`, 1100);
+      };
+      const cycleCamera = () => {
+        cameraModeIdx = (cameraModeIdx + 1) % CAMERA_MODES.length;
+        const mode = CAMERA_MODES[cameraModeIdx];
+        if (hud.camBtn) hud.camBtn.textContent = `CAM: ${mode.name}`;
+        showBanner(`CAMERA: ${mode.name}`, 900);
+      };
+      let motionBlurScale = 1;
+      let motionBlurUserEnabled = true;
+      const onKeyDown = (e) => {
+        if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
+          e.preventDefault();
+        }
+        keys.add(e.code);
+        if (e.repeat) return;
+        if (e.code === "KeyR") resetCar(e.shiftKey);
+        if (e.code === "KeyC") cycleCamera();
+        if (e.code === "KeyV") cycleCullDistance();
+        if (e.code === "KeyM") setMuted(!muted);
+        if (e.code === "KeyN") nextMusicTrack();
+        if (e.code === "KeyG") toggleGraphicsPanel();
+      };
+      const onKeyUp = (e) => keys.delete(e.code);
+      addEventListener("keydown", onKeyDown);
+      addEventListener("keyup", onKeyUp);
+      addEventListener("blur", () => keys.clear());
+      let autoGas = false;
+      const syncAutoBtn = () => {
+        if (!hud.autoBtn) return;
+        hud.autoBtn.classList.toggle("active", autoGas);
+        hud.autoBtn.textContent = autoGas ? "AUTO: ON" : "AUTO GAS";
+      };
+      hud.autoBtn?.addEventListener("click", (ev) => {
+        ev.preventDefault();
+        unlockAudio();
+        autoGas = !autoGas;
+        syncAutoBtn();
+        showBanner(autoGas ? "AUTO GAS ON" : "AUTO GAS OFF", 800);
+      });
+      const fsTarget = document.documentElement;
+      const canFullscreen = Boolean(fsTarget.requestFullscreen || fsTarget.webkitRequestFullscreen);
+      if (!canFullscreen && hud.fsBtn) {
+        hud.fsBtn.style.display = "none";
+      } else if (hud.fsBtn) {
+        const updateFsLabel = () => {
+          const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+          hud.fsBtn.textContent = isFs ? "EXIT FS" : "FS";
+        };
+        hud.fsBtn.addEventListener("click", () => {
+          const isFs = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+          if (isFs) {
+            (document.exitFullscreen || document.webkitExitFullscreen)?.call(document)?.catch?.(() => {
+            });
+          } else {
+            const req = (fsTarget.requestFullscreen || fsTarget.webkitRequestFullscreen)?.call(fsTarget);
+            req?.catch?.(() => {
+            });
+          }
+        });
+        document.addEventListener("fullscreenchange", updateFsLabel);
+        document.addEventListener("webkitfullscreenchange", updateFsLabel);
+      }
+      hud.resetBtn?.addEventListener("click", (e) => resetCar(e.shiftKey));
+      hud.camBtn?.addEventListener("click", cycleCamera);
+      hud.cullBtn?.addEventListener("click", cycleCullDistance);
+      hud.muteBtn?.addEventListener("click", () => setMuted(!muted));
+      hud.trackBtn?.addEventListener("click", () => {
+        unlockAudio();
+        nextMusicTrack();
+      });
+      const touchKeyPointers = /* @__PURE__ */ new Map();
+      const addTouchPointer = (code, pid, btn) => {
+        let set3 = touchKeyPointers.get(code);
+        if (!set3) {
+          set3 = /* @__PURE__ */ new Set();
+          touchKeyPointers.set(code, set3);
+        }
+        set3.add(pid);
+        keys.add(code);
+        btn?.classList.add("active");
+        if (code === "KeyS" || code === "Space") {
+          if (autoGas) {
+            autoGas = false;
+            syncAutoBtn();
+          }
+        }
+      };
+      const removeTouchPointer = (code, pid, btn) => {
+        const set3 = touchKeyPointers.get(code);
+        if (set3) {
+          set3.delete(pid);
+          if (set3.size === 0) {
+            keys.delete(code);
+            btn?.classList.remove("active");
+          }
+        } else {
+          keys.delete(code);
+          btn?.classList.remove("active");
+        }
+      };
+      if (typeof MobileDOM !== "undefined" && MobileDOM?.destroyWASD) {
+        try {
+          MobileDOM.destroyWASD();
+        } catch (_) {
+        }
+      }
+      const purgeBeastMobile = () => {
+        document.querySelectorAll('#mobileControls, .mobileControls, [id="mobileControls"]').forEach((el2) => el2.remove());
+      };
+      purgeBeastMobile();
+      setTimeout(purgeBeastMobile, 300);
+      setTimeout(purgeBeastMobile, 1200);
+      const joystickZone = document.getElementById("touch-joystick-zone");
+      const joystickBase = document.getElementById("touch-joystick-base");
+      const joystickKnob = document.getElementById("touch-joystick-knob");
+      const arrowUp = joystickZone?.querySelector(".joystick-arrow-up");
+      const arrowDown = joystickZone?.querySelector(".joystick-arrow-down");
+      const arrowLeft = joystickZone?.querySelector(".joystick-arrow-left");
+      const arrowRight = joystickZone?.querySelector(".joystick-arrow-right");
+      let joystickActive = false;
+      let joystickPointerId = null;
+      let joystickX = 0;
+      let joystickY = 0;
+      const updateJoystickArrows = (x2, y2) => {
+        arrowLeft?.classList.toggle("active", x2 < -0.18);
+        arrowRight?.classList.toggle("active", x2 > 0.18);
+        arrowUp?.classList.toggle("active", y2 < -0.22);
+        arrowDown?.classList.toggle("active", y2 > 0.22);
+      };
+      const handleJoystickMove = (clientX, clientY) => {
+        if (!joystickBase || !joystickKnob) return;
+        const rect = joystickBase.getBoundingClientRect();
+        const centerX = rect.left + rect.width * 0.5;
+        const centerY = rect.top + rect.height * 0.5;
+        const maxRadius = Math.max(26, (rect.width - 56) * 0.5);
+        const dx = clientX - centerX;
+        const dy = clientY - centerY;
+        const dist2 = Math.hypot(dx, dy);
+        let knobX = dx;
+        let knobY = dy;
+        if (dist2 > maxRadius) {
+          const ratio = maxRadius / dist2;
+          knobX = dx * ratio;
+          knobY = dy * ratio;
+        }
+        joystickKnob.style.transform = `translate3d(${knobX.toFixed(1)}px, ${knobY.toFixed(1)}px, 0px)`;
+        joystickX = knobX / maxRadius;
+        joystickY = knobY / maxRadius;
+        updateJoystickArrows(joystickX, joystickY);
+        if (joystickX < -0.15) {
+          keys.add("KeyA");
+          keys.delete("KeyD");
+        } else if (joystickX > 0.15) {
+          keys.add("KeyD");
+          keys.delete("KeyA");
+        } else {
+          keys.delete("KeyA");
+          keys.delete("KeyD");
+        }
+        if (joystickY < -0.28) {
+          keys.add("KeyW");
+          keys.delete("KeyS");
+        } else if (joystickY > 0.35) {
+          keys.add("KeyS");
+          if (autoGas) {
+            autoGas = false;
+            syncAutoBtn();
+          }
+          keys.delete("KeyW");
+        } else {
+          if (!touchKeyPointers.get("KeyW")?.size && !autoGas) keys.delete("KeyW");
+          if (!touchKeyPointers.get("KeyS")?.size) keys.delete("KeyS");
+        }
+      };
+      const resetJoystick = (pid) => {
+        if (pid !== null && pid !== joystickPointerId) return;
+        joystickActive = false;
+        joystickPointerId = null;
+        joystickX = 0;
+        joystickY = 0;
+        if (joystickKnob) {
+          joystickKnob.classList.remove("dragging");
+          joystickKnob.style.transform = "translate3d(0px, 0px, 0px)";
+        }
+        updateJoystickArrows(0, 0);
+        keys.delete("KeyA");
+        keys.delete("KeyD");
+        if (!touchKeyPointers.get("KeyW")?.size && !autoGas) keys.delete("KeyW");
+        if (!touchKeyPointers.get("KeyS")?.size) keys.delete("KeyS");
+      };
+      if (joystickZone) {
+        joystickZone.addEventListener("pointerdown", (ev) => {
+          ev.preventDefault();
+          unlockAudio();
+          joystickActive = true;
+          joystickPointerId = ev.pointerId;
+          try {
+            joystickZone.setPointerCapture(ev.pointerId);
+          } catch (_) {
+          }
+          joystickKnob?.classList.add("dragging");
+          handleJoystickMove(ev.clientX, ev.clientY);
+        });
+        joystickZone.addEventListener("pointermove", (ev) => {
+          if (!joystickActive || ev.pointerId !== joystickPointerId) return;
+          ev.preventDefault();
+          handleJoystickMove(ev.clientX, ev.clientY);
+        });
+        joystickZone.addEventListener("pointerup", (ev) => {
+          ev.preventDefault();
+          resetJoystick(ev.pointerId);
+        });
+        joystickZone.addEventListener("pointercancel", (ev) => {
+          ev.preventDefault();
+          resetJoystick(ev.pointerId);
+        });
+        joystickZone.addEventListener("lostpointercapture", (ev) => resetJoystick(ev.pointerId));
+      }
+      document.querySelectorAll("[data-touch-key]").forEach((btn) => {
+        const code = btn.getAttribute("data-touch-key");
+        const press = (ev) => {
+          ev.preventDefault();
+          unlockAudio();
+          try {
+            btn.setPointerCapture(ev.pointerId);
+          } catch (_) {
+          }
+          addTouchPointer(code, ev.pointerId, btn);
+        };
+        const release = (ev) => {
+          ev.preventDefault();
+          removeTouchPointer(code, ev.pointerId, btn);
+        };
+        btn.addEventListener("pointerdown", press);
+        btn.addEventListener("pointerup", release);
+        btn.addEventListener("pointercancel", release);
+        btn.addEventListener("lostpointercapture", release);
+      });
       const camera = raceGame.cameras.WASD;
-      const CAMERA_OFFSET_X = 0;
-      const CAMERA_OFFSET_Y = 5.5;
-      const CAMERA_OFFSET_Z = -6;
-      camera.setPitch(-0.22);
+      camera.setPitch(CAMERA_MODES[cameraModeIdx].pitch);
       camera.setYaw(Math.PI);
       camera.setFollow(null);
-      let lastEngine = 0, lastSteering = 0, lastBrake = 0, CAMERA_DISTANCE = 7, CAMERA_HEIGHT = 5;
+      const syncViewportProjection = () => {
+        const vw = Math.max(1, window.visualViewport?.width || window.innerWidth || 1280);
+        const vh = Math.max(1, window.visualViewport?.height || window.innerHeight || 720);
+        const aspect = vw / vh;
+        const isPortrait = aspect < 0.9;
+        const fov = isPortrait ? Math.PI * 0.48 : 2 * Math.PI / 5;
+        camera.aspect = aspect;
+        camera.setProjection(fov, aspect, 1, 1e3);
+        if (raceGame.canvas) {
+          raceGame.canvas.style.width = `${vw}px`;
+          raceGame.canvas.style.height = `${vh}px`;
+        }
+      };
+      syncViewportProjection();
+      addEventListener("resize", syncViewportProjection);
+      addEventListener("orientationchange", () => setTimeout(syncViewportProjection, 160));
+      window.visualViewport?.addEventListener("resize", syncViewportProjection);
+      let hudTick = 0;
       raceGame.autoUpdate.push({
         update: () => {
+          const cx = chassis.position.x;
+          const cy = chassis.position.y;
+          const cz = chassis.position.z;
+          if (!Number.isFinite(cx) || !Number.isFinite(cy) || !Number.isFinite(cz)) return;
+          const nowMs = performance.now();
+          const dt = Math.min(0.08, Math.max(8e-3, (nowMs - lastSampleTime) * 1e-3));
+          lastSampleTime = nowMs;
           const w0 = wheelMeshes[0].position;
           const w1 = wheelMeshes[1].position;
           const w2 = wheelMeshes[2].position;
           const w3 = wheelMeshes[3].position;
-          if (!w0 || !w1 || !w2 || !w3 || !Number.isFinite(w0.x) || !Number.isFinite(w0.z) || !Number.isFinite(w1.x) || !Number.isFinite(w1.z) || !Number.isFinite(w2.x) || !Number.isFinite(w2.z) || !Number.isFinite(w3.x) || !Number.isFinite(w3.z)) return;
-          const forwardX = (w0.x + w1.x - w2.x - w3.x) * 0.5;
-          const forwardZ = (w0.z + w1.z - w2.z - w3.z) * 0.5;
-          const lengthSq2 = forwardX * forwardX + forwardZ * forwardZ;
-          if (lengthSq2 > 1e-4) {
-            const invLength = 1 / Math.sqrt(lengthSq2);
-            const dirX = forwardX * invLength;
-            const dirZ = forwardZ * invLength;
-            const desiredX = chassis.position.x - dirX * CAMERA_DISTANCE;
-            const desiredY = chassis.position.y + CAMERA_HEIGHT;
-            const desiredZ = chassis.position.z - dirZ * CAMERA_DISTANCE;
-            camera.setPosition(
-              desiredX,
-              desiredY,
-              desiredZ
-            );
-            camera.setYaw(Math.atan2(-dirX, -dirZ));
+          if (w0 && w1 && w2 && w3 && Number.isFinite(w0.x) && Number.isFinite(w2.z)) {
+            const fx = (w0.x + w1.x - w2.x - w3.x) * 0.5;
+            const fz = (w0.z + w1.z - w2.z - w3.z) * 0.5;
+            const lenSq2 = fx * fx + fz * fz;
+            if (lenSq2 > 1e-4) {
+              const inv = 1 / Math.sqrt(lenSq2);
+              dirX = fx * inv;
+              dirZ = fz * inv;
+            }
           }
-          const digital = camera._digital;
-          const engine = digital & 2 ? -800 : digital & 1 ? 1500 : 0;
-          const steering = digital & 4 ? 0.4 : digital & 8 ? -0.4 : 0;
-          const brake = digital & 16 ? 60 : 0;
-          if (engine === lastEngine && steering === lastSteering && brake === lastBrake) return;
-          lastEngine = engine;
-          lastSteering = steering;
-          lastBrake = brake;
-          raceGame.matrixPhysics.vehicleControl(vehicleId, engine, steering, brake);
+          const instSpeed = Math.hypot(cx - lastCarX, cz - lastCarZ) / dt;
+          lastCarX = cx;
+          lastCarZ = cz;
+          lastSpeedKmh = lastSpeedKmh * 0.82 + Math.min(260, instSpeed * 3.6) * 0.18;
+          const groundHere = sampleWorldHeight(cx, cz);
+          if (cy >= groundHere - 2) {
+            hasSyncedAboveGround = true;
+            belowGroundFrames = 0;
+          } else if (hasSyncedAboveGround && cy < groundHere - 12 && nowMs - lastAutoResetMs > 2500) {
+            belowGroundFrames++;
+            if (belowGroundFrames >= 30) {
+              resetCar(false);
+            }
+          } else {
+            belowGroundFrames = 0;
+          }
+          const forward = autoGas || keys.has("KeyW") || keys.has("ArrowUp") || joystickActive && joystickY < -0.24;
+          const reverse = keys.has("KeyS") || keys.has("ArrowDown") || joystickActive && joystickY > 0.32;
+          const left2 = keys.has("KeyA") || keys.has("ArrowLeft");
+          const right2 = keys.has("KeyD") || keys.has("ArrowRight");
+          const braking = keys.has("Space");
+          const boosting = (keys.has("ShiftLeft") || keys.has("ShiftRight")) && nitro > 2;
+          let engine = reverse ? -3100 : forward ? boosting ? 7600 : 4900 : 0;
+          if (boosting && !reverse && !forward) engine = 5400;
+          let steering = 0;
+          if (joystickActive && Math.abs(joystickX) > 0.04) {
+            const sign = joystickX < 0 ? 1 : -1;
+            const mag = Math.min(1, Math.abs(joystickX));
+            steering = sign * Math.min(0.44, (mag * 0.7 + mag * mag * 0.3) * 0.44);
+          } else {
+            steering = left2 ? 0.42 : right2 ? -0.42 : 0;
+          }
+          const brake = braking ? 175 : 0;
+          if (engine !== lastEngine || steering !== lastSteering || brake !== lastBrake) {
+            lastEngine = engine;
+            lastSteering = steering;
+            lastBrake = brake;
+            raceGame.matrixPhysics.vehicleControl(vehicleId, engine, steering, brake);
+          }
+          if (boosting && !braking) {
+            nitro = Math.max(0, nitro - 28 * dt);
+            const imp = 98 * dt * 60 * 0.18;
+            raceGame.matrixPhysics.applyVehicleBoost(vehicleId, dirX * imp, 0, dirZ * imp, 68);
+            if (boostSoundCooldown <= 0 && !muted) {
+              raceGame.matrixSounds.play("push");
+              boostSoundCooldown = 0.55;
+            }
+          } else {
+            nitro = Math.min(100, nitro + (lastSpeedKmh > 25 ? 8.5 : 4) * dt);
+          }
+          if (boostSoundCooldown > 0) boostSoundCooldown -= dt;
+          if (audioUnlocked && !muted) {
+            const speedNorm = Math.min(1, lastSpeedKmh / 185);
+            const throttle = forward || boosting ? 1 : reverse ? 0.55 : 0;
+            if (snd.engineIdle) {
+              snd.engineIdle.volume = Math.max(0.04, 0.24 * (1 - speedNorm * 0.72));
+              snd.engineIdle.playbackRate = 0.92 + speedNorm * 0.35;
+            }
+            if (snd.engineMid) {
+              const targetMidVol = Math.min(0.42, 0.05 + speedNorm * 0.3 + throttle * 0.08 + (boosting ? 0.06 : 0));
+              snd.engineMid.volume += (targetMidVol - snd.engineMid.volume) * 0.15;
+              const targetRate = 0.85 + speedNorm * 0.82 + (boosting ? 0.18 : 0);
+              snd.engineMid.playbackRate += (targetRate - snd.engineMid.playbackRate) * 0.18;
+            }
+          }
+          if (raceGame.motionBlurPass && typeof raceGame.motionBlurPass.setStrength === "function") {
+            raceGame.motionBlurPass.enabled = motionBlurUserEnabled;
+            if (motionBlurUserEnabled) {
+              const mbBase = 0.08 + lastSpeedKmh / 160 * 0.52 + (boosting ? 0.22 : 0);
+              raceGame.motionBlurPass.setStrength(Math.min(1.2, mbBase * motionBlurScale));
+            }
+          }
+          const mode = CAMERA_MODES[cameraModeIdx];
+          camera.setPosition(cx - dirX * mode.dist, cy + mode.height, cz - dirZ * mode.dist);
+          camera.setYaw(Math.atan2(-dirX, -dirZ));
+          camera.setPitch(mode.pitch);
+          world.streamAround(cx, cz);
+          world.updateProps(cz);
+          world.updateCullingStats(camera, raceGame.GPUCullingRad || 520);
+          for (let i = 0; i < world.props.checkpoints.length; i++) {
+            const cp = world.props.checkpoints[i];
+            if (!cp.passed && cz <= cp.wz + 4 && cz >= cp.wz - 14) {
+              const rx = sampleRoadCenterX(cp.wz);
+              if (Math.abs(cx - rx) < BRM_WORLD_CONFIG.ROAD_HALF_WIDTH + 6) {
+                cp.passed = true;
+                checkpointsPassed++;
+                combo = Math.min(5, combo + 1);
+                score += 1e3 * combo;
+                nitro = Math.min(100, nitro + 35);
+                if (!muted) raceGame.matrixSounds.play("checkpoint");
+                showBanner(`CHECKPOINT ${cp.id}  +${1e3 * combo}  (+35% NITRO)`, 1500);
+              }
+            }
+          }
+          for (let i = 0; i < world.props.boostPads.length; i++) {
+            const pad = world.props.boostPads[i];
+            if (pad.cooldown <= 0 && Math.abs(cx - pad.wx) < 5.2 && Math.abs(cz - pad.wz) < 8.5 && Math.abs(cy - pad.wy) < 5) {
+              pad.cooldown = 45;
+              nitro = Math.min(100, nitro + 50);
+              score += 250;
+              raceGame.matrixPhysics.applyVehicleBoost(vehicleId, dirX * 190, 12, dirZ * 190, 74);
+              if (!muted) raceGame.matrixSounds.play("push");
+              showBanner("TURBO PAD! +50% NITRO", 900);
+            }
+          }
+          for (let i = 0; i < world.props.ramps.length; i++) {
+            const r2 = world.props.ramps[i];
+            if (r2.cooldown <= 0 && lastSpeedKmh > 28 && Math.abs(cx - r2.wx) < 11.5 && Math.abs(cz - r2.wz) < 13.5 && Math.abs(cy - r2.wy) < 8) {
+              r2.cooldown = 60;
+              score += 500;
+              raceGame.matrixPhysics.applyVehicleBoost(vehicleId, dirX * 120, 145, dirZ * 120, 84);
+              if (!muted) raceGame.matrixSounds.play("push");
+              showBanner("MEGA JUMP! +500", 1100);
+            }
+          }
+          const distNow = Math.max(0, Math.round(-cz - 10));
+          if (distNow > maxDist) {
+            score += (distNow - maxDist) * 2;
+            maxDist = distNow;
+          }
+          const biome = getBiomeBlend(cz);
+          if (raceGame.mainRenderPassDesc?.colorAttachments?.[0]) {
+            const col = raceGame.mainRenderPassDesc.colorAttachments[0].clearValue;
+            if (col) {
+              col.r = _brmLerp(biome.a.sky.r, biome.b.sky.r, biome.t);
+              col.g = _brmLerp(biome.a.sky.g, biome.b.sky.g, biome.t);
+              col.b = _brmLerp(biome.a.sky.b, biome.b.sky.b, biome.t);
+              col.a = 1;
+            }
+          }
+          hudTick++;
+          if (hudTick % 4 === 0) {
+            if (hud.speed) hud.speed.textContent = String(Math.round(lastSpeedKmh));
+            if (hud.dist) hud.dist.textContent = maxDist >= 1e3 ? `${(maxDist / 1e3).toFixed(2)} km` : `${maxDist} m`;
+            if (hud.cp) hud.cp.textContent = String(checkpointsPassed);
+            if (hud.score) hud.score.textContent = score.toLocaleString();
+            if (hud.biome) hud.biome.textContent = biome.name;
+            if (hud.chunks) hud.chunks.textContent = `${world.visibleChunks} / ${world.slots.length}`;
+            if (hud.streamed) hud.streamed.textContent = `${world.culledChunks} culled \u2022 ${world.streamedCount} streamed`;
+            if (hud.nitroFill) hud.nitroFill.style.width = `${Math.round(nitro)}%`;
+            if (hud.nitroLabel) hud.nitroLabel.textContent = boosting ? "BOOSTING" : `${Math.round(nitro)}%`;
+          }
         }
       });
       const carFollowLight = raceGame.lightContainer[0];
-      carFollowLight.setIntensity(100);
-      carFollowLight.setRange(100);
-      carFollowLight.innerCutoff = 0.88;
-      carFollowLight.outerCutoff = 0.72;
-      carFollowLight.updater.push(() => {
-        const p = chassis.position;
-        carFollowLight.setPosition(p.x, p.y + 142, p.z);
-        carFollowLight.setTarget(p.x, p.y, p.z);
-      });
+      if (carFollowLight) {
+        carFollowLight.setIntensity(52);
+        carFollowLight.setRange(185);
+        carFollowLight.setColor([1, 0.94, 0.86]);
+        carFollowLight.innerCutoff = 0.88;
+        carFollowLight.outerCutoff = 0.72;
+        carFollowLight.updater.push(() => {
+          const p = chassis.position;
+          carFollowLight.setPosition(p.x + 14, p.y + 68, p.z + 22);
+          carFollowLight.setTarget(p.x + dirX * 8, p.y, p.z + dirZ * 8);
+        });
+      }
+      const carHeadLight = raceGame.lightContainer[1];
+      if (carHeadLight) {
+        carHeadLight.setIntensity(30);
+        carHeadLight.setRange(95);
+        carHeadLight.setColor([1, 0.9, 0.72]);
+        carHeadLight.innerCutoff = 0.9;
+        carHeadLight.outerCutoff = 0.74;
+        carHeadLight.updater.push(() => {
+          const p = chassis.position;
+          carHeadLight.setPosition(p.x + dirX * 2.4, p.y + 2.2, p.z + dirZ * 2.4);
+          carHeadLight.setTarget(p.x + dirX * 28, p.y - 0.8, p.z + dirZ * 28);
+        });
+      }
       const remoteCars = /* @__PURE__ */ new Map();
       const MAX_REMOTE_CARS = 8;
       let multiplayerButton;
       const setMultiplayerLabel = (text) => {
         if (multiplayerButton) multiplayerButton.textContent = text;
       };
-      const localCarNames = /* @__PURE__ */ new Set([chassis.name]);
+      const localCarPhysicsName = "car";
+      const localCarNames = /* @__PURE__ */ new Set([chassis.name, localCarPhysicsName]);
+      const VEHICLE_MASS = 1150;
+      const IMPACT_COOLDOWN_MS = 120;
+      const MAX_COLLISION_IMPULSE = 22e3;
+      const lastImpactSent = /* @__PURE__ */ new Map();
       const safePeerId = (peerId) => String(peerId || "local").replace(/[^a-zA-Z0-9_-]/g, "_");
       const remoteSlotName = (peerId, slot) => slot === 0 ? `brm-remote-${safePeerId(peerId)}-chassis` : `brm-remote-${safePeerId(peerId)}-wheel-${slot - 1}`;
       const makeRemoteCar = (peerId) => {
@@ -48539,21 +49540,35 @@ var racegame = function() {
           texturesPaths: ["./res/textures/rust.jpg"],
           name: remoteSlotName(peerId, 0),
           mesh: meshes.vehicle,
-          physics: { enabled: false }
+          physics: {
+            enabled: true,
+            geometry: "Cube",
+            scale: [2, 1, 3],
+            mass: VEHICLE_MASS,
+            state: 4,
+            friction: 0.6,
+            restitution: 0.35
+          }
         });
         remoteChassis.position.ownerPeerId = String(peerId);
+        remoteChassis.position.remoteName = chassis.name;
         remoteChassis.position.netObject = remoteChassis.name;
         remoteChassis.position.netRole = "brm-car-root";
         const remoteWheels = [0, 1, 2, 3].map((i) => {
-          const part = raceGame.addMeshObj({
+          const rw = raceGame.addMeshObj({
             position: { x: 0, y: -1e4, z: 0 },
-            scale: [0.2, 0.2, 0.2],
-            texturesPaths: ["./res/textures/gold-1.webp"],
+            scale: [0.22, 0.22, 0.22],
+            texturesPaths: ["./res/textures/dark-rock.webp"],
             name: remoteSlotName(peerId, i + 1),
             mesh: meshes.wheel,
             physics: { enabled: false }
           });
-          return part;
+          if (typeof rw.setupMaterialPBR === "function") {
+            rw.setupMaterialPBR([0.04, 0.04, 0.05, 1], 0.35, 0.72);
+          } else if (typeof rw.material?.setupMaterialPBR === "function") {
+            rw.material.setupMaterialPBR([0.04, 0.04, 0.05, 1], 0.35, 0.72);
+          }
+          return rw;
         });
         const remote = { parts: [remoteChassis, ...remoteWheels] };
         remoteCars.set(String(peerId), remote);
@@ -48563,96 +49578,168 @@ var racegame = function() {
       const parkRemoteCar = (peerId) => {
         const remote = remoteCars.get(String(peerId));
         if (!remote) return;
-        remote.parts.forEach((part) => part.position.setPosition(0, -1e4, 0));
-        raceGame.physicsReplication?.clearRemoteObject?.(remoteSlotName(peerId, 0));
+        const rootName = remoteSlotName(peerId, 0);
+        const remoteIdx = raceGame.matrixPhysics.getBodyByName(rootName);
+        if (remoteIdx >= 0) {
+          if (typeof raceGame.matrixPhysics.setKinematicPose === "function") {
+            raceGame.matrixPhysics.setKinematicPose(remoteIdx, 0, -1e4, 0, 0, 0, 0, 1);
+          } else {
+            raceGame.matrixPhysics.setKinematicTransform?.(remoteIdx, 0, -1e4, 0);
+          }
+        }
+        remote.parts.forEach((part) => part.position.setPosition(0, -1e4, 0, false));
+        lastImpactSent.delete(rootName);
+        raceGame.physicsReplication?.clearRemoteObject?.(rootName);
       };
+      const prevDetectCollision = raceGame.matrixPhysics.detectCollision;
+      const handleCarCollision = async (event) => {
+        if (typeof prevDetectCollision === "function") prevDetectCollision(event);
+        if (!raceGame.physicsReplication) return;
+        const { body0Name, body1Name, rayDirection } = event?.detail || {};
+        if (!body0Name || !body1Name) return;
+        let remoteName = null;
+        let flipNormal = 1;
+        if (localCarNames.has(body0Name) && body1Name.startsWith("brm-remote-") && body1Name.endsWith("-chassis")) {
+          remoteName = body1Name;
+          flipNormal = -1;
+        } else if (localCarNames.has(body1Name) && body0Name.startsWith("brm-remote-") && body0Name.endsWith("-chassis")) {
+          remoteName = body0Name;
+          flipNormal = 1;
+        }
+        if (!remoteName) return;
+        const now = performance.now();
+        if (now - (lastImpactSent.get(remoteName) || 0) < IMPACT_COOLDOWN_MS) return;
+        lastImpactSent.set(remoteName, now);
+        const localIdx = raceGame.matrixPhysics.getBodyByName(chassis.name);
+        const remoteIdx = raceGame.matrixPhysics.getBodyByName(remoteName);
+        if (localIdx < 0 || remoteIdx < 0) return;
+        const remoteObj = raceGame.matrixPhysics._bodyIndexMap?.get(remoteIdx);
+        const state = await raceGame.matrixPhysics.getBodyState(localIdx);
+        const lv = state?.linearVelocity;
+        let nx = (rayDirection?.[0] || 0) * flipNormal;
+        let ny = (rayDirection?.[1] || 0) * flipNormal;
+        let nz = (rayDirection?.[2] || 0) * flipNormal;
+        let nLen = Math.hypot(nx, ny, nz);
+        if (nLen < 1e-3 && remoteObj?.position) {
+          nx = remoteObj.position.x - chassis.position.x;
+          ny = remoteObj.position.y - chassis.position.y;
+          nz = remoteObj.position.z - chassis.position.z;
+          nLen = Math.hypot(nx, ny, nz);
+        }
+        if (nLen < 1e-3) return;
+        nx /= nLen;
+        ny /= nLen;
+        nz /= nLen;
+        const closingSpeed = lv ? Math.max(3, Math.abs(lv.x * nx + lv.y * ny + lv.z * nz)) : 4;
+        const impulseMag = Math.min(MAX_COLLISION_IMPULSE, closingSpeed * VEHICLE_MASS * 0.72);
+        raceGame.matrixPhysics.applyImpulse(remoteIdx, {
+          x: nx * impulseMag,
+          y: Math.min(impulseMag * 0.12, Math.max(0, ny * impulseMag)),
+          z: nz * impulseMag
+        });
+        if (!muted && audioUnlocked) raceGame.matrixSounds?.play?.("crash");
+      };
+      raceGame.matrixPhysics.detectCollision = handleCarCollision;
       const handleNetworkReady = (event) => {
         if (event.detail?.room && raceGame.net && event.detail.room !== raceGame.net.sessionName) return;
         chassis.position.netObject = null;
-        setMultiplayerLabel("RACE MULTIPLAYER: JOINED");
+        setMultiplayerLabel("MP: JOINED");
       };
       const handlePeerReady = (event) => {
         const peerId = String(event.detail?.peerId || "");
         if (peerId) acquireRemoteCar(peerId);
-        setMultiplayerLabel(`RACE MULTIPLAYER: ${raceGame.net?.getPeers?.().length || 0} PEERS`);
+        setMultiplayerLabel(`MP: ${raceGame.net?.getPeers?.().length || 0} PEERS`);
       };
       const handlePeerLeft = (event) => {
         parkRemoteCar(String(event.detail?.connectionId || ""));
-        setMultiplayerLabel(`RACE MULTIPLAYER: ${raceGame.net?.getPeers?.().length || 0} PEERS`);
+        setMultiplayerLabel(`MP: ${raceGame.net?.getPeers?.().length || 0} PEERS`);
       };
       const handleNetworkLeft = () => {
         remoteCars.forEach((_, peerId) => parkRemoteCar(peerId));
         chassis.position.netObject = null;
-        setMultiplayerLabel("RACE MULTIPLAYER: CONNECT");
+        setMultiplayerLabel("MULTIPLAYER");
       };
       addEventListener("net-ready", handleNetworkReady);
       addEventListener("webrtc-peer-ready", handlePeerReady);
       addEventListener("connectionDestroyed", handlePeerLeft);
       addEventListener("net-left", handleNetworkLeft);
-      multiplayerButton = document.createElement("button");
-      multiplayerButton.type = "button";
-      multiplayerButton.textContent = "RACE MULTIPLAYER: CONNECT";
-      Object.assign(multiplayerButton.style, {
-        position: "fixed",
-        right: "16px",
-        top: "16px",
-        zIndex: "10000",
-        padding: "10px 14px",
-        color: "#fff",
-        background: "#9b3d11",
-        border: "1px solid #ff9a4d",
-        borderRadius: "8px",
-        cursor: "pointer",
-        font: "600 13px system-ui, sans-serif"
-      });
-      multiplayerButton.addEventListener("click", () => {
+      multiplayerButton = document.getElementById("hud-mp-btn");
+      multiplayerButton?.addEventListener("click", () => {
         const panel = document.getElementById("matrix-net");
         if (!raceGame.net) {
           raceGame.net = activateNet2({
             backend: "webrtc",
             sessionName: multiplayerDefaults.room,
-            domain: multiplayerDefaults.signalingUrl.includes("127.0.0.1") ? "https://localhost" : "https://maximumroulette.com:2020",
+            domain: location.origin,
             signalingUrl: multiplayerDefaults.signalingUrl,
             media: { audio: true, video: true }
           });
           raceGame.physicsReplication = activatePhysicsReplication(raceGame, raceGame.net, {
-            interval: 80,
-            replicationMode: "visual",
+            interval: 50,
             messageType: "brm-car-pose",
-            getPose: async (object, idx) => {
-              const quaternion = await raceGame.matrixPhysics.getQuaternion(idx);
-              return {
-                position: {
-                  x: object.position.x,
-                  y: object.position.y,
-                  z: object.position.z
-                },
-                quaternion
-              };
+            maxInputMagnitude: MAX_COLLISION_IMPULSE,
+            getPose: async (_object, idx) => {
+              const [position, quaternion] = await Promise.all([
+                raceGame.matrixPhysics.getPosition(idx),
+                raceGame.matrixPhysics.getQuaternion(idx)
+              ]);
+              return { position, quaternion };
             },
             isReplicated: (object) => object?.name === chassis.name || object?.position?.netRole === "brm-car-root",
-            ownerFor: (object, me) => {
-              if (object?.name === chassis.name) return me;
-              return String(object?.position?.ownerPeerId || "");
-            },
-            remoteNameFor: (object, me) => {
-              if (object?.name === chassis.name) return remoteSlotName(me, 0);
-              return String(object?.position?.remoteName || "");
-            }
+            ownerFor: (object, me) => object?.name === chassis.name ? me : String(object?.position?.ownerPeerId || ""),
+            remoteNameFor: (object, me) => object?.name === chassis.name ? remoteSlotName(me, 0) : String(object?.position?.remoteName || "")
           });
-          setMultiplayerLabel("RACE MULTIPLAYER: OPEN PANEL");
+          setMultiplayerLabel("MP PANEL");
           return;
         }
         if (panel) panel.style.display = panel.style.display === "none" ? "block" : "none";
       });
-      document.body.appendChild(multiplayerButton);
+      const remoteWheelOffsets = [
+        { x: -1.8, y: -0.7, z: 2.1 },
+        { x: 1.8, y: -0.7, z: 2.1 },
+        { x: -1.8, y: -0.7, z: -2.1 },
+        { x: 1.8, y: -0.7, z: -2.1 }
+      ];
+      const remoteWheelUpdater = {
+        update: () => {
+          for (const remote of remoteCars.values()) {
+            const root = remote.parts[0];
+            if (!root?.position || root.position.y < -5e3) continue;
+            const m = root.modelMatrix;
+            if (!m) continue;
+            const sx = root.scale?.[0] || 1;
+            const sy = root.scale?.[1] || 1;
+            const sz = root.scale?.[2] || 1;
+            const rx = m[0] / sx, ry = m[1] / sx, rz = m[2] / sx;
+            const ux = m[4] / sy, uy = m[5] / sy, uz = m[6] / sy;
+            const fx = m[8] / sz, fy = m[9] / sz, fz = m[10] / sz;
+            const px = root.position.x, py = root.position.y, pz = root.position.z;
+            for (let index = 0; index < 4; index++) {
+              const wheel = remote.parts[index + 1];
+              const o2 = remoteWheelOffsets[index];
+              wheel.position.setPosition(
+                px + rx * o2.x + ux * o2.y + fx * o2.z,
+                py + ry * o2.x + uy * o2.y + fy * o2.z,
+                pz + rz * o2.x + uz * o2.y + fz * o2.z,
+                false
+              );
+            }
+          }
+        }
+      };
+      raceGame.autoUpdate.push(remoteWheelUpdater);
       raceGame.multiplayer = {
         options: { ...multiplayerDefaults },
         getPeers: () => raceGame.net?.getPeers?.() || [],
         leave: () => raceGame.net?.leaveSession?.(),
         dispose: () => {
+          removeEventListener("keydown", onKeyDown);
+          removeEventListener("keyup", onKeyUp);
           raceGame.physicsReplication?.dispose?.();
           raceGame.physicsReplication = null;
+          if (raceGame.matrixPhysics.detectCollision === handleCarCollision) {
+            raceGame.matrixPhysics.detectCollision = prevDetectCollision;
+          }
           removeEventListener("net-ready", handleNetworkReady);
           removeEventListener("webrtc-peer-ready", handlePeerReady);
           removeEventListener("connectionDestroyed", handlePeerLeft);
@@ -48661,93 +49748,554 @@ var racegame = function() {
           const updaterIndex = raceGame.autoUpdate.indexOf(remoteWheelUpdater);
           if (updaterIndex !== -1) raceGame.autoUpdate.splice(updaterIndex, 1);
           raceGame.net?.leaveSession?.();
-          multiplayerButton?.remove();
         }
       };
-      raceGame.canvas.addEventListener("ray.hit.event", (e) => {
-        console.log("ray.hit.event detected", e.detail.hitObject.name);
-        let b = app.matrixPhysics.getBodyByName(e.detail.hitObject.name);
-        console.log({
-          name: e.detail.hitObject.name,
-          bodyIndex: b,
-          softBody: app.matrixPhysics._clothMap.get(b)
+      try {
+        raceGame.activateBloomEffect();
+        raceGame.bloomPass.setThreshold(0.95);
+        raceGame.bloomPass.setIntensity(0.45);
+        raceGame.bloomPass.setBlurRadius(1.4);
+      } catch (err) {
+        console.warn("Bloom disabled:", err?.message || err);
+      }
+      try {
+        raceGame.activateMotionBlur({ strength: 0.45, samples: isCompactMobile ? 6 : 10, maxBlur: 0.026, depthTol: 3e-4 });
+      } catch (err) {
+        console.warn("MotionBlur disabled:", err?.message || err);
+      }
+      try {
+        raceGame.activateGrade({
+          exposure: 0.98,
+          tonemap: "aces",
+          saturation: 1.15,
+          contrast: 1.09,
+          vignette: 0.26,
+          vignetteRadius: 0.88,
+          vignetteSoft: 0.45,
+          chromatic: 16e-4,
+          grain: 0.015
         });
+      } catch (err) {
+        console.warn("Grade disabled:", err?.message || err);
+      }
+      try {
+        raceGame.activateFXAA();
+      } catch (err) {
+        console.warn("FXAA disabled:", err?.message || err);
+      }
+      if (!isCompactMobile) {
+        try {
+          app.activateHZB();
+        } catch (err) {
+          console.warn("HZB/SSR skipped:", err?.message || err);
+        }
+      } else {
+        const ssrChk = document.getElementById("gfx-ssr-on");
+        if (ssrChk) ssrChk.checked = false;
+      }
+      const gfxPanel = document.getElementById("hud-gfx-panel");
+      const gfxBtn = document.getElementById("hud-gfx-btn");
+      const gfxClose = document.getElementById("gfx-close");
+      function toggleGraphicsPanel(force) {
+        if (!gfxPanel) return;
+        const show = typeof force === "boolean" ? force : !gfxPanel.classList.contains("open");
+        gfxPanel.classList.toggle("open", show);
+      }
+      gfxBtn?.addEventListener("click", () => toggleGraphicsPanel());
+      gfxClose?.addEventListener("click", () => toggleGraphicsPanel(false));
+      const aboutBackdrop = document.getElementById("hud-about-backdrop");
+      const aboutBtn = document.getElementById("hud-about-btn");
+      const aboutClose = document.getElementById("about-close");
+      function toggleAboutModal(force) {
+        if (!aboutBackdrop) return;
+        const show = typeof force === "boolean" ? force : !aboutBackdrop.classList.contains("open");
+        if (show) toggleGraphicsPanel(false);
+        aboutBackdrop.classList.toggle("open", show);
+      }
+      aboutBtn?.addEventListener("click", () => toggleAboutModal());
+      aboutClose?.addEventListener("click", () => toggleAboutModal(false));
+      aboutBackdrop?.addEventListener("click", (e) => {
+        if (e.target === aboutBackdrop) toggleAboutModal(false);
       });
-      raceGame.activateBloomEffect();
-      raceGame.bloomPass.setBlurRadius(2.2);
-      app.activateHZB();
-      const NUM_LIGHTS = 6;
-      const SNAKE_SPEED = 0.8;
-      const SNAKE_SPACING = 10.35;
-      const LIGHT_HEIGHT = 100;
-      const CENTER = { x: 0, z: -10 };
-      const LIGHT_COLORS = [
-        [111, 0.1, 0.05],
-        [1, 110.3, 0.05],
-        [1, 0.55, 0.05],
-        [1, 0.8, 110.05],
-        [0.8, 1, 0.05],
-        [0.4, 1, 0.05],
-        [0.05, 1, 0.2],
-        [0.05, 1, 0.7],
-        [0.05, 0.8, 1],
-        [0.05, 0.5, 1],
-        [0.05, 0.2, 1],
-        [0.2, 0.05, 1],
-        [0.5, 0.05, 1],
-        [0.8, 0.05, 1],
-        [1, 0.05, 0.8],
-        [1, 0.05, 0.5],
-        [1, 0.05, 0.3],
-        [0.9, 0.1, 0.1],
-        [0.7, 0.1, 0.1],
-        [0.5, 0.05, 0.05]
-      ];
-      const pathNames = Object.keys(PATHS);
-      let currentPathKey = "snake";
-      let nextPathKey = null;
-      let morphT = 1;
-      const MORPH_SPEED = 1.2;
-      app.switchPath = (name2) => {
-        if (!PATHS[name2]) {
-          console.warn("Unknown path:", name2);
+      addEventListener("keydown", (e) => {
+        if (e.code === "Escape" && aboutBackdrop?.classList.contains("open")) {
+          toggleAboutModal(false);
+        }
+      });
+      const byGfx = (id2) => document.getElementById(id2);
+      const setValLabel = (id2, text) => {
+        const el2 = byGfx(id2);
+        if (el2) el2.textContent = text;
+      };
+      const ensureBloomOn = () => {
+        if (!raceGame.bloomPass?.enabled) {
+          try {
+            raceGame.activateBloomEffect();
+          } catch (_) {
+          }
+          if (raceGame.bloomPass) raceGame.bloomPass.enabled = true;
+          raceGame._activeBindGroup = raceGame.bloomBindGroup;
+          const bloomChk = byGfx("gfx-bloom-on");
+          if (bloomChk) bloomChk.checked = true;
+        }
+      };
+      const hexToRgb01 = (hex) => {
+        const clean = String(hex || "#ffe0a6").replace("#", "");
+        if (clean.length !== 6) return [1, 0.88, 0.65];
+        return [
+          parseInt(clean.slice(0, 2), 16) / 255,
+          parseInt(clean.slice(2, 4), 16) / 255,
+          parseInt(clean.slice(4, 6), 16) / 255
+        ];
+      };
+      const loadProjTexView = async (url) => {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const bmp = await createImageBitmap(await res.blob());
+        const tex = raceGame.device.createTexture({
+          size: [bmp.width, bmp.height],
+          format: "rgba8unorm",
+          usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT
+        });
+        raceGame.device.queue.copyExternalImageToTexture({ source: bmp }, { texture: tex }, [bmp.width, bmp.height]);
+        return tex.createView();
+      };
+      const projTexCache = /* @__PURE__ */ new Map();
+      const getOrLoadProjTex = async (url) => {
+        if (projTexCache.has(url)) return projTexCache.get(url);
+        const view = await loadProjTexView(url);
+        projTexCache.set(url, view);
+        return view;
+      };
+      let volMode = "clouds";
+      let cachedCloudsPass = null;
+      let cachedLightPass = null;
+      let cachedTexProjPass = null;
+      let texProjLightIdx = 0;
+      const syncVolSubPanels = (mode) => {
+        const show = (id2, on) => {
+          const el2 = byGfx(id2);
+          if (el2) el2.style.display = on ? "block" : "none";
+        };
+        show("gfx-sub-clouds", mode === "clouds");
+        show("gfx-sub-light", mode === "light");
+        show("gfx-sub-texproj", mode === "texproj");
+      };
+      const applyTexProjTexture = async (url) => {
+        if (!cachedTexProjPass || !url) return;
+        try {
+          const view = await getOrLoadProjTex(url);
+          const light = raceGame.lightContainer[texProjLightIdx] || raceGame.lightContainer[0];
+          cachedTexProjPass.setProjectionTexture(view, light?.viewProjMatrix);
+        } catch (err) {
+          console.warn("Projection texture load failed:", err?.message || err);
+          showBanner("PROJ TEX LOAD FAILED", 1100);
+        }
+      };
+      const applyVolumetricMode = (mode, silent = false) => {
+        volMode = mode;
+        const btns = {
+          off: byGfx("gfx-vol-off"),
+          clouds: byGfx("gfx-vol-clouds"),
+          light: byGfx("gfx-vol-light"),
+          texproj: byGfx("gfx-vol-texproj")
+        };
+        Object.values(btns).forEach((b) => b?.classList.remove("active"));
+        btns[mode]?.classList.add("active");
+        syncVolSubPanels(mode);
+        if (mode === "off") {
+          if (raceGame.volumetricPass) raceGame.volumetricPass.enabled = false;
+          raceGame.bloomPass?._invalidateSceneBindGroups?.(raceGame.sceneTextureView);
           return;
         }
-        if (name2 === currentPathKey) return;
-        nextPathKey = name2;
-        morphT = 0;
-      };
-      let autoCycleIndex = 0;
-      setInterval(() => {
-        autoCycleIndex = (autoCycleIndex + 1) % pathNames.length;
-        app.switchPath(pathNames[autoCycleIndex]);
-      }, 6e3);
-      const remoteWheelUpdater = {
-        update: () => {
-          const radiansPerDegree = Math.PI / 180;
-          for (const remote of remoteCars.values()) {
-            const root = remote.parts[0];
-            const yaw = (root.rotation?.y || 0) * radiansPerDegree;
-            const sinYaw = Math.sin(yaw);
-            const cosYaw = Math.cos(yaw);
-            const wheelOffsets = [
-              { x: -1.8, z: 2.2 },
-              { x: 1.8, z: 2.2 },
-              { x: -1.8, z: -2.2 },
-              { x: 1.8, z: -2.2 }
-            ];
-            remote.parts.slice(1).forEach((wheel, index) => {
-              const offset = wheelOffsets[index];
-              wheel.position.setPosition(
-                root.position.x + offset.x * cosYaw + offset.z * sinYaw,
-                root.position.y - 0.7,
-                root.position.z - offset.x * sinYaw + offset.z * cosYaw
-              );
-            });
+        ensureBloomOn();
+        if (mode === "clouds") {
+          try {
+            if (!cachedCloudsPass) {
+              if (raceGame.volumetricPass) raceGame.volumetricPass.enabled = false;
+              const base = parseFloat(byGfx("gfx-cloud-base")?.value || "24");
+              const top = Math.max(base + 4, parseFloat(byGfx("gfx-cloud-top")?.value || "58"));
+              raceGame.activateVolumetricClouds({
+                qualityScale: isCompactMobile ? 0.28 : 0.35,
+                coverage: parseFloat(byGfx("gfx-cloud-cov")?.value || "0.58"),
+                cloudBase: base,
+                cloudTop: top,
+                noiseScale: parseFloat(byGfx("gfx-cloud-noise")?.value || "0.035"),
+                windSpeed: parseFloat(byGfx("gfx-cloud-wind")?.value || "0.8"),
+                steps: parseInt(byGfx("gfx-cloud-steps")?.value || (isCompactMobile ? "16" : "24"), 10),
+                scatterStrength: parseFloat(byGfx("gfx-cloud-scatter")?.value || "1.2")
+              });
+              cachedCloudsPass = raceGame.volumetricPass;
+              cachedCloudsPass?.setDensity?.(parseFloat(byGfx("gfx-cloud-density")?.value || "0.03"));
+            } else {
+              raceGame.volumetricPass = cachedCloudsPass;
+              raceGame.volumetricPass.enabled = true;
+              raceGame.bloomPass?._invalidateSceneBindGroups?.(cachedCloudsPass.getOutputView());
+            }
+            if (!silent) showBanner("VOLUMETRIC CLOUDS ON", 1100);
+          } catch (err) {
+            console.warn("Volumetric Clouds failed:", err?.message || err);
+            if (!silent) showBanner("CLOUDS UNAVAILABLE", 1100);
+          }
+        } else if (mode === "light") {
+          try {
+            if (!cachedLightPass) {
+              if (raceGame.volumetricPass) raceGame.volumetricPass.enabled = false;
+              raceGame.activateVolumetricEffect({
+                density: parseFloat(byGfx("gfx-vl-density")?.value || "0.03"),
+                steps: parseInt(byGfx("gfx-vl-steps")?.value || (isCompactMobile ? "16" : "32"), 10),
+                scatterStrength: parseFloat(byGfx("gfx-vl-scatter")?.value || "1.2"),
+                heightFalloff: parseFloat(byGfx("gfx-vl-falloff")?.value || "0.08"),
+                range: parseFloat(byGfx("gfx-vl-range")?.value || "70"),
+                lightColor: hexToRgb01(byGfx("gfx-vl-color")?.value || "#ffe0a6")
+              });
+              cachedLightPass = raceGame.volumetricPass;
+              cachedLightPass?.setRange?.(parseFloat(byGfx("gfx-vl-range")?.value || "70"));
+            } else {
+              raceGame.volumetricPass = cachedLightPass;
+              raceGame.volumetricPass.enabled = true;
+              raceGame.bloomPass?._invalidateSceneBindGroups?.(cachedLightPass.compositeOutputTexView);
+            }
+            if (!silent) showBanner("VOLUMETRIC LIGHT ON", 1100);
+          } catch (err) {
+            console.warn("Volumetric Light failed:", err?.message || err);
+            if (!silent) showBanner("VOLUMETRIC LIGHT UNAVAILABLE", 1100);
+          }
+        } else if (mode === "texproj") {
+          try {
+            if (!cachedTexProjPass) {
+              if (raceGame.volumetricPass) raceGame.volumetricPass.enabled = false;
+              raceGame.activateVolumetricTexProj({
+                qualityScale: isCompactMobile ? 0.45 : 0.75,
+                density: parseFloat(byGfx("gfx-tp-density")?.value || "0.045"),
+                steps: parseInt(byGfx("gfx-tp-steps")?.value || (isCompactMobile ? "16" : "28"), 10),
+                scatterStrength: parseFloat(byGfx("gfx-tp-scatter")?.value || "1.3"),
+                heightFalloff: parseFloat(byGfx("gfx-tp-falloff")?.value || "0.08"),
+                range: parseFloat(byGfx("gfx-tp-range")?.value || "95"),
+                temporalBlend: parseFloat(byGfx("gfx-tp-tblend")?.value || "0.75"),
+                useTemporalReprojection: Boolean(byGfx("gfx-tp-temporal")?.checked ?? true),
+                useTextureProjection: true,
+                textureProjectionIntensity: parseFloat(byGfx("gfx-tp-intensity")?.value || "1.35"),
+                projectionMode: parseInt(byGfx("gfx-tp-mode")?.value || "1", 10),
+                lightColor: hexToRgb01(byGfx("gfx-tp-color")?.value || "#ffd899")
+              });
+              cachedTexProjPass = raceGame.volumetricPass;
+              applyTexProjTexture(byGfx("gfx-tp-tex")?.value || "res/textures/shooter/hang3d.png");
+            } else {
+              raceGame.volumetricPass = cachedTexProjPass;
+              raceGame.volumetricPass.enabled = true;
+              raceGame.bloomPass?._invalidateSceneBindGroups?.(cachedTexProjPass.compositeOutputTexView);
+            }
+            if (!silent) showBanner("VOLUMETRIC TEX PROJ ON", 1100);
+          } catch (err) {
+            console.warn("Volumetric TexProj failed:", err?.message || err);
+            if (!silent) showBanner("TEX PROJ UNAVAILABLE", 1100);
           }
         }
       };
-      raceGame.autoUpdate.push(remoteWheelUpdater);
+      raceGame.autoUpdate.push({
+        update: () => {
+          if (volMode === "texproj" && cachedTexProjPass?.enabled) {
+            const light = raceGame.lightContainer[texProjLightIdx] || raceGame.lightContainer[0];
+            if (light?.viewProjMatrix) {
+              cachedTexProjPass.setProjectionMatrix(light.viewProjMatrix);
+            }
+          }
+        }
+      });
+      byGfx("gfx-vol-off")?.addEventListener("click", () => applyVolumetricMode("off"));
+      byGfx("gfx-vol-clouds")?.addEventListener("click", () => applyVolumetricMode("clouds"));
+      byGfx("gfx-vol-light")?.addEventListener("click", () => applyVolumetricMode("light"));
+      byGfx("gfx-vol-texproj")?.addEventListener("click", () => applyVolumetricMode("texproj"));
+      byGfx("gfx-cloud-cov")?.addEventListener("input", (e) => {
+        const v = parseFloat(e.target.value);
+        setValLabel("gfx-cloud-cov-val", v.toFixed(2));
+        cachedCloudsPass?.setCoverage?.(v);
+      });
+      byGfx("gfx-cloud-density")?.addEventListener("input", (e) => {
+        const v = parseFloat(e.target.value);
+        setValLabel("gfx-cloud-density-val", v.toFixed(3));
+        cachedCloudsPass?.setDensity?.(v);
+      });
+      byGfx("gfx-cloud-wind")?.addEventListener("input", (e) => {
+        const v = parseFloat(e.target.value);
+        setValLabel("gfx-cloud-wind-val", v.toFixed(2));
+        cachedCloudsPass?.setWindSpeed?.(v);
+      });
+      byGfx("gfx-cloud-scatter")?.addEventListener("input", (e) => {
+        const v = parseFloat(e.target.value);
+        setValLabel("gfx-cloud-scatter-val", v.toFixed(2));
+        cachedCloudsPass?.setScattering?.(v);
+      });
+      const updateCloudLayer = () => {
+        const base = parseFloat(byGfx("gfx-cloud-base")?.value || "24");
+        const top = Math.max(base + 4, parseFloat(byGfx("gfx-cloud-top")?.value || "58"));
+        setValLabel("gfx-cloud-base-val", String(Math.round(base)));
+        setValLabel("gfx-cloud-top-val", String(Math.round(top)));
+        cachedCloudsPass?.setCloudLayer?.(base, top);
+      };
+      byGfx("gfx-cloud-base")?.addEventListener("input", updateCloudLayer);
+      byGfx("gfx-cloud-top")?.addEventListener("input", updateCloudLayer);
+      byGfx("gfx-cloud-noise")?.addEventListener("input", (e) => {
+        const v = parseFloat(e.target.value);
+        setValLabel("gfx-cloud-noise-val", v.toFixed(3));
+        cachedCloudsPass?.setNoiseScale?.(v);
+      });
+      byGfx("gfx-cloud-steps")?.addEventListener("input", (e) => {
+        const v = parseInt(e.target.value, 10);
+        setValLabel("gfx-cloud-steps-val", String(v));
+        cachedCloudsPass?.setSteps?.(v);
+      });
+      byGfx("gfx-vl-density")?.addEventListener("input", (e) => {
+        const v = parseFloat(e.target.value);
+        setValLabel("gfx-vl-density-val", v.toFixed(3));
+        cachedLightPass?.setDensity?.(v);
+      });
+      byGfx("gfx-vl-scatter")?.addEventListener("input", (e) => {
+        const v = parseFloat(e.target.value);
+        setValLabel("gfx-vl-scatter-val", v.toFixed(2));
+        cachedLightPass?.setScatterStrength?.(v);
+      });
+      byGfx("gfx-vl-falloff")?.addEventListener("input", (e) => {
+        const v = parseFloat(e.target.value);
+        setValLabel("gfx-vl-falloff-val", v.toFixed(3));
+        cachedLightPass?.setHeightFalloff?.(v);
+      });
+      byGfx("gfx-vl-range")?.addEventListener("input", (e) => {
+        const v = parseFloat(e.target.value);
+        setValLabel("gfx-vl-range-val", String(Math.round(v)));
+        cachedLightPass?.setRange?.(v);
+      });
+      byGfx("gfx-vl-steps")?.addEventListener("input", (e) => {
+        const v = parseInt(e.target.value, 10);
+        setValLabel("gfx-vl-steps-val", String(v));
+        cachedLightPass?.setSteps?.(v);
+      });
+      byGfx("gfx-vl-color")?.addEventListener("input", (e) => {
+        const [r2, g, b] = hexToRgb01(e.target.value);
+        cachedLightPass?.setLightColor?.(r2, g, b);
+      });
+      byGfx("gfx-tp-tex")?.addEventListener("change", (e) => {
+        applyTexProjTexture(e.target.value);
+      });
+      byGfx("gfx-tp-light")?.addEventListener("change", (e) => {
+        texProjLightIdx = parseInt(e.target.value, 10) || 0;
+        const light = raceGame.lightContainer[texProjLightIdx] || raceGame.lightContainer[0];
+        if (cachedTexProjPass && light?.viewProjMatrix) {
+          cachedTexProjPass.setProjectionMatrix(light.viewProjMatrix);
+        }
+      });
+      byGfx("gfx-tp-mode")?.addEventListener("change", (e) => {
+        const m = parseInt(e.target.value, 10);
+        cachedTexProjPass?.setProjectionEffect?.(m);
+      });
+      byGfx("gfx-tp-intensity")?.addEventListener("input", (e) => {
+        const v = parseFloat(e.target.value);
+        setValLabel("gfx-tp-intensity-val", v.toFixed(2));
+        cachedTexProjPass?.setTextureProjectionIntensity?.(v);
+      });
+      byGfx("gfx-tp-density")?.addEventListener("input", (e) => {
+        const v = parseFloat(e.target.value);
+        setValLabel("gfx-tp-density-val", v.toFixed(3));
+        cachedTexProjPass?.setDensity?.(v);
+      });
+      byGfx("gfx-tp-scatter")?.addEventListener("input", (e) => {
+        const v = parseFloat(e.target.value);
+        setValLabel("gfx-tp-scatter-val", v.toFixed(2));
+        cachedTexProjPass?.setScatterStrength?.(v);
+      });
+      byGfx("gfx-tp-falloff")?.addEventListener("input", (e) => {
+        const v = parseFloat(e.target.value);
+        setValLabel("gfx-tp-falloff-val", v.toFixed(3));
+        cachedTexProjPass?.setHeightFalloff?.(v);
+      });
+      byGfx("gfx-tp-range")?.addEventListener("input", (e) => {
+        const v = parseFloat(e.target.value);
+        setValLabel("gfx-tp-range-val", String(Math.round(v)));
+        cachedTexProjPass?.setRange?.(v);
+      });
+      byGfx("gfx-tp-steps")?.addEventListener("input", (e) => {
+        const v = parseInt(e.target.value, 10);
+        setValLabel("gfx-tp-steps-val", String(v));
+        cachedTexProjPass?.setSteps?.(v);
+      });
+      byGfx("gfx-tp-tblend")?.addEventListener("input", (e) => {
+        const v = parseFloat(e.target.value);
+        setValLabel("gfx-tp-tblend-val", v.toFixed(2));
+        cachedTexProjPass?.setTemporalBlend?.(v);
+      });
+      byGfx("gfx-tp-temporal")?.addEventListener("change", (e) => {
+        cachedTexProjPass?.setTemporal?.(e.target.checked);
+      });
+      byGfx("gfx-tp-color")?.addEventListener("input", (e) => {
+        const [r2, g, b] = hexToRgb01(e.target.value);
+        cachedTexProjPass?.setLightColor?.(r2, g, b);
+      });
+      byGfx("gfx-bloom-on")?.addEventListener("change", (e) => {
+        const on = e.target.checked;
+        if (on) {
+          ensureBloomOn();
+        } else {
+          if (volMode !== "off") applyVolumetricMode("off", true);
+          if (raceGame.bloomPass) raceGame.bloomPass.enabled = false;
+          raceGame._activeBindGroup = raceGame.noBloomBindGroup;
+        }
+      });
+      byGfx("gfx-bloom-int")?.addEventListener("input", (e) => {
+        const v = parseFloat(e.target.value);
+        setValLabel("gfx-bloom-int-val", v.toFixed(2));
+        raceGame.bloomPass?.setIntensity?.(v);
+      });
+      byGfx("gfx-bloom-thr")?.addEventListener("input", (e) => {
+        const v = parseFloat(e.target.value);
+        setValLabel("gfx-bloom-thr-val", v.toFixed(2));
+        raceGame.bloomPass?.setThreshold?.(v);
+      });
+      byGfx("gfx-bloom-blur")?.addEventListener("input", (e) => {
+        const v = parseFloat(e.target.value);
+        setValLabel("gfx-bloom-blur-val", v.toFixed(2));
+        raceGame.bloomPass?.setBlurRadius?.(v);
+      });
+      byGfx("gfx-grade-on")?.addEventListener("change", (e) => {
+        if (raceGame.gradePass) raceGame.gradePass.enabled = e.target.checked;
+      });
+      byGfx("gfx-tonemap")?.addEventListener("change", (e) => {
+        raceGame.gradePass?.setTonemap?.(e.target.value);
+      });
+      byGfx("gfx-exposure")?.addEventListener("input", (e) => {
+        const v = parseFloat(e.target.value);
+        setValLabel("gfx-exposure-val", v.toFixed(2));
+        raceGame.gradePass?.setExposure?.(v);
+      });
+      byGfx("gfx-sat")?.addEventListener("input", (e) => {
+        const v = parseFloat(e.target.value);
+        setValLabel("gfx-sat-val", v.toFixed(2));
+        raceGame.gradePass?.setSaturation?.(v);
+      });
+      byGfx("gfx-con")?.addEventListener("input", (e) => {
+        const v = parseFloat(e.target.value);
+        setValLabel("gfx-con-val", v.toFixed(2));
+        raceGame.gradePass?.setContrast?.(v);
+      });
+      byGfx("gfx-vig")?.addEventListener("input", (e) => {
+        const v = parseFloat(e.target.value);
+        setValLabel("gfx-vig-val", v.toFixed(2));
+        raceGame.gradePass?.setVignette?.(v);
+      });
+      byGfx("gfx-chr")?.addEventListener("input", (e) => {
+        const v = parseFloat(e.target.value);
+        setValLabel("gfx-chr-val", v.toFixed(4));
+        raceGame.gradePass?.setChromatic?.(v);
+      });
+      byGfx("gfx-grain")?.addEventListener("input", (e) => {
+        const v = parseFloat(e.target.value);
+        setValLabel("gfx-grain-val", v.toFixed(3));
+        raceGame.gradePass?.setGrain?.(v);
+      });
+      byGfx("gfx-mb-on")?.addEventListener("change", (e) => {
+        motionBlurUserEnabled = e.target.checked;
+        if (raceGame.motionBlurPass) raceGame.motionBlurPass.enabled = motionBlurUserEnabled;
+      });
+      byGfx("gfx-mb-scale")?.addEventListener("input", (e) => {
+        const v = parseFloat(e.target.value);
+        motionBlurScale = v;
+        setValLabel("gfx-mb-scale-val", v.toFixed(2) + "x");
+      });
+      byGfx("gfx-fxaa-on")?.addEventListener("change", (e) => {
+        if (raceGame.fxaaPass) raceGame.fxaaPass.enabled = e.target.checked;
+      });
+      byGfx("gfx-flare-on")?.addEventListener("change", (e) => {
+        if (raceGame.sunFlarePass) raceGame.sunFlarePass.enabled = e.target.checked;
+      });
+      byGfx("gfx-flare-int")?.addEventListener("input", (e) => {
+        const v = parseFloat(e.target.value);
+        setValLabel("gfx-flare-int-val", v.toFixed(2));
+        raceGame.sunFlarePass?.setIntensity?.(v);
+      });
+      byGfx("gfx-ssr-on")?.addEventListener("change", (e) => {
+        if (e.target.checked && typeof raceGame.ssrPass?.render !== "function") {
+          try {
+            raceGame.activateHZB?.();
+          } catch (err) {
+            console.warn("HZB/SSR skipped:", err?.message || err);
+            e.target.checked = false;
+            return;
+          }
+        }
+        if (raceGame.ssrPass) raceGame.ssrPass.enabled = e.target.checked;
+      });
+      if (isCompactMobile) {
+        const stEl = byGfx("gfx-cloud-steps");
+        if (stEl) stEl.value = "16";
+        setValLabel("gfx-cloud-steps-val", "16");
+        const vlStEl = byGfx("gfx-vl-steps");
+        if (vlStEl) vlStEl.value = "16";
+        setValLabel("gfx-vl-steps-val", "16");
+        const tpStEl = byGfx("gfx-tp-steps");
+        if (tpStEl) tpStEl.value = "16";
+        setValLabel("gfx-tp-steps-val", "16");
+      }
+      byGfx("gfx-reset")?.addEventListener("click", () => {
+        const setInput = (id2, val) => {
+          const el2 = byGfx(id2);
+          if (!el2) return;
+          if (el2.type === "checkbox") {
+            el2.checked = Boolean(val);
+            el2.dispatchEvent(new Event("change"));
+          } else {
+            el2.value = String(val);
+            el2.dispatchEvent(new Event(el2.tagName === "SELECT" ? "change" : "input"));
+          }
+        };
+        setInput("gfx-bloom-on", true);
+        setInput("gfx-bloom-int", 0.45);
+        setInput("gfx-bloom-thr", 0.95);
+        setInput("gfx-bloom-blur", 1.4);
+        setInput("gfx-cloud-cov", 0.58);
+        setInput("gfx-cloud-density", 0.03);
+        setInput("gfx-cloud-wind", 0.8);
+        setInput("gfx-cloud-scatter", 1.2);
+        setInput("gfx-cloud-base", 24);
+        setInput("gfx-cloud-top", 58);
+        setInput("gfx-cloud-noise", 0.035);
+        setInput("gfx-cloud-steps", isCompactMobile ? 16 : 24);
+        setInput("gfx-vl-density", 0.03);
+        setInput("gfx-vl-scatter", 1.2);
+        setInput("gfx-vl-falloff", 0.08);
+        setInput("gfx-vl-range", 70);
+        setInput("gfx-vl-steps", isCompactMobile ? 16 : 32);
+        setInput("gfx-vl-color", "#ffe0a6");
+        setInput("gfx-tp-tex", "res/textures/shooter/hang3d.png");
+        setInput("gfx-tp-light", "0");
+        setInput("gfx-tp-mode", "1");
+        setInput("gfx-tp-intensity", 1.35);
+        setInput("gfx-tp-density", 0.045);
+        setInput("gfx-tp-scatter", 1.3);
+        setInput("gfx-tp-falloff", 0.08);
+        setInput("gfx-tp-range", 95);
+        setInput("gfx-tp-steps", isCompactMobile ? 16 : 28);
+        setInput("gfx-tp-tblend", 0.75);
+        setInput("gfx-tp-temporal", true);
+        setInput("gfx-tp-color", "#ffd899");
+        setInput("gfx-grade-on", true);
+        setInput("gfx-tonemap", "aces");
+        setInput("gfx-exposure", 0.98);
+        setInput("gfx-sat", 1.15);
+        setInput("gfx-con", 1.09);
+        setInput("gfx-vig", 0.26);
+        setInput("gfx-chr", 16e-4);
+        setInput("gfx-grain", 0.015);
+        setInput("gfx-mb-on", true);
+        setInput("gfx-mb-scale", 1);
+        setInput("gfx-fxaa-on", true);
+        setInput("gfx-flare-on", true);
+        setInput("gfx-flare-int", 0.52);
+        setInput("gfx-ssr-on", !isCompactMobile);
+        applyVolumetricMode("clouds", true);
+        showBanner("GRAPHICS RESET", 900);
+      });
+      applyVolumetricMode("clouds", true);
+      raceGame.endlessWorld = world;
     }
   });
   window.app = raceGame;
