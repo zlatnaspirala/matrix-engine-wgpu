@@ -401,6 +401,26 @@ export class PhysicsBridge {
   }
 
   // Ammo, Cannon, and Jolt vehicles register chassis and wheel snapshot slots here.
+  replaceHeightfield(idx, { heightData, columns, rows, elementSize = 1, position = { x: 0, y: 0, z: 0}, minHeight, maxHeight, friction = 1, name = "heightfield" } = {}) {
+    if (!Number.isInteger(idx) || idx < 0) return Promise.resolve(-1);
+    if (!(heightData instanceof Float32Array)) throw new TypeError("heightData must be a Float32Array");
+    return this._send("replaceHeightfield", {
+      idx,
+      pOptions: {
+        geometry: "Heightfield",
+        heightData,
+        columns,
+        rows,
+        elementSize,
+        position,
+        minHeight,
+        maxHeight,
+        friction,
+        mass: 0,
+        name
+      }
+    });
+  }
   addVehicle(chassisObj, wheelObjs, pOptions) {
     return this._send('addVehicle', {pOptions}).then(({idx, vid, wheelStart}) => {
       for(const [i, obj] of [[idx, chassisObj], ...wheelObjs.map((w, k) => [wheelStart + k, w])]) {
@@ -417,6 +437,19 @@ export class PhysicsBridge {
     this._worker.postMessage({cmd: 'vehicleControl', vid, engine, steering, brake});
   }
 
+  resetVehicle(vid, position, yawDeg = 180) {
+    this._worker.postMessage({ cmd: "resetVehicle", vid, position, yawDeg });
+  }
+  applyVehicleBoost(vid, ix, iy, iz, maxSpeed = 62) {
+    this._worker.postMessage({ cmd: "applyVehicleBoost", vid, ix, iy, iz, maxSpeed });
+  }
+  addStaticBody(pOptions) {
+    return this._send("addBody", { pOptions: { ...pOptions, mass: 0 } }).then((res) => typeof res === "object" ? res.idx : res);
+  }
+  setStaticTransform(idx, x, y, z, yawDeg = 0) {
+    if (!Number.isInteger(idx) || idx < 0) return;
+    this._worker.postMessage({ cmd: "setStaticTransform", idx, x: x, y: y, z, yawDeg });
+  }
   getVehicleSpeed(vid) {return this._send('getVehicleSpeed', {vid});}
 
   getPosition(idx) {
@@ -494,7 +527,7 @@ export class PhysicsBridge {
 
     // 1. Sync standard rigid bodies
     for(const [idx, meObj] of this._bodyIndexMap) {
-      if(!meObj.modelMatrix) continue;
+      if(!meObj.modelMatrix || meObj._isStaticTerrainChunk) continue;
       const b = idx * STRIDE;
       const x = snap[b], y = snap[b + 1], z = snap[b + 2];
       const quat = this._quatScratch;
@@ -615,6 +648,13 @@ export class PhysicsBridge {
       case 'isSleeping':
         this._pending.get(data.id)?.(data.isSleeping);
         this._pending.delete(data.id);
+        break;
+      case 'heightfieldReplaced':
+        this._pending.get(data.id)?.(data.idx);
+        this._pending.delete(data.id);
+        break;
+      case 'vehicleCrash':
+        dispatchEvent(new CustomEvent('vehicleCrash', {detail: {vid: data.vid, intensity: data.intensity ?? 0.5}}));
         break;
     }
   }

@@ -30,6 +30,7 @@ export default class MEMeshObj extends Materials {
     this.mType = MeshType.MESH;
     if(typeof o.pointerEffect === 'undefined') {this.pointerEffect = {enabled: false};}
     this.pointerEffect = o.pointerEffect;
+    this.effects = {};
     this.name = o.name;
     this.done = false;
     this.canvas = canvas;

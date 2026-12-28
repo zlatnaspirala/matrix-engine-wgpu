@@ -332,19 +332,19 @@ export default class MatrixEngineWGPU {
         // console.log('FastRender : ', this.options.fastRender)
         this.applyCanvasSize(this.options.fastRender)
       } else if(isMobile() == true) {
-        canvas.width = isMobile() == false ? window.innerWidth : screen.availWidth;
-        canvas.height = isMobile() == false ? window.innerHeight : screen.availHeight * 0.98;
+        canvas.width = Math.max(1, Math.floor((isMobile() == false ? window.innerWidth : screen.availWidth) || 1280));
+        canvas.height = Math.max(1, Math.floor((isMobile() == false ? window.innerHeight : screen.availHeight * 0.98) || 720));
       } else if(this.options.fastRenderAlternative) {
-        canvas.width = isMobile() == false ? window.innerWidth : window.innerWidth * 0.5;
-        canvas.height = isMobile() == false ? window.innerHeight : window.innerHeight * 0.5;
+        canvas.width = Math.max(1, Math.floor((isMobile() == false ? window.innerWidth : window.innerWidth * 0.5) || 1280));
+        canvas.height = Math.max(1, Math.floor((isMobile() == false ? window.innerHeight : window.innerHeight * 0.5) || 720));
         if(isMobile() == true) canvas.style.zoom = '200%';
       } else {
-        canvas.width = isMobile() == false ? window.innerWidth : window.innerWidth;
-        canvas.height = isMobile() == false ? window.innerHeight : window.innerHeight;
+        canvas.width = Math.max(1, Math.floor((isMobile() == false ? window.innerWidth : window.innerWidth) || 1280));
+        canvas.height = Math.max(1, Math.floor((isMobile() == false ? window.innerHeight : window.innerHeight) || 720));
       }
     } else {
-      canvas.width = this.options.canvasSize.w;
-      canvas.height = this.options.canvasSize.h;
+      canvas.width = Math.max(1, Math.floor((this.options.canvasSize.w) || 1280));
+      canvas.height = Math.max(1, Math.floor((this.options.canvasSize.h) || 720));
     }
     target.append(canvas);
 
@@ -414,12 +414,12 @@ export default class MatrixEngineWGPU {
         this.applyCanvasSize(this.options.fastRender)
         this.init({canvas, callback});
         this.MEConfig.fsManager.onChange((isFS, target) => {
-          if(isFS == false) {
+          if(isFS == false && !this.sceneTexture) {
             setTimeout(() => this.applyCanvasSize(this.options.fastRender), 100);
           }
         })
         addEventListener("run_mobile_fs", () => {
-          if(this.options.fastRender && !isNaN(this.options.fastRender)) {
+          if(this.options.fastRender && !isNaN(this.options.fastRender) && !this.sceneTexture) {
             this.applyCanvasSizeMobile(this.options.fastRender)
           }
         })
@@ -437,7 +437,7 @@ export default class MatrixEngineWGPU {
             this.applyCanvasSize(this.options.fastRender)
             this.init({canvas, callback});
             this.MEConfig.fsManager.onChange((isFS, target) => {
-              if(isFS == false) {
+              if(isFS == false && !this.sceneTexture) {
                 setTimeout(() => this.applyCanvasSize(this.options.fastRender), 100);
               }
             })
@@ -548,8 +548,8 @@ export default class MatrixEngineWGPU {
   applyCanvasSize(scale) {
     const screenWidth = window.innerWidth;
     const screenHeight = window.innerHeight;
-    this.canvas.width = screenWidth * scale;
-    this.canvas.height = screenHeight * scale;
+    this.canvas.width = Math.max(1, (screenWidth || 1280) * scale);
+    this.canvas.height = Math.max(1, (screenHeight || 720) * scale);
     this.canvas.style.width = screenWidth + "px";
     this.canvas.style.height = screenHeight + "px";
   }
@@ -557,8 +557,8 @@ export default class MatrixEngineWGPU {
   applyCanvasSizeMobile(scaleX = 1, scaleY = 1) {
     const screenWidth = window.innerWidth;
     const screenHeight = window.innerHeight;
-    this.canvas.width = screenWidth * scaleX;
-    this.canvas.height = screenHeight * scaleY;
+    this.canvas.width = Math.max(1, (screenWidth || 1280) * scaleX);
+    this.canvas.height = Math.max(1, (screenHeight || 720) * scaleY);
     this.canvas.style.width = screenWidth + "px";
     this.canvas.style.height = screenHeight + "px";
   }
@@ -727,6 +727,8 @@ export default class MatrixEngineWGPU {
     this.motionBlurPass = {enabled: false};
     this.gradePass = {enabled: false};
 
+    if(this.canvas.width < 1) this.canvas.width = Math.max(1, window.innerWidth || 1280);
+    if(this.canvas.height < 1) this.canvas.height = Math.max(1, window.innerHeight || 720);
     this.bloomOutputTex = this.device.createTexture({
       size: [this.canvas.width, this.canvas.height],
       format: 'rgba16float',
@@ -781,7 +783,7 @@ export default class MatrixEngineWGPU {
       `
         }),
         entryPoint: 'main',
-        targets: [{format: isMobile() == true ? 'rgba8unorm' : 'bgra8unorm'}],
+        targets: [{format: this.presentationFormat}],
       },
     });
 
@@ -1892,7 +1894,7 @@ export default class MatrixEngineWGPU {
 
   activateFXAA = () => {
     if(this.fxaaPass.enabled != true) {
-      this.fxaaPass = new FXAAPass(this.device, isMobile() == true ? 'rgba8unorm' : 'bgra8unorm');
+      this.fxaaPass = new FXAAPass(this.device, this.presentationFormat || (isMobile() == true ? 'rgba8unorm' : 'bgra8unorm'));
       this.fxaaPass.enabled = true;
     }
   }

@@ -135,6 +135,7 @@ export default class ProceduralMeshObj extends Materials {
     this.presentationFormat = navigator.gpu.getPreferredCanvasFormat();
     this.raycast = o.raycast || {enabled: false, radius: 2};
     this.pointerEffect = o.pointerEffect || {enabled: false};
+    this.effects = {};
 
     if(typeof o.vertexWGSL !== 'undefined') {
       this.vertexWGSL = o.vertexWGSL;
@@ -332,7 +333,7 @@ export default class ProceduralMeshObj extends Materials {
 
   _setupBuffers() {
     this.context.configure({device: this.device, format: this.presentationFormat, alphaMode: 'premultiplied'});
-    const createBuffer = (data, usage = GPUBufferUsage.VERTEX) => {
+    const createBuffer = (data, usage = GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST) => {
       const buf = this.device.createBuffer({size: data.byteLength, usage, mappedAtCreation: true});
       new (data.constructor)(buf.getMappedRange()).set(data);
       buf.unmap();
@@ -360,6 +361,12 @@ export default class ProceduralMeshObj extends Materials {
 
     this.indexCount = this.meshA.indices.length;
     this.indexBuffer = createBuffer(this.meshA.indices, GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST);
+    this._buffersReady = true;
+    if(this._pendingChunkUpload) {
+      const pending = this._pendingChunkUpload;
+      this._pendingChunkUpload = null;
+      this.updateTerrainChunkBuffers(pending);
+    }
 
     // Dummy joints & weights for shader
     const dummyJoints = new Uint32Array(this.vertexCount * 4).fill(0);
@@ -922,6 +929,47 @@ export default class ProceduralMeshObj extends Materials {
     this.device.queue.writeBuffer(this.modelUniformBuffer, 0, modelMatrix.buffer, modelMatrix.byteOffset, modelMatrix.byteLength);
   }
 
+  updateTerrainChunkBuffers(payload) {
+    if (!payload) return;
+    if (payload.centerX !== void 0 && payload.centerZ !== void 0) {
+      const cy = payload.centerY ?? 0;
+      this.position.setPosition(payload.centerX, cy, payload.centerZ);
+      if (this._modelMatrix) {
+        mat4.identity(this._modelMatrix);
+        this._modelMatrix[12] = payload.centerX;
+        this._modelMatrix[13] = cy;
+        this._modelMatrix[14] = payload.centerZ;
+        this.modelMatrix = this._modelMatrix;
+      }
+    }
+    if (payload.boundingRadius !== void 0) {
+      this.boundingSphere = { center: [0, payload.cullCenterOffsetY ?? 0, 0], radius: payload.boundingRadius };
+    }
+    if (payload.cullCenterOffsetY !== void 0) {
+      this._cullCenterOffsetY = payload.cullCenterOffsetY;
+    }
+    if (!this._buffersReady || !this.vertexBufferA) {
+      this._pendingChunkUpload = payload;
+      return;
+    }
+    if (payload.vertices) {
+      this.device.queue.writeBuffer(this.vertexBufferA, 0, payload.vertices);
+      this.device.queue.writeBuffer(this.vertexBufferB, 0, payload.vertices);
+      if (this.meshA) this.meshA.vertices = payload.vertices;
+    }
+    if (payload.normals) {
+      this.device.queue.writeBuffer(this.normalBufferA, 0, payload.normals);
+      this.device.queue.writeBuffer(this.normalBufferB, 0, payload.normals);
+      if (this.meshA) this.meshA.normals = payload.normals;
+    }
+    if (payload.vertexColors) {
+      this.device.queue.writeBuffer(this.vertexColorBuffer, 0, payload.vertexColors);
+      this.vertexColors = payload.vertexColors;
+    }
+    if (this.modelUniformBuffer) {
+      this.updateModelUniformBuffer();
+    }
+  }
   updateTime(time) {
     this.time += time * this.deltaTimeAdapter;
     this.vertexAnimParams[0] = this.time;

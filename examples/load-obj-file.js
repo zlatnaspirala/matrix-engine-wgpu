@@ -219,7 +219,11 @@ export var loadObjFile = function() {
 
         // Kick off the animation loop
         // animateSpiralLasers();
+        if (!MYCUBE.effects) MYCUBE.effects = {};
         MYCUBE.effects.flameEmitterBlue = new FlameEmitter(loadObjFile.device, "rgba16float", 20, loadObjFile.cameraBuffer);
+        if (!MYCUBE.effects.flameEmitter) {
+          MYCUBE.effects.flameEmitter = new FlameEmitter(loadObjFile.device, "rgba16float", 20, loadObjFile.cameraBuffer);
+        }
         MYCUBE.effects.flameEmitter.rotSpeed = 1;
 
         // Nice fire tourch effect, data from test case logs.
@@ -242,23 +246,33 @@ export var loadObjFile = function() {
     loadObjFile.canvas.addEventListener("ray.hit.event", (e) => {
       console.log('ray.hit.event detected');
       if(e.detail.hitObject.name.startsWith('cube')) {
-        e.detail.hitObject.effects.flameEmitter.recreateVertexDataCrazzy(5);
-        e.detail.hitObject.effects.flameEmitter.setIntensity(randomIntFromTo(1, 200));
-
-        e.detail.hitObject.effects.flameEmitterBlue.recreateVertexDataCrazzy(5);
-        app.MYCUBE.effects.flameEmitterBlue.instanceTargets.forEach((ins) => {
-          ins.color[0] = randomIntFromTo(0, 1)
-          ins.color[1] = randomIntFromTo(0, 1)
-          ins.color[2] = randomIntFromTo(1000, 2000)
-        })
-        app.MYCUBE.effects.flameEmitter.instanceTargets.forEach((ins) => {
-          ins.color[0] = randomIntFromTo(1, 10)
-          ins.color[1] = randomIntFromTo(1, 10)
-          ins.color[2] = 0
-        })
+        const effects = e.detail.hitObject.effects;
+        if (effects?.flameEmitter) {
+          effects.flameEmitter.recreateVertexDataCrazzy(5);
+          effects.flameEmitter.setIntensity(randomIntFromTo(1, 200));
+        }
+        if (effects?.flameEmitterBlue) {
+          effects.flameEmitterBlue.recreateVertexDataCrazzy(5);
+        }
+        if (app.MYCUBE?.effects?.flameEmitterBlue?.instanceTargets) {
+          app.MYCUBE.effects.flameEmitterBlue.instanceTargets.forEach((ins) => {
+            ins.color[0] = randomIntFromTo(0, 1);
+            ins.color[1] = randomIntFromTo(0, 1);
+            ins.color[2] = randomIntFromTo(1000, 2000);
+          });
+        }
+        if (app.MYCUBE?.effects?.flameEmitter?.instanceTargets) {
+          app.MYCUBE.effects.flameEmitter.instanceTargets.forEach((ins) => {
+            ins.color[0] = randomIntFromTo(1, 10);
+            ins.color[1] = randomIntFromTo(1, 10);
+            ins.color[2] = 0;
+          });
+        }
 
         e.detail.hitObject.setAmbient(randomIntFromTo(1, 7), randomIntFromTo(1, 2), randomIntFromTo(1, 5));
-        app.bloomPass.setBlurRadius(randomIntFromTo(1, 5))
+        if (app.bloomPass?.setBlurRadius) {
+          app.bloomPass.setBlurRadius(randomIntFromTo(1, 5));
+        }
       }
     });
 

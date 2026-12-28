@@ -1074,7 +1074,19 @@ export function distance3D(a, b) {
 }
 
 export async function loadTextureView(device, url) {
-  const bmp = await createImageBitmap(await (await fetch(url)).blob());
+  let bmp;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    bmp = await createImageBitmap(await res.blob());
+  } catch (err) {
+    console.warn(`Failed to decode texture from ${url}, using fallback:`, err);
+    const cv = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(64, 64) : document.createElement("canvas");
+    cv.width = 64; cv.height = 64;
+    const ctx = cv.getContext("2d");
+    ctx.fillStyle = "#4a5568"; ctx.fillRect(0, 0, 64, 64);
+    bmp = await createImageBitmap(cv);
+  }
   const tex = device.createTexture({
     size: [bmp.width, bmp.height],
     format: 'rgba8unorm',
