@@ -13,7 +13,7 @@ test("shared scalar helpers preserve interpolation and reversed smoothstep", () 
   assert.equal(lerp(10, 20, 0.25), 12.5);
   assert.equal(smoothstep(0, 1, 0.5), 0.5);
   assert.equal(smoothstep(1, 0, 0.75), 0.15625);
-  assert.equal(hash2(12, -4), hash2(12, -4));
+  assert.ok(Math.abs(hash2(12, -4) - 0.3000805328556453) < 1e-12);
 });
 
 test("samples an upward normal from a height callback", () => {
