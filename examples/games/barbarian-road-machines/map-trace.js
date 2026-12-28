@@ -1,4 +1,12 @@
 import { TerrainChunkStream } from "../../../src/engine/terrain/terrain-chunk-stream.js";
+import {
+  hash2 as _brmHash2,
+  lerp as _brmLerp,
+  sampleTerrainNormal,
+  smoothstep as _brmSmoothstep
+} from "../../../src/engine/terrain/terrain-generator.js";
+import { blendBiomesAtDistance } from "../../../src/engine/terrain/terrain-biomes.js";
+import { buildTerrainChunkPayload } from "../../../src/engine/terrain/terrain-chunk-builder.js";
 
 var ground1;
 var BRM_WORLD_CONFIG = {
@@ -57,20 +65,6 @@ var BRM_BIOMES = [
   }
 ];
 
-function _brmSmoothstep(edge0, edge1, x) {
-  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
-  return t * t * (3 - 2 * t);
-}
-
-function _brmLerp(a, b, t) {
-  return a + (b - a) * t;
-}
-
-function _brmHash2(x, z) {
-  const s = Math.sin(x * 127.1 + z * 311.7) * 43758.5453123;
-  return s - Math.floor(s);
-}
-
 function sampleRoadCenterX(wz) {
   // Smooth ease-in near spawn so the start straight is dead-ahead and dramatic
   const leadIn = _brmSmoothstep(20, 140, Math.abs(wz));
@@ -99,13 +93,7 @@ function sampleRoadElevation(wz) {
 }
 
 function getBiomeBlend(wz) {
-  const dist = Math.max(0, -wz);
-  const pos = dist / BRM_WORLD_CONFIG.BIOME_SPAN;
-  const idx0 = Math.floor(pos) % BRM_BIOMES.length;
-  const idx1 = (idx0 + 1) % BRM_BIOMES.length;
-  const frac = pos - Math.floor(pos);
-  const blend = _brmSmoothstep(0.68, 1.0, frac);
-  return { a: BRM_BIOMES[idx0], b: BRM_BIOMES[idx1], t: blend, index: idx0, name: blend > 0.5 ? BRM_BIOMES[idx1].name : BRM_BIOMES[idx0].name };
+  return blendBiomesAtDistance(-wz, BRM_BIOMES, BRM_WORLD_CONFIG.BIOME_SPAN);
 }
 
 function sampleWorldHeight(wx, wz) {
@@ -134,16 +122,7 @@ function sampleWorldHeight(wx, wz) {
 }
 
 function sampleWorldNormal(wx, wz) {
-  const eps = 2.0;
-  const hL = sampleWorldHeight(wx - eps, wz);
-  const hR = sampleWorldHeight(wx + eps, wz);
-  const hD = sampleWorldHeight(wx, wz - eps);
-  const hU = sampleWorldHeight(wx, wz + eps);
-  const nx = hL - hR;
-  const ny = 2.0 * eps;
-  const nz = hD - hU;
-  const invLen = 1.0 / (Math.hypot(nx, ny, nz) || 1.0);
-  return [nx * invLen, ny * invLen, nz * invLen];
+  return sampleTerrainNormal(sampleWorldHeight, wx, wz, 2);
 }
 
 function sampleWorldColor(wx, wz, h, ny) {
@@ -250,77 +229,21 @@ function createProceduralTerrainTextureUrl() {
 }
 
 function buildChunkPayload(cx, cz, reuse) {
-  const cells = BRM_WORLD_CONFIG.CHUNK_CELLS;
-  const cols = cells + 1;
-  const rows = cells + 1;
-  const elem = BRM_WORLD_CONFIG.ELEMENT_SIZE;
-  const worldSize = BRM_WORLD_CONFIG.CHUNK_WORLD;
-  const half = worldSize * 0.5;
-  const centerX = cx * worldSize;
-  const centerZ = cz * worldSize;
-  const vertCount = cols * rows;
-
-  const heightData = reuse?.heightData || new Float32Array(vertCount);
-  const vertices = reuse?.vertices || new Float32Array(vertCount * 3);
-  const normals = reuse?.normals || new Float32Array(vertCount * 3);
-  const vertexColors = reuse?.vertexColors || new Float32Array(vertCount * 4);
-
-  let minHeight = Infinity;
-  let maxHeight = -Infinity;
-
-  for (let iz = 0; iz < rows; iz++) {
-    const localZ = iz * elem - half;
-    const wz = centerZ + localZ;
-    for (let ix = 0; ix < cols; ix++) {
-      const localX = ix * elem - half;
-      const wx = centerX + localX;
-      const i = iz * cols + ix;
-      const h = sampleWorldHeight(wx, wz);
-      heightData[i] = h;
-      if (h < minHeight) minHeight = h;
-      if (h > maxHeight) maxHeight = h;
-
-      const v3 = i * 3;
-      vertices[v3] = localX;
-      vertices[v3 + 1] = h;
-      vertices[v3 + 2] = localZ;
-
-      const n = sampleWorldNormal(wx, wz);
-      normals[v3] = n[0];
-      normals[v3 + 1] = n[1];
-      normals[v3 + 2] = n[2];
-
-      const c = sampleWorldColor(wx, wz, h, n[1]);
-      const v4 = i * 4;
-      vertexColors[v4] = c[0];
-      vertexColors[v4 + 1] = c[1];
-      vertexColors[v4 + 2] = c[2];
-      vertexColors[v4 + 3] = c[3];
-    }
-  }
-
-  const midY = (minHeight + maxHeight) * 0.5;
-  const halfY = (maxHeight - minHeight) * 0.5;
-  const boundingRadius = Math.hypot(half, halfY, half) + 4;
-
-  return {
+  return buildTerrainChunkPayload({
     cx,
     cz,
-    centerX,
-    centerZ,
-    centerY: 0,
-    columns: cols,
-    rows,
-    elementSize: elem,
-    heightData,
-    vertices,
-    normals,
-    vertexColors,
-    minHeight,
-    maxHeight,
-    cullCenterOffsetY: midY,
-    boundingRadius
-  };
+    config: {
+      cells: BRM_WORLD_CONFIG.CHUNK_CELLS,
+      elementSize: BRM_WORLD_CONFIG.ELEMENT_SIZE,
+      chunkSize: BRM_WORLD_CONFIG.CHUNK_WORLD,
+      normalStep: 2,
+      boundingPadding: 4
+    },
+    sampleHeight: sampleWorldHeight,
+    sampleNormal: sampleWorldNormal,
+    sampleColor: sampleWorldColor,
+    reuse
+  });
 }
 
 class EndlessTerrainWorld {
