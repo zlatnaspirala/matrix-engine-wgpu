@@ -358,7 +358,7 @@ class EndlessTerrainWorld {
       chunkSize: worldSize,
       radius: half,
       maxUpdatesPerTick: Number.POSITIVE_INFINITY,
-      createChunk: async (target) => {
+      createChunk: (target) => {
         const cx = target.chunkX;
         const cz = target.chunkZ;
         const slotIndex = this.slots.length;
@@ -414,7 +414,9 @@ class EndlessTerrainWorld {
           }
         };
 
-        slot.bodyIdx = await this.engine.matrixPhysics.addHeightfield({
+        // Start physics creation immediately; the streamer can allocate the
+        // complete fixed pool without serializing 49 independent heightfields.
+        slot.physicsReady = this.engine.matrixPhysics.addHeightfield({
           heightData: payload.heightData,
           columns: payload.columns,
           rows: payload.rows,
@@ -424,6 +426,8 @@ class EndlessTerrainWorld {
           maxHeight: payload.maxHeight,
           friction: 1.05,
           name: `endless-hf-${slotIndex}`
+        }).then((idx) => {
+          slot.bodyIdx = idx;
         });
 
         this.slots.push(slot);
@@ -468,6 +472,8 @@ class EndlessTerrainWorld {
     // Math.round-compatible centering: the generic stream uses floor semantics,
     // so shift by half a chunk to preserve BRM's existing 7x7 window boundaries.
     await this.streamer.updateAround(spawnX + worldSize * 0.5, spawnZ + worldSize * 0.5);
+    await Promise.all(this.slots.map((slot) => slot.physicsReady));
+    for (const slot of this.slots) delete slot.physicsReady;
     this.streamer.maxUpdatesPerTick = 2;
 
     ground1 = this.slots[Math.floor(this.slots.length / 2)]?.mesh || null;
