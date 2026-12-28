@@ -73,6 +73,28 @@ net = new NativeWebRTC({
 
 ```
 
+## BRM multiplayer rollback report (2026-12-25)
+
+All BRM and generated bundle changes from the multiplayer test session were reverted on branch `dev`. The worktree is back to `HEAD`; no commit was created and `main` was not modified.
+
+Core changes attempted during investigation, and why they were not retained:
+
+- `PhysicsBridge.setKinematicTransform()` gained an optional render-update flag. It was intended to prevent the network pose from overwriting a remote visual mesh while the kinematic body still moved in Ammo. This is a broad bridge behavior change and was reverted because it needs a named, reviewed visual/physics API rather than an implicit example-specific flag.
+- `_syncToObjects()` gained a `netVisualOnly` mesh exclusion. It was intended to keep the remote visual mesh independent from the physics snapshot. This could affect every physics-backed scene object if generalized incorrectly, so it was reverted.
+- `getPosition()` and `getQuaternion()` in `PhysicsBridge` were considered for SharedArrayBuffer snapshot reads, including vehicle wheel slots. No implementation was retained. Wheel slots are snapshot-only vehicle data, and changing the bridge contract requires explicit review.
+- The Ammo worker was not modified and no worker edits remain.
+- `physics-replication.js` was restored to its baseline behavior. Euler conversion, visual-only wheel handling, full wheel pose replication, and collision-kinematic coupling are not retained.
+- BRM was restored to its pre-session source and generated bundle. The networking UI and remote vehicle implementation must be retested from the clean baseline.
+
+Existing engine-native paths are preferred for a future implementation:
+
+- `Position.netObject` for position emission.
+- `Rotation.emitY` / `Rotation.emitX` / `Rotation.emitZ` for axis rotation emission.
+- `webrtc-message` for custom physics-pose messages.
+- `_bodyIndexMap`, `addVehicle()`, wheel snapshot slots, and `_syncToObjects()` for physics registration.
+
+Before any future core edit, document the exact API contract, affected render overrides, and a focused regression test for public-chat, Moba, and BRM.
+
 ```js
 carDemo.addProceduralMeshObj({
   name: 'car-terrain',
@@ -579,3 +601,67 @@ pass.setBindGroup(
 }
 
 ```
+
+## BRM multiplayer restoration (2026-12-25)
+
+Restored implementation work on branch `dev` without committing.
+
+- BRM starts the existing networking panel directly and no longer uses a custom multiplayer button.
+- Remote BRM chassis meshes use a mass-zero kinematic collision proxy with the local chassis footprint (`[2, 1, 3]`).
+- Physics replication publishes local chassis and wheel snapshot poses for remote visual replicas.
+- Remote wheel meshes are replicated as separate visual NET OBJECTS instead of synthetic fixed-offset gears.
+- `physics-replication.js` visual mode now interpolates full Euler rotation and marks visual position updates for matrix refresh.
+
+Core impact:
+
+- [physics-replication.js](src/engine/networking/physics-replication.js) visual mode is modified for full Euler interpolation and `position.inMove` refresh.
+- BRM owns peer creation, remote-name mapping, and kinematic proxy setup.
+
+## Public-chat BRM architecture alignment (2026-12-25)
+
+- Replaced the BRM custom pose protocol with the existing `activatePhysicsReplication` public-chat pattern.
+- Remote chassis meshes are now paired kinematic physics proxies with the local chassis body.
+- Removed `remoteChassis.position.netObject` to prevent legacy networking from emitting a second remote pose path.
+- Chassis replication now uses the generic `brm-car-pose` physics message and receiver.
+
+## Remote visual/kinematic ownership (2026-12-25)
+
+- Added `netVisualOnly` ownership to `PhysicsBridge`:
+  - kinematic transforms no longer write the render `Position` for visual-only proxies;
+  - physics snapshot sync skips visual-only proxies.
+- Visual physics replication now applies received pose to both the remote scene mesh and its kinematic collision body.
+- BRM marks only the remote chassis as `netVisualOnly` and keeps it in Ammo for collision.
+- Remote wheels set `Position.inMove` explicitly so their matrices refresh on every replicated frame.
+
+## Semi-stable rollback (2026-12-25)
+
+BRM, physics replication, bridge, and generated bundle implementation changes were restored to `HEAD` on branch `dev`.
+
+- No implementation commit was created.
+- `main` was not modified.
+- Further wheel-axis and remote-car work is deferred until the next session.
+
+## Public-chat degree emitter correction (2026-12-25)
+
+- BRM now uses the existing `Position.netObject` and `Rotation.emitY` networking fields.
+- The remote chassis receives one peer-specific position and Y-rotation stream.
+- Only front wheel objects emit Y steering degrees.
+- Removed quaternion, snapshot-wheel, fixed-offset, and custom pose replication paths from BRM.
+
+## Remote wheel quaternion tuning (2026-12-25)
+
+- Visual replication now stores and interpolates full Euler components from the published wheel quaternion.
+- Yaw-only remote gear rotation was removed.
+- Front and rear wheels retain separate Ammo vehicle snapshot transforms:
+  - front wheels receive steering plus rolling snapshots;
+  - rear wheels receive rolling snapshots only.
+- Remote gears no longer use fixed offsets or fixed axle angles.
+
+## BRM legacy naming diagnosis (2026-12-25)
+
+The `mmo-err` was not a missing-object guard problem.
+
+- Root cause: a remote BRM chassis was assigned `position.netObject = remoteChassis.name`.
+- That enabled the engine legacy emitter for a visual proxy whose name exists only on the receiving peer setup, creating legacy `netPos` traffic for remote names.
+- The fix is top-level ownership separation: remote proxies no longer emit legacy `netPos`; the local chassis keeps legacy emission disabled; custom `brm-car-pose` remains the only BRM pose envelope.
+- No networking receiver guards or core networking behavior changes are retained.
