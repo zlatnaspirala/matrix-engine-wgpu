@@ -39938,6 +39938,17 @@ var PhysicsBridge = class {
     if (idx === void 0 || idx < 0) return;
     this._worker.postMessage({ cmd: "setKinematicTransform", count: 1, idx, x: x2, y: y2, z });
   }
+  setKinematicPose(idx, x2, y2, z, qx, qy, qz, qw = 1) {
+    const meObj = this._bodyIndexMap.get(idx);
+    if (meObj?.position?.setPosition) meObj.position.setPosition(x2, y2, z, false);
+    if (idx === void 0 || idx < 0) return;
+    if (this._physicsDrive === "AMMO" || this._physicsDrive === "CANNON") {
+      this._worker.postMessage({ cmd: "setKinematicPose", idx, x: x2, y: y2, z, qx, qy, qz, qw });
+      return;
+    }
+    this._worker.postMessage({ cmd: "setKinematicTransform", count: 1, idx, x: x2, y: y2, z });
+    this._worker.postMessage({ cmd: "setKinematicRotation", idx, x: qx, y: qy, z: qz, w: qw });
+  }
   updatePhysics() {
     this._worker.postMessage({ cmd: "step" });
   }
@@ -47117,8 +47128,8 @@ var EndlessTerrainWorld = class {
       });
     }
     const rampConfigs = [
-      { mesh: meshes.ramp1, scale: [1.4, 1.15, 1.4], label: "highway" },
-      { mesh: meshes.ramp2 || meshes.ramp1, scale: meshes.ramp2 ? [4.8, 1.35, 5.8] : [1.4, 1.15, 1.4], label: "kicker" }
+      { mesh: meshes.ramp1, scale: [3.2, 2.35, 3.4], label: "highway" },
+      { mesh: meshes.ramp2 || meshes.ramp1, scale: meshes.ramp2 ? [6.8, 2.85, 7.6] : [3.2, 2.35, 3.4], label: "kicker" }
     ];
     for (let i = 0; i < 5; i++) {
       const cfg = rampConfigs[i % rampConfigs.length];
@@ -48488,11 +48499,25 @@ function activatePhysicsReplication(engine, net, options2 = {}) {
   const lastSequence = /* @__PURE__ */ new Map();
   const inFlight = /* @__PURE__ */ new Set();
   const visualTargets = /* @__PURE__ */ new Map();
+  const maxInputMagnitude = Number.isFinite(options2.maxInputMagnitude) && options2.maxInputMagnitude > 0 ? options2.maxInputMagnitude : 25e3;
   let visualUpdater = null;
   let timer = null;
   let started = false;
   let disposed = false;
   let sequence = 0;
+  const sanitizeVector = (raw, maxMag) => {
+    const x2 = Number(raw?.x ?? 0);
+    const y2 = Number(raw?.y ?? 0);
+    const z = Number(raw?.z ?? 0);
+    if (![x2, y2, z].every(Number.isFinite)) return null;
+    const mag = Math.hypot(x2, y2, z);
+    if (mag === 0) return null;
+    if (mag > maxMag) {
+      const s = maxMag / mag;
+      return { x: x2 * s, y: y2 * s, z: z * s };
+    }
+    return { x: x2, y: y2, z };
+  };
   const physics = () => engine?.matrixPhysics;
   const peerId = () => String(net?.id || "");
   const bodyKey = (name2, remoteName) => [String(name2), String(remoteName)].sort().join("|");
@@ -48579,16 +48604,22 @@ function activatePhysicsReplication(engine, net, options2 = {}) {
         }
         return;
       }
-      p2.setKinematicTransform?.(body2.idx, pos2.x, pos2.y, pos2.z);
-      p2.setKinematicRotation?.(body2.idx, q.x, q.y, q.z, q.w);
+      if (typeof p2.setKinematicPose === "function") {
+        p2.setKinematicPose(body2.idx, pos2.x, pos2.y, pos2.z, q.x, q.y, q.z, q.w);
+      } else {
+        p2.setKinematicTransform?.(body2.idx, pos2.x, pos2.y, pos2.z);
+        p2.setKinematicRotation?.(body2.idx, q.x, q.y, q.z, q.w);
+      }
       return;
     }
     if (message.type === inputMessageType) {
       if (message.ownerPeerId !== peerId() || !message.targetName) return;
       const target = findBody(message.targetName);
       if (!target || ownerFor(target.object) !== peerId()) return;
-      if (message.action === "impulse") p2.applyImpulse?.(target.idx, message.vector || {});
-      else if (message.action === "torque") p2.applyTorque?.(target.idx, message.vector || {});
+      const v = sanitizeVector(message.vector, maxInputMagnitude);
+      if (!v) return;
+      if (message.action === "impulse") p2.applyImpulse?.(target.idx, v);
+      else if (message.action === "torque") p2.applyTorque?.(target.idx, v);
     }
   };
   const publish = async () => {
@@ -48650,13 +48681,15 @@ function activatePhysicsReplication(engine, net, options2 = {}) {
     const remoteName = remoteNameFor(object, peerId());
     const owner = ownerFor(object, peerId());
     if (!object || !remoteName || !owner || owner === peerId()) return false;
+    const clean = sanitizeVector(vector, maxInputMagnitude);
+    if (!clean) return true;
     sendTo({
       type: inputMessageType,
       room: net.sessionName,
       ownerPeerId: owner,
       targetName: remoteName,
       action,
-      vector,
+      vector: clean,
       seq: ++sequence
     }, owner);
     return true;
@@ -48712,6 +48745,10 @@ function activatePhysicsReplication(engine, net, options2 = {}) {
     clearRemoteObject(remoteName) {
       if (typeof remoteName === "string" && remoteName) {
         visualTargets.delete(remoteName);
+        const suffix = "|" + remoteName;
+        for (const key of lastSequence.keys()) {
+          if (key.endsWith(suffix)) lastSequence.delete(key);
+        }
       }
     },
     dispose() {
@@ -48801,10 +48838,9 @@ var racegame = function() {
     const testAudio = document.createElement("audio");
     const carExt = testAudio.canPlayType('audio/ogg; codecs="vorbis"') ? "ogg" : "mp4";
     const musicTracks = [
-      { name: "BLACK FLY", src: "res/audios/audionautix-black-fly.mp3" },
       { name: "HIGH TORQUE", src: "res/audios/gemini-src/high_torque.mp3" },
-      { name: "WIZARD RIDER", src: "res/audios/rpg/wizard-rider.mp3" },
-      { name: "OVERDRIVE", src: "res/audios/rpg/music.mp3" }
+      { name: "HYPERBALL PURSUIT", src: "res/audios/hyperball_pursuit.mp3" },
+      { name: "FEEL", src: "res/audios/feel.mp3" }
     ];
     let musicTrackIdx = 0;
     raceGame.matrixSounds.createAudio("music", musicTracks[0].src, 0);
@@ -49129,60 +49165,126 @@ var racegame = function() {
           btn?.classList.remove("active");
         }
       };
-      const steerPad = document.getElementById("touch-steer-pad");
-      const steerLeftBtn = document.querySelector('[data-touch-key="KeyA"]');
-      const steerRightBtn = document.querySelector('[data-touch-key="KeyD"]');
-      const steerActive = /* @__PURE__ */ new Map();
-      const applySteerAt = (pid, clientX) => {
-        if (!steerPad) return;
-        const rect = steerPad.getBoundingClientRect();
-        const rel = (clientX - rect.left) / Math.max(1, rect.width);
-        const target = rel < 0.48 ? "KeyA" : rel > 0.52 ? "KeyD" : null;
-        const prev = steerActive.get(pid);
-        if (prev === target) return;
-        if (prev === "KeyA") removeTouchPointer("KeyA", pid, steerLeftBtn);
-        if (prev === "KeyD") removeTouchPointer("KeyD", pid, steerRightBtn);
-        if (target) {
-          steerActive.set(pid, target);
-          addTouchPointer(target, pid, target === "KeyA" ? steerLeftBtn : steerRightBtn);
+      if (typeof MobileDOM !== "undefined" && MobileDOM?.destroyWASD) {
+        try {
+          MobileDOM.destroyWASD();
+        } catch (_) {
+        }
+      }
+      const purgeBeastMobile = () => {
+        document.querySelectorAll('#mobileControls, .mobileControls, [id="mobileControls"]').forEach((el2) => el2.remove());
+      };
+      purgeBeastMobile();
+      setTimeout(purgeBeastMobile, 300);
+      setTimeout(purgeBeastMobile, 1200);
+      const joystickZone = document.getElementById("touch-joystick-zone");
+      const joystickBase = document.getElementById("touch-joystick-base");
+      const joystickKnob = document.getElementById("touch-joystick-knob");
+      const arrowUp = joystickZone?.querySelector(".joystick-arrow-up");
+      const arrowDown = joystickZone?.querySelector(".joystick-arrow-down");
+      const arrowLeft = joystickZone?.querySelector(".joystick-arrow-left");
+      const arrowRight = joystickZone?.querySelector(".joystick-arrow-right");
+      let joystickActive = false;
+      let joystickPointerId = null;
+      let joystickX = 0;
+      let joystickY = 0;
+      const updateJoystickArrows = (x2, y2) => {
+        arrowLeft?.classList.toggle("active", x2 < -0.18);
+        arrowRight?.classList.toggle("active", x2 > 0.18);
+        arrowUp?.classList.toggle("active", y2 < -0.22);
+        arrowDown?.classList.toggle("active", y2 > 0.22);
+      };
+      const handleJoystickMove = (clientX, clientY) => {
+        if (!joystickBase || !joystickKnob) return;
+        const rect = joystickBase.getBoundingClientRect();
+        const centerX = rect.left + rect.width * 0.5;
+        const centerY = rect.top + rect.height * 0.5;
+        const maxRadius = Math.max(26, (rect.width - 56) * 0.5);
+        const dx = clientX - centerX;
+        const dy = clientY - centerY;
+        const dist2 = Math.hypot(dx, dy);
+        let knobX = dx;
+        let knobY = dy;
+        if (dist2 > maxRadius) {
+          const ratio = maxRadius / dist2;
+          knobX = dx * ratio;
+          knobY = dy * ratio;
+        }
+        joystickKnob.style.transform = `translate3d(${knobX.toFixed(1)}px, ${knobY.toFixed(1)}px, 0px)`;
+        joystickX = knobX / maxRadius;
+        joystickY = knobY / maxRadius;
+        updateJoystickArrows(joystickX, joystickY);
+        if (joystickX < -0.15) {
+          keys.add("KeyA");
+          keys.delete("KeyD");
+        } else if (joystickX > 0.15) {
+          keys.add("KeyD");
+          keys.delete("KeyA");
         } else {
-          steerActive.delete(pid);
+          keys.delete("KeyA");
+          keys.delete("KeyD");
+        }
+        if (joystickY < -0.28) {
+          keys.add("KeyW");
+          keys.delete("KeyS");
+        } else if (joystickY > 0.35) {
+          keys.add("KeyS");
+          if (autoGas) {
+            autoGas = false;
+            syncAutoBtn();
+          }
+          keys.delete("KeyW");
+        } else {
+          if (!touchKeyPointers.get("KeyW")?.size && !autoGas) keys.delete("KeyW");
+          if (!touchKeyPointers.get("KeyS")?.size) keys.delete("KeyS");
         }
       };
-      const clearSteerPointer = (pid) => {
-        const prev = steerActive.get(pid);
-        if (prev === "KeyA") removeTouchPointer("KeyA", pid, steerLeftBtn);
-        if (prev === "KeyD") removeTouchPointer("KeyD", pid, steerRightBtn);
-        steerActive.delete(pid);
+      const resetJoystick = (pid) => {
+        if (pid !== null && pid !== joystickPointerId) return;
+        joystickActive = false;
+        joystickPointerId = null;
+        joystickX = 0;
+        joystickY = 0;
+        if (joystickKnob) {
+          joystickKnob.classList.remove("dragging");
+          joystickKnob.style.transform = "translate3d(0px, 0px, 0px)";
+        }
+        updateJoystickArrows(0, 0);
+        keys.delete("KeyA");
+        keys.delete("KeyD");
+        if (!touchKeyPointers.get("KeyW")?.size && !autoGas) keys.delete("KeyW");
+        if (!touchKeyPointers.get("KeyS")?.size) keys.delete("KeyS");
       };
-      if (steerPad) {
-        steerPad.addEventListener("pointerdown", (ev) => {
+      if (joystickZone) {
+        joystickZone.addEventListener("pointerdown", (ev) => {
           ev.preventDefault();
           unlockAudio();
+          joystickActive = true;
+          joystickPointerId = ev.pointerId;
           try {
-            steerPad.setPointerCapture(ev.pointerId);
+            joystickZone.setPointerCapture(ev.pointerId);
           } catch (_) {
           }
-          applySteerAt(ev.pointerId, ev.clientX);
+          joystickKnob?.classList.add("dragging");
+          handleJoystickMove(ev.clientX, ev.clientY);
         });
-        steerPad.addEventListener("pointermove", (ev) => {
-          if (!steerActive.has(ev.pointerId) && ev.buttons === 0) return;
+        joystickZone.addEventListener("pointermove", (ev) => {
+          if (!joystickActive || ev.pointerId !== joystickPointerId) return;
           ev.preventDefault();
-          applySteerAt(ev.pointerId, ev.clientX);
+          handleJoystickMove(ev.clientX, ev.clientY);
         });
-        steerPad.addEventListener("pointerup", (ev) => {
+        joystickZone.addEventListener("pointerup", (ev) => {
           ev.preventDefault();
-          clearSteerPointer(ev.pointerId);
+          resetJoystick(ev.pointerId);
         });
-        steerPad.addEventListener("pointercancel", (ev) => {
+        joystickZone.addEventListener("pointercancel", (ev) => {
           ev.preventDefault();
-          clearSteerPointer(ev.pointerId);
+          resetJoystick(ev.pointerId);
         });
-        steerPad.addEventListener("lostpointercapture", (ev) => clearSteerPointer(ev.pointerId));
+        joystickZone.addEventListener("lostpointercapture", (ev) => resetJoystick(ev.pointerId));
       }
       document.querySelectorAll("[data-touch-key]").forEach((btn) => {
         const code = btn.getAttribute("data-touch-key");
-        if (steerPad && (code === "KeyA" || code === "KeyD")) return;
         const press = (ev) => {
           ev.preventDefault();
           unlockAudio();
@@ -49262,15 +49364,22 @@ var racegame = function() {
           } else {
             belowGroundFrames = 0;
           }
-          const forward = autoGas || keys.has("KeyW") || keys.has("ArrowUp");
-          const reverse = keys.has("KeyS") || keys.has("ArrowDown");
+          const forward = autoGas || keys.has("KeyW") || keys.has("ArrowUp") || joystickActive && joystickY < -0.24;
+          const reverse = keys.has("KeyS") || keys.has("ArrowDown") || joystickActive && joystickY > 0.32;
           const left2 = keys.has("KeyA") || keys.has("ArrowLeft");
           const right2 = keys.has("KeyD") || keys.has("ArrowRight");
           const braking = keys.has("Space");
           const boosting = (keys.has("ShiftLeft") || keys.has("ShiftRight")) && nitro > 2;
           let engine = reverse ? -3100 : forward ? boosting ? 7600 : 4900 : 0;
           if (boosting && !reverse && !forward) engine = 5400;
-          const steering = left2 ? 0.42 : right2 ? -0.42 : 0;
+          let steering = 0;
+          if (joystickActive && Math.abs(joystickX) > 0.04) {
+            const sign = joystickX < 0 ? 1 : -1;
+            const mag = Math.min(1, Math.abs(joystickX));
+            steering = sign * Math.min(0.44, (mag * 0.7 + mag * mag * 0.3) * 0.44);
+          } else {
+            steering = left2 ? 0.42 : right2 ? -0.42 : 0;
+          }
           const brake = braking ? 175 : 0;
           if (engine !== lastEngine || steering !== lastSteering || brake !== lastBrake) {
             lastEngine = engine;
@@ -49346,12 +49455,12 @@ var racegame = function() {
           }
           for (let i = 0; i < world.props.ramps.length; i++) {
             const r2 = world.props.ramps[i];
-            if (r2.cooldown <= 0 && lastSpeedKmh > 35 && Math.abs(cx - r2.wx) < 5.8 && Math.abs(cz - r2.wz) < 6.5 && Math.abs(cy - r2.wy) < 5.5) {
+            if (r2.cooldown <= 0 && lastSpeedKmh > 28 && Math.abs(cx - r2.wx) < 11.5 && Math.abs(cz - r2.wz) < 13.5 && Math.abs(cy - r2.wy) < 8) {
               r2.cooldown = 60;
-              score += 400;
-              raceGame.matrixPhysics.applyVehicleBoost(vehicleId, dirX * 70, 95, dirZ * 70, 78);
+              score += 500;
+              raceGame.matrixPhysics.applyVehicleBoost(vehicleId, dirX * 120, 145, dirZ * 120, 84);
               if (!muted) raceGame.matrixSounds.play("push");
-              showBanner("AIR JUMP! +400", 1e3);
+              showBanner("MEGA JUMP! +500", 1100);
             }
           }
           const distNow = Math.max(0, Math.round(-cz - 10));
@@ -49415,6 +49524,12 @@ var racegame = function() {
       const setMultiplayerLabel = (text) => {
         if (multiplayerButton) multiplayerButton.textContent = text;
       };
+      const localCarPhysicsName = "car";
+      const localCarNames = /* @__PURE__ */ new Set([chassis.name, localCarPhysicsName]);
+      const VEHICLE_MASS = 1150;
+      const IMPACT_COOLDOWN_MS = 120;
+      const MAX_COLLISION_IMPULSE = 22e3;
+      const lastImpactSent = /* @__PURE__ */ new Map();
       const safePeerId = (peerId) => String(peerId || "local").replace(/[^a-zA-Z0-9_-]/g, "_");
       const remoteSlotName = (peerId, slot) => slot === 0 ? `brm-remote-${safePeerId(peerId)}-chassis` : `brm-remote-${safePeerId(peerId)}-wheel-${slot - 1}`;
       const makeRemoteCar = (peerId) => {
@@ -49425,9 +49540,18 @@ var racegame = function() {
           texturesPaths: ["./res/textures/rust.jpg"],
           name: remoteSlotName(peerId, 0),
           mesh: meshes.vehicle,
-          physics: { enabled: false }
+          physics: {
+            enabled: true,
+            geometry: "Cube",
+            scale: [2, 1, 3],
+            mass: VEHICLE_MASS,
+            state: 4,
+            friction: 0.6,
+            restitution: 0.35
+          }
         });
         remoteChassis.position.ownerPeerId = String(peerId);
+        remoteChassis.position.remoteName = chassis.name;
         remoteChassis.position.netObject = remoteChassis.name;
         remoteChassis.position.netRole = "brm-car-root";
         const remoteWheels = [0, 1, 2, 3].map((i) => {
@@ -49454,9 +49578,68 @@ var racegame = function() {
       const parkRemoteCar = (peerId) => {
         const remote = remoteCars.get(String(peerId));
         if (!remote) return;
-        remote.parts.forEach((part) => part.position.setPosition(0, -1e4, 0));
-        raceGame.physicsReplication?.clearRemoteObject?.(remoteSlotName(peerId, 0));
+        const rootName = remoteSlotName(peerId, 0);
+        const remoteIdx = raceGame.matrixPhysics.getBodyByName(rootName);
+        if (remoteIdx >= 0) {
+          if (typeof raceGame.matrixPhysics.setKinematicPose === "function") {
+            raceGame.matrixPhysics.setKinematicPose(remoteIdx, 0, -1e4, 0, 0, 0, 0, 1);
+          } else {
+            raceGame.matrixPhysics.setKinematicTransform?.(remoteIdx, 0, -1e4, 0);
+          }
+        }
+        remote.parts.forEach((part) => part.position.setPosition(0, -1e4, 0, false));
+        lastImpactSent.delete(rootName);
+        raceGame.physicsReplication?.clearRemoteObject?.(rootName);
       };
+      const prevDetectCollision = raceGame.matrixPhysics.detectCollision;
+      const handleCarCollision = async (event) => {
+        if (typeof prevDetectCollision === "function") prevDetectCollision(event);
+        if (!raceGame.physicsReplication) return;
+        const { body0Name, body1Name, rayDirection } = event?.detail || {};
+        if (!body0Name || !body1Name) return;
+        let remoteName = null;
+        let flipNormal = 1;
+        if (localCarNames.has(body0Name) && body1Name.startsWith("brm-remote-") && body1Name.endsWith("-chassis")) {
+          remoteName = body1Name;
+          flipNormal = -1;
+        } else if (localCarNames.has(body1Name) && body0Name.startsWith("brm-remote-") && body0Name.endsWith("-chassis")) {
+          remoteName = body0Name;
+          flipNormal = 1;
+        }
+        if (!remoteName) return;
+        const now = performance.now();
+        if (now - (lastImpactSent.get(remoteName) || 0) < IMPACT_COOLDOWN_MS) return;
+        lastImpactSent.set(remoteName, now);
+        const localIdx = raceGame.matrixPhysics.getBodyByName(chassis.name);
+        const remoteIdx = raceGame.matrixPhysics.getBodyByName(remoteName);
+        if (localIdx < 0 || remoteIdx < 0) return;
+        const remoteObj = raceGame.matrixPhysics._bodyIndexMap?.get(remoteIdx);
+        const state = await raceGame.matrixPhysics.getBodyState(localIdx);
+        const lv = state?.linearVelocity;
+        let nx = (rayDirection?.[0] || 0) * flipNormal;
+        let ny = (rayDirection?.[1] || 0) * flipNormal;
+        let nz = (rayDirection?.[2] || 0) * flipNormal;
+        let nLen = Math.hypot(nx, ny, nz);
+        if (nLen < 1e-3 && remoteObj?.position) {
+          nx = remoteObj.position.x - chassis.position.x;
+          ny = remoteObj.position.y - chassis.position.y;
+          nz = remoteObj.position.z - chassis.position.z;
+          nLen = Math.hypot(nx, ny, nz);
+        }
+        if (nLen < 1e-3) return;
+        nx /= nLen;
+        ny /= nLen;
+        nz /= nLen;
+        const closingSpeed = lv ? Math.max(3, Math.abs(lv.x * nx + lv.y * ny + lv.z * nz)) : 4;
+        const impulseMag = Math.min(MAX_COLLISION_IMPULSE, closingSpeed * VEHICLE_MASS * 0.72);
+        raceGame.matrixPhysics.applyImpulse(remoteIdx, {
+          x: nx * impulseMag,
+          y: Math.min(impulseMag * 0.12, Math.max(0, ny * impulseMag)),
+          z: nz * impulseMag
+        });
+        if (!muted && audioUnlocked) raceGame.matrixSounds?.play?.("crash");
+      };
+      raceGame.matrixPhysics.detectCollision = handleCarCollision;
       const handleNetworkReady = (event) => {
         if (event.detail?.room && raceGame.net && event.detail.room !== raceGame.net.sessionName) return;
         chassis.position.netObject = null;
@@ -49492,15 +49675,15 @@ var racegame = function() {
             media: { audio: true, video: true }
           });
           raceGame.physicsReplication = activatePhysicsReplication(raceGame, raceGame.net, {
-            interval: 80,
-            replicationMode: "visual",
+            interval: 50,
             messageType: "brm-car-pose",
-            getPose: async (object, idx) => {
-              const quaternion = await raceGame.matrixPhysics.getQuaternion(idx);
-              return {
-                position: { x: object.position.x, y: object.position.y, z: object.position.z },
-                quaternion
-              };
+            maxInputMagnitude: MAX_COLLISION_IMPULSE,
+            getPose: async (_object, idx) => {
+              const [position, quaternion] = await Promise.all([
+                raceGame.matrixPhysics.getPosition(idx),
+                raceGame.matrixPhysics.getQuaternion(idx)
+              ]);
+              return { position, quaternion };
             },
             isReplicated: (object) => object?.name === chassis.name || object?.position?.netRole === "brm-car-root",
             ownerFor: (object, me) => object?.name === chassis.name ? me : String(object?.position?.ownerPeerId || ""),
@@ -49511,28 +49694,36 @@ var racegame = function() {
         }
         if (panel) panel.style.display = panel.style.display === "none" ? "block" : "none";
       });
+      const remoteWheelOffsets = [
+        { x: -1.8, y: -0.7, z: 2.1 },
+        { x: 1.8, y: -0.7, z: 2.1 },
+        { x: -1.8, y: -0.7, z: -2.1 },
+        { x: 1.8, y: -0.7, z: -2.1 }
+      ];
       const remoteWheelUpdater = {
         update: () => {
-          const radiansPerDegree = Math.PI / 180;
           for (const remote of remoteCars.values()) {
             const root = remote.parts[0];
-            const yaw = (root.rotation?.y || 0) * radiansPerDegree;
-            const sinYaw = Math.sin(yaw);
-            const cosYaw = Math.cos(yaw);
-            const wheelOffsets = [
-              { x: -1.8, z: 2.2 },
-              { x: 1.8, z: 2.2 },
-              { x: -1.8, z: -2.2 },
-              { x: 1.8, z: -2.2 }
-            ];
-            remote.parts.slice(1).forEach((wheel, index) => {
-              const offset = wheelOffsets[index];
+            if (!root?.position || root.position.y < -5e3) continue;
+            const m = root.modelMatrix;
+            if (!m) continue;
+            const sx = root.scale?.[0] || 1;
+            const sy = root.scale?.[1] || 1;
+            const sz = root.scale?.[2] || 1;
+            const rx = m[0] / sx, ry = m[1] / sx, rz = m[2] / sx;
+            const ux = m[4] / sy, uy = m[5] / sy, uz = m[6] / sy;
+            const fx = m[8] / sz, fy = m[9] / sz, fz = m[10] / sz;
+            const px = root.position.x, py = root.position.y, pz = root.position.z;
+            for (let index = 0; index < 4; index++) {
+              const wheel = remote.parts[index + 1];
+              const o2 = remoteWheelOffsets[index];
               wheel.position.setPosition(
-                root.position.x + offset.x * cosYaw + offset.z * sinYaw,
-                root.position.y - 0.7,
-                root.position.z - offset.x * sinYaw + offset.z * cosYaw
+                px + rx * o2.x + ux * o2.y + fx * o2.z,
+                py + ry * o2.x + uy * o2.y + fy * o2.z,
+                pz + rz * o2.x + uz * o2.y + fz * o2.z,
+                false
               );
-            });
+            }
           }
         }
       };
@@ -49546,6 +49737,9 @@ var racegame = function() {
           removeEventListener("keyup", onKeyUp);
           raceGame.physicsReplication?.dispose?.();
           raceGame.physicsReplication = null;
+          if (raceGame.matrixPhysics.detectCollision === handleCarCollision) {
+            raceGame.matrixPhysics.detectCollision = prevDetectCollision;
+          }
           removeEventListener("net-ready", handleNetworkReady);
           removeEventListener("webrtc-peer-ready", handlePeerReady);
           removeEventListener("connectionDestroyed", handlePeerLeft);

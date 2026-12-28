@@ -176,6 +176,8 @@ class MatrixAmmoWorker {
     }
     if(pOptions.state === 4) {
       body.setCollisionFlags(CF_KINEMATIC);
+      body.setMassProps(0, this._zero);
+      body.updateInertiaTensor();
       body.setActivationState(4);
       body.isKinematic = true;
       return;
@@ -427,13 +429,16 @@ class MatrixAmmoWorker {
       degToRad(pOptions.rotation?.x ?? 0)
     );
     this._transform2.setRotation(this._quat);
-    const mass = pOptions.mass ?? 1;
+    const isKinematicInit = pOptions.state === 4;
+    const mass = isKinematicInit ? 0 : (pOptions.mass ?? 1);
     this.inertia.setValue(0, 0, 0);
     if(mass > 0) shape.calculateLocalInertia(mass, this.inertia);
     const motionState = new Ammo.btDefaultMotionState(this._transform2);
     const rbInfo = new Ammo.btRigidBodyConstructionInfo(mass, motionState, shape, this.inertia);
     const body = new Ammo.btRigidBody(rbInfo);
     Ammo.destroy(rbInfo);
+    if(pOptions.friction !== undefined) body.setFriction(pOptions.friction);
+    if(pOptions.restitution !== undefined) body.setRestitution(pOptions.restitution);
     this._applyBodyFlags(body, pOptions);
     return this._registerBody(body, pOptions);
   }
@@ -874,16 +879,27 @@ class MatrixAmmoWorker {
   setKinematicTransform(idx, x, y, z) {
     const body = this.rigidBodies[idx];
     if(!body || !body.isKinematic) return;
-    const pos = body.getWorldTransform().getOrigin();
-    pos.setValue(x, y, z);
-    const ms = body.getMotionState();
-    if(ms) {
-      this._transform.setIdentity();
-      this._transform.setOrigin(pos);
-      ms.setWorldTransform(this._transform);
-      body.setWorldTransform(this._transform);
-      this.dynamicsWorld.updateSingleAabb(body);
-    }
+    const t = body.getWorldTransform();
+    this._origin2.setValue(x, y, z);
+    t.setOrigin(this._origin2);
+    body.setWorldTransform(t);
+    body.getMotionState()?.setWorldTransform(t);
+    this.dynamicsWorld.updateSingleAabb(body);
+    body.activate(true);
+  }
+
+  setKinematicPose(idx, x, y, z, qx, qy, qz, qw = 1) {
+    const body = this.rigidBodies[idx];
+    if(!body || !body.isKinematic) return;
+    this._origin2.setValue(x, y, z);
+    this._quat.setValue(qx, qy, qz, qw);
+    this._transform.setIdentity();
+    this._transform.setOrigin(this._origin2);
+    this._transform.setRotation(this._quat);
+    body.setWorldTransform(this._transform);
+    body.getMotionState()?.setWorldTransform(this._transform);
+    this.dynamicsWorld.updateSingleAabb(body);
+    body.activate(true);
   }
 
   setStaticTransform(idx, x, y, z, yawDeg = 0) {
@@ -1292,13 +1308,13 @@ class MatrixAmmoWorker {
   setKinematicRotation(idx, x, y, z, w = 1) {
     const body = this.rigidBodies[idx];
     if(!body) return;
-    const q = new this.Ammo.btQuaternion(x, y, z, w);
+    this._quat.setValue(x, y, z, w);
     const transform = body.getWorldTransform();
-    transform.setRotation(q);
+    transform.setRotation(this._quat);
     body.setWorldTransform(transform);
     body.getMotionState()?.setWorldTransform(transform);
-    this.Ammo.destroy(q);
-    body.activate();
+    this.dynamicsWorld.updateSingleAabb(body);
+    body.activate(true);
   }
 
   isSleeping(idx, msgID) {
@@ -1328,6 +1344,8 @@ class MatrixAmmoWorker {
     b.setMassProps(0, localInertia);
     b.updateInertiaTensor();
     b.setActivationState(4);
+    this.dynamicsWorld.updateSingleAabb(b);
+    b.activate(true);
   }
 
   switchToDinamic(idx) {
@@ -1481,6 +1499,7 @@ self.onmessage = async ({data}) => {
     case 'setBodyAngularVelocity': ammo.setBodyAngularVelocity(data.idx, data.x, data.y, data.z); break;
     case 'setKinematicRotation': ammo.setKinematicRotation(data.idx, data.x, data.y, data.z, data.w); break;
     case 'setKinematicTransform': ammo.setKinematicTransform(data.idx, data.x, data.y, data.z); break;
+    case 'setKinematicPose': ammo.setKinematicPose(data.idx, data.x, data.y, data.z, data.qx, data.qy, data.qz, data.qw); break;
     case 'setStaticTransform': ammo.setStaticTransform(data.idx, data.x, data.y, data.z, data.yawDeg ?? 0); break;
     case 'setGravity': ammo.setGravity(data.x, data.y, data.z); break;
     case 'setSleepingThresholds': ammo.setSleepingThresholds(data.idx, data.linear, data.angular); break;

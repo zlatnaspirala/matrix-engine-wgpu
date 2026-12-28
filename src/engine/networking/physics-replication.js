@@ -12,11 +12,28 @@ export function activatePhysicsReplication(engine, net, options = {}) {
   const lastSequence = new Map();
   const inFlight = new Set();
   const visualTargets = new Map();
+  const maxInputMagnitude = Number.isFinite(options.maxInputMagnitude) && options.maxInputMagnitude > 0
+    ? options.maxInputMagnitude
+    : 25000;
   let visualUpdater = null;
   let timer = null;
   let started = false;
   let disposed = false;
   let sequence = 0;
+
+  const sanitizeVector = (raw, maxMag) => {
+    const x = Number(raw?.x ?? 0);
+    const y = Number(raw?.y ?? 0);
+    const z = Number(raw?.z ?? 0);
+    if(![x, y, z].every(Number.isFinite)) return null;
+    const mag = Math.hypot(x, y, z);
+    if(mag === 0) return null;
+    if(mag > maxMag) {
+      const s = maxMag / mag;
+      return {x: x * s, y: y * s, z: z * s};
+    }
+    return {x, y, z};
+  };
 
   const physics = () => engine?.matrixPhysics;
   const peerId = () => String(net?.id || '');
@@ -115,8 +132,12 @@ export function activatePhysicsReplication(engine, net, options = {}) {
         }
         return;
       }
-      p.setKinematicTransform?.(body.idx, pos.x, pos.y, pos.z);
-      p.setKinematicRotation?.(body.idx, q.x, q.y, q.z, q.w);
+      if(typeof p.setKinematicPose === 'function') {
+        p.setKinematicPose(body.idx, pos.x, pos.y, pos.z, q.x, q.y, q.z, q.w);
+      } else {
+        p.setKinematicTransform?.(body.idx, pos.x, pos.y, pos.z);
+        p.setKinematicRotation?.(body.idx, q.x, q.y, q.z, q.w);
+      }
       return;
     }
 
@@ -124,8 +145,10 @@ export function activatePhysicsReplication(engine, net, options = {}) {
       if(message.ownerPeerId !== peerId() || !message.targetName) return;
       const target = findBody(message.targetName);
       if(!target || ownerFor(target.object) !== peerId()) return;
-      if(message.action === 'impulse') p.applyImpulse?.(target.idx, message.vector || {});
-      else if(message.action === 'torque') p.applyTorque?.(target.idx, message.vector || {});
+      const v = sanitizeVector(message.vector, maxInputMagnitude);
+      if(!v) return;
+      if(message.action === 'impulse') p.applyImpulse?.(target.idx, v);
+      else if(message.action === 'torque') p.applyTorque?.(target.idx, v);
     }
   };
 
@@ -185,13 +208,15 @@ export function activatePhysicsReplication(engine, net, options = {}) {
     const remoteName = remoteNameFor(object, peerId());
     const owner = ownerFor(object, peerId());
     if(!object || !remoteName || !owner || owner === peerId()) return false;
+    const clean = sanitizeVector(vector, maxInputMagnitude);
+    if(!clean) return true;
     sendTo({
       type: inputMessageType,
       room: net.sessionName,
       ownerPeerId: owner,
       targetName: remoteName,
       action,
-      vector,
+      vector: clean,
       seq: ++sequence
     }, owner);
     return true;
@@ -251,6 +276,10 @@ export function activatePhysicsReplication(engine, net, options = {}) {
     clearRemoteObject(remoteName) {
       if(typeof remoteName === 'string' && remoteName) {
         visualTargets.delete(remoteName);
+        const suffix = '|' + remoteName;
+        for(const key of lastSequence.keys()) {
+          if(key.endsWith(suffix)) lastSequence.delete(key);
+        }
       }
     },
     dispose() {

@@ -1,7 +1,3 @@
-import SceneMapLoader from "../../../src/engine/procedures/scene-map-loader.js";
-import {GeometryFactory} from "../../../src/engine/geometry-factory";
-import {MeshMorpher} from "../../../src/engine/procedural-mesh";
-
 var ground1;
 var BRM_WORLD_CONFIG = {
   GRID_SIZE: 7,
@@ -569,10 +565,10 @@ class EndlessTerrainWorld {
       });
     }
 
-    // 5 solid ConvexHull jump ramps alternating jumper2.obj (smooth highway) and jumper1.obj (steep kicker)
+    // 5 solid ConvexHull jump ramps alternating jumper2.obj (wide mega highway) and jumper1.obj (giant kicker)
     const rampConfigs = [
-      { mesh: meshes.ramp1, scale: [1.4, 1.15, 1.4], label: "highway" },
-      { mesh: meshes.ramp2 || meshes.ramp1, scale: meshes.ramp2 ? [4.8, 1.35, 5.8] : [1.4, 1.15, 1.4], label: "kicker" }
+      { mesh: meshes.ramp1, scale: [3.2, 2.35, 3.4], label: "highway" },
+      { mesh: meshes.ramp2 || meshes.ramp1, scale: meshes.ramp2 ? [6.8, 2.85, 7.6] : [3.2, 2.35, 3.4], label: "kicker" }
     ];
     for (let i = 0; i < 5; i++) {
       const cfg = rampConfigs[i % rampConfigs.length];
@@ -906,6 +902,17 @@ async function loadMapTrace(raceGame, meshes) {
   return mapInfo;
 }
 
-
-export {ground1, loadMapTrace};
-export {BRM_WORLD_CONFIG, _brmLerp, getBiomeBlend, sampleRoadCenterX, sampleRoadTangentYawDeg, sampleWorldHeight};
+export {
+  BRM_WORLD_CONFIG,
+  BRM_BIOMES,
+  _brmLerp,
+  sampleRoadCenterX,
+  sampleRoadTangentYawDeg,
+  sampleRoadElevation,
+  getBiomeBlend,
+  sampleWorldHeight,
+  sampleWorldNormal,
+  sampleWorldColor,
+  EndlessTerrainWorld,
+  loadMapTrace
+};

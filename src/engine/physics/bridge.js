@@ -253,6 +253,18 @@ export class PhysicsBridge {
     this._worker.postMessage({cmd: 'setKinematicTransform', count: 1, idx, x, y, z});
   }
 
+  setKinematicPose(idx, x, y, z, qx, qy, qz, qw = 1) {
+    const meObj = this._bodyIndexMap.get(idx);
+    if(meObj?.position?.setPosition) meObj.position.setPosition(x, y, z, false);
+    if(idx === undefined || idx < 0) return;
+    if(this._physicsDrive === 'AMMO' || this._physicsDrive === 'CANNON') {
+      this._worker.postMessage({cmd: 'setKinematicPose', idx, x, y, z, qx, qy, qz, qw});
+      return;
+    }
+    this._worker.postMessage({cmd: 'setKinematicTransform', count: 1, idx, x, y, z});
+    this._worker.postMessage({cmd: 'setKinematicRotation', idx, x: qx, y: qy, z: qz, w: qw});
+  }
+
   updatePhysics() {
     this._worker.postMessage({cmd: 'step'});
   }

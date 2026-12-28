@@ -21,6 +21,7 @@
     "chat": "esbuild ./examples/apps/public-chat/freeky-chat.js --bundle --outfile=public/chat.js --format=esm --watch",
     "sog": "esbuild ./examples/sog.js --bundle --outfile=public/sog.js --format=esm --watch",
     "race-game": "esbuild ./examples/games/barbarian-road-machines/brm.js --bundle --outfile=public/brm.js --format=esm --watch",
+    "race-game-cannon": "esbuild ./examples/games/barbarian-road-machines/brm-cannon.js --bundle --outfile=public/brm-cannon.js --format=esm --watch",
 
     "empty": "esbuild empty.js --bundle --outfile=public/empty.js --format=esm --watch",
     "beast": "esbuild beast.js --bundle --minify --sourcemap --drop:console --target=es2022 --format=esm --outfile=public/beast.js --format=esm",
