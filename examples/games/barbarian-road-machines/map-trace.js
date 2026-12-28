@@ -1,3 +1,5 @@
+import { TerrainChunkStream } from "../../../src/engine/terrain/terrain-chunk-stream.js";
+
 var ground1;
 var BRM_WORLD_CONFIG = {
   GRID_SIZE: 7,
@@ -326,8 +328,8 @@ class EndlessTerrainWorld {
     this.engine = engine;
     this.meshes = meshes;
     this.slots = [];
-    this.activeKeys = new Set();
-    this.recycleQueue = [];
+    this.streamer = null;
+    this._streamPromise = null;
     this.centerCX = 0;
     this.centerCZ = 0;
     this.streamedCount = 0;
@@ -350,16 +352,17 @@ class EndlessTerrainWorld {
     this.centerCX = Math.round(spawnX / worldSize);
     this.centerCZ = Math.round(spawnZ / worldSize);
 
-    const initPromises = [];
-    for (let dz = -half; dz <= half; dz++) {
-      for (let dx = -half; dx <= half; dx++) {
-        const cx = this.centerCX + dx;
-        const cz = this.centerCZ + dz;
+    // The generic streamer owns coordinates and slot recycling. BRM callbacks
+    // retain ownership of terrain generation, WebGPU buffers and physics bodies.
+    this.streamer = new TerrainChunkStream({
+      chunkSize: worldSize,
+      radius: half,
+      maxUpdatesPerTick: Number.POSITIVE_INFINITY,
+      createChunk: async (target) => {
+        const cx = target.chunkX;
+        const cz = target.chunkZ;
         const slotIndex = this.slots.length;
         const payload = buildChunkPayload(cx, cz);
-        const key = `${cx},${cz}`;
-        this.activeKeys.add(key);
-
         const chunkMesh = this.engine.addProceduralMeshObj({
           name: `endless-chunk-${slotIndex}`,
           material: { type: "standard", share: true },
@@ -395,7 +398,7 @@ class EndlessTerrainWorld {
           index: slotIndex,
           cx,
           cz,
-          key,
+          key: target.key,
           mesh: chunkMesh,
           bodyIdx: -1,
           busy: false,
@@ -410,9 +413,8 @@ class EndlessTerrainWorld {
             vertexColors: payload.vertexColors
           }
         };
-        this.slots.push(slot);
 
-        const p = this.engine.matrixPhysics.addHeightfield({
+        slot.bodyIdx = await this.engine.matrixPhysics.addHeightfield({
           heightData: payload.heightData,
           columns: payload.columns,
           rows: payload.rows,
@@ -422,14 +424,52 @@ class EndlessTerrainWorld {
           maxHeight: payload.maxHeight,
           friction: 1.05,
           name: `endless-hf-${slotIndex}`
-        }).then((idx) => {
-          slot.bodyIdx = idx;
         });
-        initPromises.push(p);
-      }
-    }
 
-    await Promise.all(initPromises);
+        this.slots.push(slot);
+        return slot;
+      },
+      updateChunk: async (slot, target) => {
+        if (slot.busy) throw new Error(`Terrain slot ${slot.index} is still updating physics`);
+        slot.busy = true;
+        try {
+          const payload = buildChunkPayload(target.chunkX, target.chunkZ, slot.buffers);
+
+          // Keep GPU and physics updates in the same slot-recycle transaction.
+          slot.mesh.updateTerrainChunkBuffers(payload);
+          await this.engine.matrixPhysics.replaceHeightfield(slot.bodyIdx, {
+            heightData: payload.heightData,
+            columns: payload.columns,
+            rows: payload.rows,
+            elementSize: payload.elementSize,
+            position: { x: payload.centerX, y: 0, z: payload.centerZ },
+            minHeight: payload.minHeight,
+            maxHeight: payload.maxHeight,
+            friction: 1.05,
+            name: `endless-hf-${slot.index}`
+          });
+
+          slot.cx = target.chunkX;
+          slot.cz = target.chunkZ;
+          slot.key = target.key;
+          slot.cullCenterX = payload.centerX;
+          slot.cullCenterY = payload.cullCenterOffsetY;
+          slot.cullCenterZ = payload.centerZ;
+          slot.cullRadius = payload.boundingRadius;
+          slot.mesh._cullCenterOffsetY = payload.cullCenterOffsetY;
+          slot.mesh.boundingSphere = { center: [0, payload.cullCenterOffsetY, 0], radius: payload.boundingRadius };
+          this.streamedCount++;
+        } finally {
+          slot.busy = false;
+        }
+      }
+    });
+
+    // Math.round-compatible centering: the generic stream uses floor semantics,
+    // so shift by half a chunk to preserve BRM's existing 7x7 window boundaries.
+    await this.streamer.updateAround(spawnX + worldSize * 0.5, spawnZ + worldSize * 0.5);
+    this.streamer.maxUpdatesPerTick = 2;
+
     ground1 = this.slots[Math.floor(this.slots.length / 2)]?.mesh || null;
     await this._createRoadProps();
     this.updateProps(spawnZ);
@@ -437,9 +477,9 @@ class EndlessTerrainWorld {
       spawnHeight: sampleWorldHeight(spawnX, spawnZ),
       terrainCount: this.slots.length,
       blockCount: 0,
-      terrainObjects: this.slots.map((s) => s.mesh),
+      terrainObjects: this.slots.map((slot) => slot.mesh),
       blockObjects: [],
-      objects: this.slots.map((s) => s.mesh),
+      objects: this.slots.map((slot) => slot.mesh),
       world: this
     };
   }
@@ -725,104 +765,19 @@ class EndlessTerrainWorld {
   }
 
   streamAround(carX, carZ) {
+    if (!this.streamer || this._streamPromise) return;
+
     const worldSize = BRM_WORLD_CONFIG.CHUNK_WORLD;
-    const half = BRM_WORLD_CONFIG.HALF_GRID;
-    const newCX = Math.round(carX / worldSize);
-    const newCZ = Math.round(carZ / worldSize);
-
-    if (newCX !== this.centerCX || newCZ !== this.centerCZ) {
-      this.centerCX = newCX;
-      this.centerCZ = newCZ;
-
-      // Determine which grid coordinates are desired
-      const desiredKeys = new Set();
-      const missingCoords = [];
-      for (let dz = -half; dz <= half; dz++) {
-        for (let dx = -half; dx <= half; dx++) {
-          const cx = newCX + dx;
-          const cz = newCZ + dz;
-          const key = `${cx},${cz}`;
-          desiredKeys.add(key);
-          if (!this.activeKeys.has(key)) {
-            missingCoords.push({
-              cx,
-              cz,
-              key,
-              distSq: (cx * worldSize - carX) ** 2 + (cz * worldSize - carZ) ** 2
-            });
-          }
-        }
-      }
-
-      missingCoords.sort((a, b) => a.distSq - b.distSq);
-
-      // Find recyclable slots outside the desired window
-      const freeSlots = [];
-      for (const slot of this.slots) {
-        if (!desiredKeys.has(slot.key) && !slot.busy) {
-          freeSlots.push(slot);
-        }
-      }
-
-      // Queue pair assignments (closest missing coords first)
-      const pendingTargets = new Set(this.recycleQueue.map((j) => j.targetKey));
-      for (const target of missingCoords) {
-        if (pendingTargets.has(target.key)) continue;
-        const slot = freeSlots.pop();
-        if (!slot) break;
-        this.recycleQueue.push({
-          slot,
-          targetCX: target.cx,
-          targetCZ: target.cz,
-          targetKey: target.key
-        });
-        pendingTargets.add(target.key);
-      }
-    }
-
-    // Recycle up to 2 chunks per frame for buttery-smooth frame times
-    let processed = 0;
-    while (processed < 2 && this.recycleQueue.length > 0) {
-      const job = this.recycleQueue.shift();
-      const { slot, targetCX, targetCZ, targetKey } = job;
-      if (slot.busy || slot.bodyIdx < 0) continue;
-      if (this.activeKeys.has(targetKey)) continue;
-
-      slot.busy = true;
-      const oldKey = slot.key;
-      this.activeKeys.delete(oldKey);
-      this.activeKeys.add(targetKey);
-      slot.cx = targetCX;
-      slot.cz = targetCZ;
-      slot.key = targetKey;
-
-      const payload = buildChunkPayload(targetCX, targetCZ, slot.buffers);
-      slot.cullCenterX = payload.centerX;
-      slot.cullCenterY = payload.cullCenterOffsetY;
-      slot.cullCenterZ = payload.centerZ;
-      slot.cullRadius = payload.boundingRadius;
-
-      // Update WebGPU buffers in-place (zero allocation, zero indirect slot leak)
-      slot.mesh.updateTerrainChunkBuffers(payload);
-
-      // Update Ammo heightfield in-place (zero WASM leak, preserves all body indices)
-      this.engine.matrixPhysics.replaceHeightfield(slot.bodyIdx, {
-        heightData: payload.heightData,
-        columns: payload.columns,
-        rows: payload.rows,
-        elementSize: payload.elementSize,
-        position: { x: payload.centerX, y: 0, z: payload.centerZ },
-        minHeight: payload.minHeight,
-        maxHeight: payload.maxHeight,
-        friction: 1.05,
-        name: `endless-hf-${slot.index}`
-      }).finally(() => {
-        slot.busy = false;
-      });
-
-      this.streamedCount++;
-      processed++;
-    }
+    // Preserve the original Math.round-based center while the shared helper
+    // deliberately uses floor semantics for negative world coordinates.
+    this._streamPromise = this.streamer.updateAround(
+      carX + worldSize * 0.5,
+      carZ + worldSize * 0.5
+    ).catch((err) => {
+      console.error("BRM terrain streaming failed:", err);
+    }).finally(() => {
+      this._streamPromise = null;
+    });
   }
 
   updateCullingStats(camera, maxDistance) {
