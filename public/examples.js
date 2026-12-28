@@ -11599,7 +11599,21 @@ var CameraPath = class _CameraPath {
   }
 };
 async function loadTextureView(device2, url) {
-  const bmp = await createImageBitmap(await (await fetch(url)).blob());
+  let bmp;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    bmp = await createImageBitmap(await res.blob());
+  } catch (err) {
+    console.warn(`Failed to decode texture from ${url}, using fallback:`, err);
+    const cv = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(64, 64) : document.createElement("canvas");
+    cv.width = 64;
+    cv.height = 64;
+    const ctx = cv.getContext("2d");
+    ctx.fillStyle = "#4a5568";
+    ctx.fillRect(0, 0, 64, 64);
+    bmp = await createImageBitmap(cv);
+  }
   const tex = device2.createTexture({
     size: [bmp.width, bmp.height],
     format: "rgba8unorm",
@@ -16021,7 +16035,7 @@ var Position = class {
         if (this.netObject != null) {
           if (this.netTolerance__ > this.netTolerance) {
             if (this.teams.length == 0) {
-              app.net.send({
+              app?.net?.send?.({
                 toRemote: this.toRemote,
                 // default null
                 remoteName: this.remoteName,
@@ -16031,7 +16045,7 @@ var Position = class {
               });
             } else {
               if (this.teams.length > 0) {
-                if (this.teams[0].length > 0) app.net.send({
+                if (this.teams[0].length > 0) app?.net?.send?.({
                   toRemote: this.teams[0],
                   // default null remote conns
                   sceneName: this.netObject,
@@ -16040,7 +16054,7 @@ var Position = class {
                 });
               }
               if (this.teams.length > 0) {
-                if (this.teams[1].length > 0) app.net.send({
+                if (this.teams[1].length > 0) app?.net?.send?.({
                   toRemote: this.teams[1],
                   // default null remote conns
                   remoteName: this.remoteName,
@@ -16066,7 +16080,7 @@ var Position = class {
         if (this.netObject != null) {
           if (this.netTolerance__ > this.netTolerance) {
             if (this.teams.length == 0) {
-              app.net.send({
+              app?.net?.send?.({
                 toRemote: this.toRemote,
                 // default null
                 remoteName: this.remoteName,
@@ -16075,12 +16089,12 @@ var Position = class {
                 netPos: { x: this.x, y: this.y, z: this.z }
               });
             } else {
-              if (this.teams[0].length > 0) app.net.send({
+              if (this.teams[0].length > 0) app?.net?.send?.({
                 toRemote: this.teams[0],
                 sceneName: this.netObject,
                 netPos: { x: this.x, y: this.y, z: this.z }
               });
-              if (this.teams[1].length > 0) app.net.send({
+              if (this.teams[1].length > 0) app?.net?.send?.({
                 // team: this.teams[1],
                 toRemote: this.teams[1],
                 // default null remote conns
@@ -26181,6 +26195,7 @@ var MEMeshObj = class extends Materials {
       this.pointerEffect = { enabled: false };
     }
     this.pointerEffect = o3.pointerEffect;
+    this.effects = {};
     this.name = o3.name;
     this.done = false;
     this.canvas = canvas;
@@ -27391,7 +27406,8 @@ var MatrixSounds = class {
         cc2++;
       }
       if (this.audios[name2 + cc2]) {
-        this.audios[name2 + cc2].play();
+        this.audios[name2 + cc2].play().catch(() => {
+        });
       }
     } catch (err) {
       console.warn("Clone play failed:", err);
@@ -35353,6 +35369,7 @@ var MEMeshObjInstances = class extends MaterialsInstanced {
       this.raycast = o3.raycast;
     }
     this.pointerEffect = o3.pointerEffect;
+    this.effects = {};
     this.name = o3.name;
     this.done = false;
     this.canvas = canvas;
@@ -48372,6 +48389,7 @@ var ProceduralMeshObj = class extends Materials {
     this.presentationFormat = navigator.gpu.getPreferredCanvasFormat();
     this.raycast = o3.raycast || { enabled: false, radius: 2 };
     this.pointerEffect = o3.pointerEffect || { enabled: false };
+    this.effects = {};
     if (typeof o3.vertexWGSL !== "undefined") {
       this.vertexWGSL = o3.vertexWGSL;
     }
@@ -48540,7 +48558,7 @@ var ProceduralMeshObj = class extends Materials {
   }
   _setupBuffers() {
     this.context.configure({ device: this.device, format: this.presentationFormat, alphaMode: "premultiplied" });
-    const createBuffer = (data, usage = GPUBufferUsage.VERTEX) => {
+    const createBuffer = (data, usage = GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST) => {
       const buf = this.device.createBuffer({ size: data.byteLength, usage, mappedAtCreation: true });
       new data.constructor(buf.getMappedRange()).set(data);
       buf.unmap();
@@ -48563,6 +48581,12 @@ var ProceduralMeshObj = class extends Materials {
     this.vertexColorBuffer = createBuffer(vertexColors);
     this.indexCount = this.meshA.indices.length;
     this.indexBuffer = createBuffer(this.meshA.indices, GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST);
+    this._buffersReady = true;
+    if (this._pendingChunkUpload) {
+      const pending = this._pendingChunkUpload;
+      this._pendingChunkUpload = null;
+      this.updateTerrainChunkBuffers(pending);
+    }
     const dummyJoints = new Uint32Array(this.vertexCount * 4).fill(0);
     this.dummyJointsBuffer = createBuffer(dummyJoints);
     const dummyWeights = new Float32Array(this.vertexCount * 4);
@@ -49087,6 +49111,47 @@ var ProceduralMeshObj = class extends Materials {
   updateModelUniformBuffer() {
     const modelMatrix = this.getModelMatrix(this.position, this.useScale);
     this.device.queue.writeBuffer(this.modelUniformBuffer, 0, modelMatrix.buffer, modelMatrix.byteOffset, modelMatrix.byteLength);
+  }
+  updateTerrainChunkBuffers(payload) {
+    if (!payload) return;
+    if (payload.centerX !== void 0 && payload.centerZ !== void 0) {
+      const cy = payload.centerY ?? 0;
+      this.position.setPosition(payload.centerX, cy, payload.centerZ);
+      if (this._modelMatrix) {
+        mat4Impl.identity(this._modelMatrix);
+        this._modelMatrix[12] = payload.centerX;
+        this._modelMatrix[13] = cy;
+        this._modelMatrix[14] = payload.centerZ;
+        this.modelMatrix = this._modelMatrix;
+      }
+    }
+    if (payload.boundingRadius !== void 0) {
+      this.boundingSphere = { center: [0, payload.cullCenterOffsetY ?? 0, 0], radius: payload.boundingRadius };
+    }
+    if (payload.cullCenterOffsetY !== void 0) {
+      this._cullCenterOffsetY = payload.cullCenterOffsetY;
+    }
+    if (!this._buffersReady || !this.vertexBufferA) {
+      this._pendingChunkUpload = payload;
+      return;
+    }
+    if (payload.vertices) {
+      this.device.queue.writeBuffer(this.vertexBufferA, 0, payload.vertices);
+      this.device.queue.writeBuffer(this.vertexBufferB, 0, payload.vertices);
+      if (this.meshA) this.meshA.vertices = payload.vertices;
+    }
+    if (payload.normals) {
+      this.device.queue.writeBuffer(this.normalBufferA, 0, payload.normals);
+      this.device.queue.writeBuffer(this.normalBufferB, 0, payload.normals);
+      if (this.meshA) this.meshA.normals = payload.normals;
+    }
+    if (payload.vertexColors) {
+      this.device.queue.writeBuffer(this.vertexColorBuffer, 0, payload.vertexColors);
+      this.vertexColors = payload.vertexColors;
+    }
+    if (this.modelUniformBuffer) {
+      this.updateModelUniformBuffer();
+    }
   }
   updateTime(time) {
     this.time += time * this.deltaTimeAdapter;
@@ -50395,9 +50460,25 @@ var TextureCache = class {
     return promise;
   }
   async #load(path2, format) {
-    const response = await fetch(path2);
-    const blob = await response.blob();
-    const imageBitmap = await createImageBitmap(blob);
+    let imageBitmap;
+    try {
+      const response = await fetch(path2);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const blob = await response.blob();
+      imageBitmap = await createImageBitmap(blob);
+    } catch (err) {
+      console.warn(`Texture decode failed for ${path2}, using fallback:`, err);
+      const cv = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(64, 64) : document.createElement("canvas");
+      cv.width = 64;
+      cv.height = 64;
+      const ctx = cv.getContext("2d");
+      ctx.fillStyle = "#3a4454";
+      ctx.fillRect(0, 0, 64, 64);
+      ctx.fillStyle = "#5c6b82";
+      ctx.fillRect(0, 0, 32, 32);
+      ctx.fillRect(32, 32, 32, 32);
+      imageBitmap = await createImageBitmap(cv);
+    }
     const texture = this.device.createTexture({
       size: [imageBitmap.width, imageBitmap.height, 1],
       format,
@@ -50418,9 +50499,26 @@ var TextureCache = class {
     return { texture, sampler };
   }
   async #loadEnvMap(path2) {
-    const response = await fetch(path2);
-    const blob = await response.blob();
-    const imageBitmap = await createImageBitmap(blob);
+    let imageBitmap;
+    try {
+      const response = await fetch(path2);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const blob = await response.blob();
+      imageBitmap = await createImageBitmap(blob);
+    } catch (err) {
+      console.warn(`EnvMap decode failed for ${path2}, using fallback:`, err);
+      const cv = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(256, 128) : document.createElement("canvas");
+      cv.width = 256;
+      cv.height = 128;
+      const ctx = cv.getContext("2d");
+      const grad = ctx.createLinearGradient(0, 0, 0, 128);
+      grad.addColorStop(0, "#2c5282");
+      grad.addColorStop(0.5, "#63b3ed");
+      grad.addColorStop(1, "#1a202c");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 256, 128);
+      imageBitmap = await createImageBitmap(cv);
+    }
     const width = imageBitmap.width;
     const height = imageBitmap.height;
     const mipLevelCount = 1;
@@ -51712,13 +51810,13 @@ var PhysicsBridge = class {
     this._worker.postMessage({ cmd: "deactivate", idx });
   }
   switchToKinematic(idx) {
-    if (idx === void 0 || idx < 0) return;
+    if (idx === void 0 || idx < 0 || !this._bodyIndexMap.has(idx)) return;
     const meObj = this._bodyIndexMap.get(idx);
     if (meObj) meObj.isKinematic = true;
     this._worker.postMessage({ cmd: "switchToKinematic", idx });
   }
   switchToDinamic(idx) {
-    if (idx === void 0) return;
+    if (idx === void 0 || idx < 0 || !this._bodyIndexMap.has(idx)) return;
     const meObj = this._bodyIndexMap.get(idx);
     if (meObj) meObj.isKinematic = false;
     this._worker.postMessage({ cmd: "switchToDinamic", idx });
@@ -51782,6 +51880,26 @@ var PhysicsBridge = class {
     }).then((idx) => idx);
   }
   // Ammo, Cannon, and Jolt vehicles register chassis and wheel snapshot slots here.
+  replaceHeightfield(idx, { heightData, columns, rows, elementSize = 1, position = { x: 0, y: 0, z: 0 }, minHeight, maxHeight, friction = 1, name: name2 = "heightfield" } = {}) {
+    if (!Number.isInteger(idx) || idx < 0) return Promise.resolve(-1);
+    if (!(heightData instanceof Float32Array)) throw new TypeError("heightData must be a Float32Array");
+    return this._send("replaceHeightfield", {
+      idx,
+      pOptions: {
+        geometry: "Heightfield",
+        heightData,
+        columns,
+        rows,
+        elementSize,
+        position,
+        minHeight,
+        maxHeight,
+        friction,
+        mass: 0,
+        name: name2
+      }
+    });
+  }
   addVehicle(chassisObj, wheelObjs, pOptions) {
     return this._send("addVehicle", { pOptions }).then(({ idx, vid, wheelStart }) => {
       for (const [i2, obj2] of [[idx, chassisObj], ...wheelObjs.map((w2, k2) => [wheelStart + k2, w2])]) {
@@ -51794,6 +51912,19 @@ var PhysicsBridge = class {
   }
   vehicleControl(vid, engine, steering, brake = 0) {
     this._worker.postMessage({ cmd: "vehicleControl", vid, engine, steering, brake });
+  }
+  resetVehicle(vid, position, yawDeg = 180) {
+    this._worker.postMessage({ cmd: "resetVehicle", vid, position, yawDeg });
+  }
+  applyVehicleBoost(vid, ix, iy, iz, maxSpeed = 62) {
+    this._worker.postMessage({ cmd: "applyVehicleBoost", vid, ix, iy, iz, maxSpeed });
+  }
+  addStaticBody(pOptions) {
+    return this._send("addBody", { pOptions: { ...pOptions, mass: 0 } }).then((res) => typeof res === "object" ? res.idx : res);
+  }
+  setStaticTransform(idx, x3, y3, z2, yawDeg = 0) {
+    if (!Number.isInteger(idx) || idx < 0) return;
+    this._worker.postMessage({ cmd: "setStaticTransform", idx, x: x3, y: y3, z: z2, yawDeg });
   }
   getVehicleSpeed(vid) {
     return this._send("getVehicleSpeed", { vid });
@@ -51856,7 +51987,7 @@ var PhysicsBridge = class {
     if (!snap) return;
     const STRIDE = 8;
     for (const [idx, meObj] of this._bodyIndexMap) {
-      if (!meObj.modelMatrix) continue;
+      if (!meObj.modelMatrix || meObj._isStaticTerrainChunk) continue;
       const b2 = idx * STRIDE;
       const x3 = snap[b2], y3 = snap[b2 + 1], z2 = snap[b2 + 2];
       const quat = this._quatScratch;
@@ -51972,6 +52103,13 @@ var PhysicsBridge = class {
       case "isSleeping":
         this._pending.get(data.id)?.(data.isSleeping);
         this._pending.delete(data.id);
+        break;
+      case "heightfieldReplaced":
+        this._pending.get(data.id)?.(data.idx);
+        this._pending.delete(data.id);
+        break;
+      case "vehicleCrash":
+        dispatchEvent(new CustomEvent("vehicleCrash", { detail: { vid: data.vid, intensity: data.intensity ?? 0.5 } }));
         break;
     }
   }
@@ -52364,9 +52502,11 @@ fn fs(in: VertOut) -> @location(0) vec4f {
 var SSRPass = class {
   constructor(device2, width, height, globalSceneUniformBuffer, mainDepthView) {
     this.device = device2;
+    width = Math.max(2, Math.floor(width) || 2);
+    height = Math.max(2, Math.floor(height) || 2);
     this.width = width;
     this.height = height;
-    this.mipCount = Math.floor(Math.log2(Math.max(width, height)));
+    this.mipCount = Math.max(1, Math.floor(Math.log2(Math.max(width, height))));
     this.enabled = true;
     this._globalSceneUniformBuffer = globalSceneUniformBuffer;
     this.ssrOutputTexture = device2.createTexture({
@@ -53667,7 +53807,8 @@ async function GPUIndirectDraws() {
         radius = bounds.radius;
       } else {
         const matrix = mesh.modelMatrix || mesh._modelMatrix;
-        center = matrix ? [matrix[12], matrix[13], matrix[14]] : [mesh.position?.x ?? 0, mesh.position?.y ?? 0, mesh.position?.z ?? 0];
+        const offY = mesh._cullCenterOffsetY || 0;
+        center = matrix ? [matrix[12], matrix[13] + offY, matrix[14]] : [mesh.position?.x ?? 0, (mesh.position?.y ?? 0) + offY, mesh.position?.z ?? 0];
       }
       this.computeCulling.setMeshDrawCommand(drawIndex, mesh.indexCount, instanceCount);
       this.computeCulling.updateInstance(drawIndex, center, radius, drawIndex);
@@ -56786,19 +56927,19 @@ var MatrixEngineWGPU = class {
       if (this.options.fastRender && !isNaN(this.options.fastRender)) {
         this.applyCanvasSize(this.options.fastRender);
       } else if (isMobile() == true) {
-        canvas.width = isMobile() == false ? window.innerWidth : screen.availWidth;
-        canvas.height = isMobile() == false ? window.innerHeight : screen.availHeight * 0.98;
+        canvas.width = Math.max(1, Math.floor((isMobile() == false ? window.innerWidth : screen.availWidth) || 1280));
+        canvas.height = Math.max(1, Math.floor((isMobile() == false ? window.innerHeight : screen.availHeight * 0.98) || 720));
       } else if (this.options.fastRenderAlternative) {
-        canvas.width = isMobile() == false ? window.innerWidth : window.innerWidth * 0.5;
-        canvas.height = isMobile() == false ? window.innerHeight : window.innerHeight * 0.5;
+        canvas.width = Math.max(1, Math.floor((isMobile() == false ? window.innerWidth : window.innerWidth * 0.5) || 1280));
+        canvas.height = Math.max(1, Math.floor((isMobile() == false ? window.innerHeight : window.innerHeight * 0.5) || 720));
         if (isMobile() == true) canvas.style.zoom = "200%";
       } else {
-        canvas.width = isMobile() == false ? window.innerWidth : window.innerWidth;
-        canvas.height = isMobile() == false ? window.innerHeight : window.innerHeight;
+        canvas.width = Math.max(1, Math.floor((isMobile() == false ? window.innerWidth : window.innerWidth) || 1280));
+        canvas.height = Math.max(1, Math.floor((isMobile() == false ? window.innerHeight : window.innerHeight) || 720));
       }
     } else {
-      canvas.width = this.options.canvasSize.w;
-      canvas.height = this.options.canvasSize.h;
+      canvas.width = Math.max(1, Math.floor(this.options.canvasSize.w || 1280));
+      canvas.height = Math.max(1, Math.floor(this.options.canvasSize.h || 720));
     }
     target.append(canvas);
     this.submitQueue = [null];
@@ -56865,12 +57006,12 @@ var MatrixEngineWGPU = class {
         this.applyCanvasSize(this.options.fastRender);
         this.init({ canvas, callback });
         this.MEConfig.fsManager.onChange((isFS, target2) => {
-          if (isFS == false) {
+          if (isFS == false && !this.sceneTexture) {
             setTimeout(() => this.applyCanvasSize(this.options.fastRender), 100);
           }
         });
         addEventListener("run_mobile_fs", () => {
-          if (this.options.fastRender && !isNaN(this.options.fastRender)) {
+          if (this.options.fastRender && !isNaN(this.options.fastRender) && !this.sceneTexture) {
             this.applyCanvasSizeMobile(this.options.fastRender);
           }
         });
@@ -56886,7 +57027,7 @@ var MatrixEngineWGPU = class {
             this.applyCanvasSize(this.options.fastRender);
             this.init({ canvas, callback });
             this.MEConfig.fsManager.onChange((isFS, target2) => {
-              if (isFS == false) {
+              if (isFS == false && !this.sceneTexture) {
                 setTimeout(() => this.applyCanvasSize(this.options.fastRender), 100);
               }
             });
@@ -56989,16 +57130,16 @@ var MatrixEngineWGPU = class {
   applyCanvasSize(scale4) {
     const screenWidth = window.innerWidth;
     const screenHeight = window.innerHeight;
-    this.canvas.width = screenWidth * scale4;
-    this.canvas.height = screenHeight * scale4;
+    this.canvas.width = Math.max(1, (screenWidth || 1280) * scale4);
+    this.canvas.height = Math.max(1, (screenHeight || 720) * scale4);
     this.canvas.style.width = screenWidth + "px";
     this.canvas.style.height = screenHeight + "px";
   }
   applyCanvasSizeMobile(scaleX = 1, scaleY = 1) {
     const screenWidth = window.innerWidth;
     const screenHeight = window.innerHeight;
-    this.canvas.width = screenWidth * scaleX;
-    this.canvas.height = screenHeight * scaleY;
+    this.canvas.width = Math.max(1, (screenWidth || 1280) * scaleX);
+    this.canvas.height = Math.max(1, (screenHeight || 720) * scaleY);
     this.canvas.style.width = screenWidth + "px";
     this.canvas.style.height = screenHeight + "px";
   }
@@ -57050,10 +57191,10 @@ var MatrixEngineWGPU = class {
     console.log("%c ----------------------------------------------------------------------------------------------------------------- ", LOG_FUNNY);
     console.log("%c \u{1F9EC} Matrix-Engine-Wgpu \u{1F9EC} ", LOG_FUNNY_BIG_NEON);
     console.log("%c ----------------------------------------------------------------------------------------------------------------- ", LOG_FUNNY);
-    console.log("%c Version 2.2.0 [The Beast] ", LOG_FUNNY);
+    console.log("%c Version 2.2.2 [The Beast] ", LOG_FUNNY);
     console.log("%c\u{1F47D}", LOG_FUNNY_EXTRABIG);
     console.log(
-      "%cMatrix Engine WGPU - Gate is open \n - Npm ready, codepen fully supported with physics worker.\n - Optimised MediaPipe buildin library implemented (use buildin render or use the beast render).\n - Code Creator - standalone (use engine from npm) ai top level code generator.\n - Creative power with intuitive visual scripting work flow and ai graph generetor.\n - New Features: FXAA, gradle, motion blur, NUI-Commander Game runner, Mediapipe Face/Pose/Hand, Culling render mode CPU/GPU, FXAA, Horizontal-Z-Buffer ray/reflection, sprite2DPack (effect pass) .\n   2DSprite batch manager, new game template for Jumping Cube game and PlaneCamera (3d projection but follow in 2d plane x/y).\n\u{1F525} Mobile support: chrome-android tested. \u{1F525}",
+      "%cMatrix Engine WGPU - Gate is open \n - Npm ready, codepen fully supported with physics worker.\n - Optimised MediaPipe buildin library implemented (use buildin render or use the beast render).\n - Code Creator - standalone (use engine from npm) ai top level code generator.\n - Creative power with intuitive visual scripting work flow and ai graph generetor.\n - New Features: sunLens, FXAA, gradle, motion blur, NUI-Commander Game runner, Mediapipe Face/Pose/Hand, Culling render mode CPU/GPU, FXAA, Horizontal-Z-Buffer ray/reflection, sprite2DPack (effect pass) .\n   2DSprite batch manager, new game template for Jumping Cube game and PlaneCamera (3d projection but follow in 2d plane x/y).\n\u{1F525} Mobile support: chrome-android tested. \u{1F525}",
       LOG_FUNNY
     );
     console.log(
@@ -57145,6 +57286,8 @@ var MatrixEngineWGPU = class {
     this.fxaaPass = { enabled: false };
     this.motionBlurPass = { enabled: false };
     this.gradePass = { enabled: false };
+    if (this.canvas.width < 1) this.canvas.width = Math.max(1, window.innerWidth || 1280);
+    if (this.canvas.height < 1) this.canvas.height = Math.max(1, window.innerHeight || 720);
     this.bloomOutputTex = this.device.createTexture({
       size: [this.canvas.width, this.canvas.height],
       format: "rgba16float",
@@ -57193,7 +57336,7 @@ var MatrixEngineWGPU = class {
       `
         }),
         entryPoint: "main",
-        targets: [{ format: isMobile() == true ? "rgba8unorm" : "bgra8unorm" }]
+        targets: [{ format: this.presentationFormat }]
       }
     });
     this.createBloomBindGroup();
@@ -58368,7 +58511,7 @@ var MatrixEngineWGPU = class {
   };
   activateFXAA = () => {
     if (this.fxaaPass.enabled != true) {
-      this.fxaaPass = new FXAAPass(this.device, isMobile() == true ? "rgba8unorm" : "bgra8unorm");
+      this.fxaaPass = new FXAAPass(this.device, this.presentationFormat || (isMobile() == true ? "rgba8unorm" : "bgra8unorm"));
       this.fxaaPass.enabled = true;
     }
   };
@@ -60152,7 +60295,11 @@ var loadObjFile = function() {
             animateSpiralLasers();
           }, 1e3);
         }
+        if (!MYCUBE.effects) MYCUBE.effects = {};
         MYCUBE.effects.flameEmitterBlue = new FlameEmitter(loadObjFile2.device, "rgba16float", 20, loadObjFile2.cameraBuffer);
+        if (!MYCUBE.effects.flameEmitter) {
+          MYCUBE.effects.flameEmitter = new FlameEmitter(loadObjFile2.device, "rgba16float", 20, loadObjFile2.cameraBuffer);
+        }
         MYCUBE.effects.flameEmitter.rotSpeed = 1;
         MYCUBE.effects.flameEmitter.recreateVertexDataFromData([
           -2.582509022040566,
@@ -60177,21 +60324,32 @@ var loadObjFile = function() {
     loadObjFile2.canvas.addEventListener("ray.hit.event", (e2) => {
       console.log("ray.hit.event detected");
       if (e2.detail.hitObject.name.startsWith("cube")) {
-        e2.detail.hitObject.effects.flameEmitter.recreateVertexDataCrazzy(5);
-        e2.detail.hitObject.effects.flameEmitter.setIntensity(randomIntFromTo(1, 200));
-        e2.detail.hitObject.effects.flameEmitterBlue.recreateVertexDataCrazzy(5);
-        app.MYCUBE.effects.flameEmitterBlue.instanceTargets.forEach((ins) => {
-          ins.color[0] = randomIntFromTo(0, 1);
-          ins.color[1] = randomIntFromTo(0, 1);
-          ins.color[2] = randomIntFromTo(1e3, 2e3);
-        });
-        app.MYCUBE.effects.flameEmitter.instanceTargets.forEach((ins) => {
-          ins.color[0] = randomIntFromTo(1, 10);
-          ins.color[1] = randomIntFromTo(1, 10);
-          ins.color[2] = 0;
-        });
+        const effects = e2.detail.hitObject.effects;
+        if (effects?.flameEmitter) {
+          effects.flameEmitter.recreateVertexDataCrazzy(5);
+          effects.flameEmitter.setIntensity(randomIntFromTo(1, 200));
+        }
+        if (effects?.flameEmitterBlue) {
+          effects.flameEmitterBlue.recreateVertexDataCrazzy(5);
+        }
+        if (app.MYCUBE?.effects?.flameEmitterBlue?.instanceTargets) {
+          app.MYCUBE.effects.flameEmitterBlue.instanceTargets.forEach((ins) => {
+            ins.color[0] = randomIntFromTo(0, 1);
+            ins.color[1] = randomIntFromTo(0, 1);
+            ins.color[2] = randomIntFromTo(1e3, 2e3);
+          });
+        }
+        if (app.MYCUBE?.effects?.flameEmitter?.instanceTargets) {
+          app.MYCUBE.effects.flameEmitter.instanceTargets.forEach((ins) => {
+            ins.color[0] = randomIntFromTo(1, 10);
+            ins.color[1] = randomIntFromTo(1, 10);
+            ins.color[2] = 0;
+          });
+        }
         e2.detail.hitObject.setAmbient(randomIntFromTo(1, 7), randomIntFromTo(1, 2), randomIntFromTo(1, 5));
-        app.bloomPass.setBlurRadius(randomIntFromTo(1, 5));
+        if (app.bloomPass?.setBlurRadius) {
+          app.bloomPass.setBlurRadius(randomIntFromTo(1, 5));
+        }
       }
     });
   });
