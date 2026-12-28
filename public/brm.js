@@ -48974,10 +48974,6 @@ var racegame = function() {
       let lastCarX = startX;
       let lastCarZ = startZ;
       let lastSampleTime = performance.now();
-      let smoothCamX = startX;
-      let smoothCamY = vehicleSpawnY + 5.2;
-      let smoothCamZ = startZ + 10.5;
-      let smoothYaw = Math.PI;
       let dirX = 0;
       let dirZ = -1;
       let lastEngine = 0;
@@ -49316,21 +49312,8 @@ var racegame = function() {
             }
           }
           const mode = CAMERA_MODES[cameraModeIdx];
-          const speedZoom = cameraModeIdx === 0 ? Math.min(3.5, lastSpeedKmh * 0.018) : 0;
-          const targetX = cx - dirX * (mode.dist + speedZoom);
-          const targetY = Math.max(groundHere + 2.2, cy + mode.height);
-          const targetZ = cz - dirZ * (mode.dist + speedZoom);
-          const lerpRate = cameraModeIdx === 2 ? 0.55 : 0.14;
-          smoothCamX += (targetX - smoothCamX) * lerpRate;
-          smoothCamY += (targetY - smoothCamY) * lerpRate;
-          smoothCamZ += (targetZ - smoothCamZ) * lerpRate;
-          camera.setPosition(smoothCamX, smoothCamY, smoothCamZ);
-          const targetYaw = Math.atan2(-dirX, -dirZ);
-          let dyaw = targetYaw - smoothYaw;
-          while (dyaw > Math.PI) dyaw -= Math.PI * 2;
-          while (dyaw < -Math.PI) dyaw += Math.PI * 2;
-          smoothYaw += dyaw * (cameraModeIdx === 2 ? 0.45 : 0.16);
-          camera.setYaw(smoothYaw);
+          camera.setPosition(cx - dirX * mode.dist, cy + mode.height, cz - dirZ * mode.dist);
+          camera.setYaw(Math.atan2(-dirX, -dirZ));
           camera.setPitch(mode.pitch);
           world.streamAround(cx, cz);
           world.updateProps(cz);
