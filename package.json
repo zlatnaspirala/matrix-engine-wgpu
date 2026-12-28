@@ -36,9 +36,9 @@
     "webp-to-dds": "npm run webp-to-dds0 && npm run webp-to-dds1",
     "webp-to-dds0": "cd public/res/textures/ && for %f in (*.webp) do magick \"%f\" \"%~nf.dds\"",
     "webp-to-dds1": "cd public/res/textures/env-maps/ && for %f in (*.webp) do magick \"%f\" \"%~nf.dds\"",
-    "test": "node --test",
-    "test:watch": "node --test --watch",
-    "test:coverage": "node --experimental-test-coverage --test"
+    "test": "node --test test/*.test.mjs",
+    "test:watch": "node --test --watch test/*.test.mjs",
+    "test:coverage": "node --experimental-test-coverage --test test/*.test.mjs"
   },
   "author": "Nikola Lukic",
   "license": "MIT",
