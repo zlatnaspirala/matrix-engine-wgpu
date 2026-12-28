@@ -159,7 +159,7 @@ var racegame = function() {
     addRaycastsListener();
     raceGame.addLight();
     raceGame.addLight();
-    try { raceGame.activateSunFlare({ intensity: 0.52 }); } catch (_) {}
+    try { raceGame.activateSunFlare({ intensity: 1.52 }); } catch (_) {}
 
     let prevent = false;
     addEventListener("PhysicsReady", () => {

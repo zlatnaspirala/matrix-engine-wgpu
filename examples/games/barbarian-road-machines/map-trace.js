@@ -882,19 +882,19 @@ async function loadMapTrace(raceGame, meshes) {
 
   // Classic BRM breakable crate wall off the start shoulder
   try {
-    raceGame.physicsBodiesGeneratorWall(
-      "standard",
-      { x: spawnX - 9.0, y: mapInfo.spawnHeight + 1.2, z: -26 },
-      { x: 0, y: 0, z: 0 },
-      ["./res/textures/rust.jpg"],
-      "my_set_walls",
-      "4x2",
-      true,
-      [1, 1, 1],
-      2.05,
-      650,
-      "ByZ"
-    );
+    // raceGame.physicsBodiesGeneratorWall(
+    //   "standard",
+    //   { x: spawnX - 9.0, y: mapInfo.spawnHeight + 1.2, z: -26 },
+    //   { x: 0, y: 0, z: 0 },
+    //   ["./res/textures/rust.jpg"],
+    //   "my_set_walls",
+    //   "4x2",
+    //   true,
+    //   [1, 1, 1],
+    //   2.05,
+    //   650,
+    //   "ByZ"
+    // );
   } catch (err) {
     console.warn("Optional starter wall skipped:", err);
   }
