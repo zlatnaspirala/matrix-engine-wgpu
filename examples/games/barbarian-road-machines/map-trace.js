@@ -768,6 +768,17 @@ class EndlessTerrainWorld {
     if (!this.streamer || this._streamPromise) return;
 
     const worldSize = BRM_WORLD_CONFIG.CHUNK_WORLD;
+    const newCX = Math.round(carX / worldSize);
+    const newCZ = Math.round(carZ / worldSize);
+    const centerChanged = newCX !== this.centerCX || newCZ !== this.centerCZ;
+
+    // Do no per-frame window work while the current 7x7 window is complete.
+    // An incomplete active set means the previous two-chunk budget has work left.
+    if (!centerChanged && this.streamer.active.size >= this.streamer.capacity) return;
+
+    this.centerCX = newCX;
+    this.centerCZ = newCZ;
+
     // Preserve the original Math.round-based center while the shared helper
     // deliberately uses floor semantics for negative world coordinates.
     this._streamPromise = this.streamer.updateAround(
