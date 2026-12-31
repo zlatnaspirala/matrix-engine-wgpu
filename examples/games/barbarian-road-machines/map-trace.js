@@ -487,28 +487,30 @@ class EndlessTerrainWorld {
       };
       this.props.checkpoints.push(arch);
 
-      physPromises.push(
-        phys.addStaticBody({
-          geometry: "Cube",
-          scale: [1.25, 8.5, 1.25],
-          position: { x: 0, y: -500, z: 0 },
-          rotation: { x: 0, y: 0, z: 0 },
-          friction: 0.72,
-          restitution: 0.14,
-          name: `cp-left-phys-${i}`
-        }).then((idx) => { arch.leftBodyIdx = idx; })
-      );
-      physPromises.push(
-        phys.addStaticBody({
-          geometry: "Cube",
-          scale: [1.25, 8.5, 1.25],
-          position: { x: 0, y: -500, z: 0 },
-          rotation: { x: 0, y: 0, z: 0 },
-          friction: 0.72,
-          restitution: 0.14,
-          name: `cp-right-phys-${i}`
-        }).then((idx) => { arch.rightBodyIdx = idx; })
-      );
+      if (this.solidCheckpoints !== false) {
+        physPromises.push(
+          phys.addStaticBody({
+            geometry: "Cube",
+            scale: [1.25, 8.5, 1.25],
+            position: { x: 0, y: -500, z: 0 },
+            rotation: { x: 0, y: 0, z: 0 },
+            friction: 0.72,
+            restitution: 0.14,
+            name: `cp-left-phys-${i}`
+          }).then((idx) => { arch.leftBodyIdx = idx; })
+        );
+        physPromises.push(
+          phys.addStaticBody({
+            geometry: "Cube",
+            scale: [1.25, 8.5, 1.25],
+            position: { x: 0, y: -500, z: 0 },
+            rotation: { x: 0, y: 0, z: 0 },
+            friction: 0.72,
+            restitution: 0.14,
+            name: `cp-right-phys-${i}`
+          }).then((idx) => { arch.rightBodyIdx = idx; })
+        );
+      }
     }
 
     // 18 pairs of roadside marker beacons with contrasting metal/red variants
@@ -769,10 +771,11 @@ class EndlessTerrainWorld {
   }
 }
 
-async function loadMapTrace(raceGame, meshes) {
+async function loadMapTrace(raceGame, meshes, options = {}) {
   const spawnX = sampleRoadCenterX(-10);
   const spawnZ = -10;
   const world = new EndlessTerrainWorld(raceGame, meshes);
+  world.solidCheckpoints = options.solidCheckpoints ?? true;
   const mapInfo = await world.init(spawnX, spawnZ);
 
   // Classic BRM breakable crate wall off the start shoulder

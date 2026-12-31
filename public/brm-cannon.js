@@ -37616,15 +37616,15 @@ var MeshMorpher = class {
         sz = -s;
       }
       if (v < 0.2) {
-        const lerp2 = v / 0.2;
-        x2 = sx * lerp2;
+        const lerp3 = v / 0.2;
+        x2 = sx * lerp3;
         y2 = -s;
-        z = sz * lerp2;
+        z = sz * lerp3;
       } else if (v > 0.8) {
-        const lerp2 = (1 - v) / 0.2;
-        x2 = sx * lerp2;
+        const lerp3 = (1 - v) / 0.2;
+        x2 = sx * lerp3;
         y2 = s;
-        z = sz * lerp2;
+        z = sz * lerp3;
       } else {
         const lerpY = (v - 0.2) / 0.6;
         x2 = sx;
@@ -37782,15 +37782,15 @@ var MeshMorpher = class {
       const r2 = radius * (0.7 + 0.3 * Math.cos(5 * theta));
       let x2, y2, z;
       if (v < 0.5) {
-        const lerp2 = v / 0.5;
-        x2 = r2 * Math.cos(theta) * lerp2;
-        z = r2 * Math.sin(theta) * lerp2;
-        y2 = depth * (1 - lerp2);
+        const lerp3 = v / 0.5;
+        x2 = r2 * Math.cos(theta) * lerp3;
+        z = r2 * Math.sin(theta) * lerp3;
+        y2 = depth * (1 - lerp3);
       } else {
-        const lerp2 = (1 - v) / 0.5;
-        x2 = r2 * Math.cos(theta) * lerp2;
-        z = r2 * Math.sin(theta) * lerp2;
-        y2 = -depth * (1 - lerp2);
+        const lerp3 = (1 - v) / 0.5;
+        x2 = r2 * Math.cos(theta) * lerp3;
+        z = r2 * Math.sin(theta) * lerp3;
+        y2 = -depth * (1 - lerp3);
       }
       return [x2, y2, z];
     };
@@ -37873,8 +37873,8 @@ var MeshMorpher = class {
     return (u, v) => {
       const theta = -u * Math.PI * 2;
       const sector = u * 10 % 2;
-      const lerp2 = sector > 1 ? 2 - sector : sector;
-      const r2 = innerRadius + (radius - innerRadius) * lerp2;
+      const lerp3 = sector > 1 ? 2 - sector : sector;
+      const r2 = innerRadius + (radius - innerRadius) * lerp3;
       const posX = r2 * Math.cos(theta);
       const posZ = r2 * Math.sin(theta);
       let x2, y2, z;
@@ -46618,6 +46618,317 @@ var MatrixEngineWGPU = class {
   };
 };
 
+// src/engine/terrain/terrain-chunk-stream.js
+function terrainChunkKey(chunkX, chunkZ) {
+  if (!Number.isInteger(chunkX) || !Number.isInteger(chunkZ)) {
+    throw new TypeError("chunk coordinates must be integers");
+  }
+  return `${chunkX},${chunkZ}`;
+}
+function worldToTerrainChunk(worldPosition, chunkSize) {
+  if (!Number.isFinite(worldPosition)) {
+    throw new TypeError("world position must be finite");
+  }
+  if (!Number.isFinite(chunkSize) || chunkSize <= 0) {
+    throw new RangeError("chunkSize must be a finite number greater than zero");
+  }
+  return Math.floor(worldPosition / chunkSize);
+}
+var TerrainChunkStream = class {
+  constructor({
+    chunkSize,
+    radius = 1,
+    maxUpdatesPerTick = Number.POSITIVE_INFINITY,
+    createChunk,
+    updateChunk,
+    disposeChunk
+  } = {}) {
+    if (!Number.isFinite(chunkSize) || chunkSize <= 0) {
+      throw new RangeError("chunkSize must be a finite number greater than zero");
+    }
+    if (!Number.isInteger(radius) || radius < 0) {
+      throw new RangeError("radius must be a non-negative integer");
+    }
+    if (!(maxUpdatesPerTick === Number.POSITIVE_INFINITY || Number.isInteger(maxUpdatesPerTick) && maxUpdatesPerTick > 0)) {
+      throw new RangeError("maxUpdatesPerTick must be a positive integer or Infinity");
+    }
+    if (typeof createChunk !== "function" || typeof updateChunk !== "function") {
+      throw new TypeError("createChunk and updateChunk callbacks are required");
+    }
+    if (disposeChunk !== void 0 && typeof disposeChunk !== "function") {
+      throw new TypeError("disposeChunk must be a function when provided");
+    }
+    this.chunkSize = chunkSize;
+    this.radius = radius;
+    this.maxUpdatesPerTick = maxUpdatesPerTick;
+    this.createChunk = createChunk;
+    this.updateChunk = updateChunk;
+    this.disposeChunk = disposeChunk;
+    this.slots = [];
+    this.active = /* @__PURE__ */ new Map();
+    this.center = null;
+    this.disposed = false;
+    this._updating = false;
+  }
+  get capacity() {
+    const diameter = this.radius * 2 + 1;
+    return diameter * diameter;
+  }
+  async updateAround(worldX, worldZ) {
+    if (this.disposed) throw new Error("TerrainChunkStream has been disposed");
+    if (this._updating) throw new Error("TerrainChunkStream update is already in progress");
+    const centerX = worldToTerrainChunk(worldX, this.chunkSize);
+    const centerZ = worldToTerrainChunk(worldZ, this.chunkSize);
+    const desired = [];
+    const desiredKeys = /* @__PURE__ */ new Set();
+    for (let dz = -this.radius; dz <= this.radius; dz++) {
+      for (let dx = -this.radius; dx <= this.radius; dx++) {
+        const chunkX = centerX + dx;
+        const chunkZ = centerZ + dz;
+        const key = terrainChunkKey(chunkX, chunkZ);
+        desired.push({ chunkX, chunkZ, key });
+        desiredKeys.add(key);
+      }
+    }
+    for (const key of this.active.keys()) {
+      if (!desiredKeys.has(key)) this.active.delete(key);
+    }
+    this.center = { chunkX: centerX, chunkZ: centerZ };
+    this._updating = true;
+    let created = 0;
+    let recycled = 0;
+    let processed = 0;
+    const pending = [];
+    try {
+      for (const target of desired) {
+        if (this.active.has(target.key)) continue;
+        if (processed >= this.maxUpdatesPerTick) {
+          pending.push(target);
+          continue;
+        }
+        const activeSlots = new Set(this.active.values());
+        let slot = this.slots.find((candidate) => !activeSlots.has(candidate));
+        if (!slot) {
+          const chunk = await this.createChunk(target);
+          if (chunk === void 0 || chunk === null) {
+            throw new Error("createChunk must return a chunk resource");
+          }
+          slot = {
+            chunk,
+            key: target.key,
+            chunkX: target.chunkX,
+            chunkZ: target.chunkZ
+          };
+          this.slots.push(slot);
+          created++;
+        } else {
+          const previous = {
+            key: slot.key,
+            chunkX: slot.chunkX,
+            chunkZ: slot.chunkZ
+          };
+          await this.updateChunk(slot.chunk, {
+            ...target,
+            previous
+          });
+          slot.key = target.key;
+          slot.chunkX = target.chunkX;
+          slot.chunkZ = target.chunkZ;
+          recycled++;
+        }
+        this.active.set(target.key, slot);
+        processed++;
+      }
+    } finally {
+      this._updating = false;
+    }
+    return {
+      center: { ...this.center },
+      activeCount: this.active.size,
+      created,
+      recycled,
+      pending
+    };
+  }
+  getActiveChunks() {
+    return Array.from(this.active.values(), (slot) => ({
+      chunk: slot.chunk,
+      key: slot.key,
+      chunkX: slot.chunkX,
+      chunkZ: slot.chunkZ
+    }));
+  }
+  async dispose() {
+    if (this._updating) {
+      throw new Error("Cannot dispose TerrainChunkStream during an update");
+    }
+    if (this.disposed) return;
+    this.disposed = true;
+    this.active.clear();
+    if (this.disposeChunk) {
+      await Promise.all(this.slots.map((slot) => this.disposeChunk(slot.chunk)));
+    }
+    this.slots.length = 0;
+    this.center = null;
+  }
+};
+
+// src/engine/terrain/terrain-generator.js
+function lerp2(a, b, t2) {
+  return a + (b - a) * t2;
+}
+function smoothstep(edge0, edge1, value) {
+  if (edge0 === edge1) return value < edge0 ? 0 : 1;
+  const t2 = Math.max(0, Math.min(1, (value - edge0) / (edge1 - edge0)));
+  return t2 * t2 * (3 - 2 * t2);
+}
+function hash2(x2, z) {
+  const s = Math.sin(x2 * 127.1 + z * 311.7) * 43758.5453123;
+  return s - Math.floor(s);
+}
+function sampleTerrainNormal(sampleHeight, worldX, worldZ, step = 2) {
+  if (typeof sampleHeight !== "function") {
+    throw new TypeError("sampleHeight must be a function");
+  }
+  if (!Number.isFinite(step) || step <= 0) {
+    throw new RangeError("step must be a finite number greater than zero");
+  }
+  const hL = sampleHeight(worldX - step, worldZ);
+  const hR = sampleHeight(worldX + step, worldZ);
+  const hD = sampleHeight(worldX, worldZ - step);
+  const hU = sampleHeight(worldX, worldZ + step);
+  const nx = hL - hR;
+  const ny = 2 * step;
+  const nz = hD - hU;
+  const invLength = 1 / (Math.hypot(nx, ny, nz) || 1);
+  return [nx * invLength, ny * invLength, nz * invLength];
+}
+
+// src/engine/terrain/terrain-biomes.js
+function blendBiomesAtDistance(distance2, biomes, span, blendStart = 0.68, blendEnd = 1) {
+  if (!Number.isFinite(distance2)) {
+    throw new TypeError("distance must be finite");
+  }
+  if (!Array.isArray(biomes) || biomes.length === 0) {
+    throw new TypeError("biomes must be a non-empty array");
+  }
+  if (!Number.isFinite(span) || span <= 0) {
+    throw new RangeError("span must be a finite number greater than zero");
+  }
+  if (!Number.isFinite(blendStart) || !Number.isFinite(blendEnd) || blendEnd <= blendStart) {
+    throw new RangeError("blendEnd must be greater than blendStart");
+  }
+  const position = Math.max(0, distance2) / span;
+  const whole = Math.floor(position);
+  const index = whole % biomes.length;
+  const nextIndex = (index + 1) % biomes.length;
+  const t2 = smoothstep(blendStart, blendEnd, position - whole);
+  return {
+    a: biomes[index],
+    b: biomes[nextIndex],
+    t: t2,
+    index,
+    name: t2 > 0.5 ? biomes[nextIndex].name : biomes[index].name
+  };
+}
+
+// src/engine/terrain/terrain-chunk-builder.js
+function buildTerrainChunkPayload({
+  cx,
+  cz,
+  config,
+  sampleHeight,
+  sampleNormal,
+  sampleColor,
+  reuse
+} = {}) {
+  if (!Number.isInteger(cx) || !Number.isInteger(cz)) {
+    throw new TypeError("chunk coordinates cx and cz must be integers");
+  }
+  if (!config || !Number.isInteger(config.cells) || config.cells <= 0) {
+    throw new RangeError("config.cells must be a positive integer");
+  }
+  if (!Number.isFinite(config.elementSize) || config.elementSize <= 0) {
+    throw new RangeError("config.elementSize must be a finite number greater than zero");
+  }
+  if (!Number.isFinite(config.chunkSize) || config.chunkSize <= 0) {
+    throw new RangeError("config.chunkSize must be a finite number greater than zero");
+  }
+  if (typeof sampleHeight !== "function") {
+    throw new TypeError("sampleHeight callback is required");
+  }
+  if (sampleNormal !== void 0 && typeof sampleNormal !== "function") {
+    throw new TypeError("sampleNormal must be a function when provided");
+  }
+  if (sampleColor !== void 0 && typeof sampleColor !== "function") {
+    throw new TypeError("sampleColor must be a function when provided");
+  }
+  const cells = config.cells;
+  const columns = cells + 1;
+  const rows = cells + 1;
+  const elementSize = config.elementSize;
+  const chunkSize = config.chunkSize;
+  const half = chunkSize * 0.5;
+  const centerX = cx * chunkSize;
+  const centerZ = cz * chunkSize;
+  const vertexCount = columns * rows;
+  const heightData = reuse?.heightData?.length === vertexCount ? reuse.heightData : new Float32Array(vertexCount);
+  const vertices = reuse?.vertices?.length === vertexCount * 3 ? reuse.vertices : new Float32Array(vertexCount * 3);
+  const normals = reuse?.normals?.length === vertexCount * 3 ? reuse.normals : new Float32Array(vertexCount * 3);
+  const vertexColors = reuse?.vertexColors?.length === vertexCount * 4 ? reuse.vertexColors : new Float32Array(vertexCount * 4);
+  let minHeight = Infinity;
+  let maxHeight = -Infinity;
+  const getNormal = sampleNormal || ((x2, z) => sampleTerrainNormal(sampleHeight, x2, z, config.normalStep ?? 2));
+  for (let iz = 0; iz < rows; iz++) {
+    const localZ = iz * elementSize - half;
+    const worldZ = centerZ + localZ;
+    for (let ix = 0; ix < columns; ix++) {
+      const localX = ix * elementSize - half;
+      const worldX = centerX + localX;
+      const i = iz * columns + ix;
+      const height = sampleHeight(worldX, worldZ);
+      heightData[i] = height;
+      if (height < minHeight) minHeight = height;
+      if (height > maxHeight) maxHeight = height;
+      const vertexOffset = i * 3;
+      vertices[vertexOffset] = localX;
+      vertices[vertexOffset + 1] = height;
+      vertices[vertexOffset + 2] = localZ;
+      const normal = getNormal(worldX, worldZ);
+      normals[vertexOffset] = normal[0];
+      normals[vertexOffset + 1] = normal[1];
+      normals[vertexOffset + 2] = normal[2];
+      const color = sampleColor ? sampleColor(worldX, worldZ, height, normal[1], normal) : [1, 1, 1, 1];
+      const colorOffset = i * 4;
+      vertexColors[colorOffset] = color[0];
+      vertexColors[colorOffset + 1] = color[1];
+      vertexColors[colorOffset + 2] = color[2];
+      vertexColors[colorOffset + 3] = color[3] ?? 1;
+    }
+  }
+  const centerY = (minHeight + maxHeight) * 0.5;
+  const halfY = (maxHeight - minHeight) * 0.5;
+  const boundingRadius = Math.hypot(half, halfY, half) + (config.boundingPadding ?? 4);
+  return {
+    cx,
+    cz,
+    centerX,
+    centerZ,
+    centerY: 0,
+    columns,
+    rows,
+    elementSize,
+    heightData,
+    vertices,
+    normals,
+    vertexColors,
+    minHeight,
+    maxHeight,
+    cullCenterOffsetY: centerY,
+    boundingRadius
+  };
+}
+
 // examples/games/barbarian-road-machines/map-trace.js
 var ground1;
 var BRM_WORLD_CONFIG = {
@@ -46675,19 +46986,8 @@ var BRM_BIOMES = [
     cliff: [0.34, 0.41, 0.5]
   }
 ];
-function _brmSmoothstep(edge0, edge1, x2) {
-  const t2 = Math.max(0, Math.min(1, (x2 - edge0) / (edge1 - edge0)));
-  return t2 * t2 * (3 - 2 * t2);
-}
-function _brmLerp(a, b, t2) {
-  return a + (b - a) * t2;
-}
-function _brmHash2(x2, z) {
-  const s = Math.sin(x2 * 127.1 + z * 311.7) * 43758.5453123;
-  return s - Math.floor(s);
-}
 function sampleRoadCenterX(wz) {
-  const leadIn = _brmSmoothstep(20, 140, Math.abs(wz));
+  const leadIn = smoothstep(20, 140, Math.abs(wz));
   const raw = Math.sin(wz * 44e-4) * 62 + Math.sin(wz * 19e-4 + 0.9) * 38 + Math.cos(wz * 95e-5 - 0.6) * 20 - 20 * Math.cos(-0.6);
   return raw * leadIn;
 }
@@ -46700,18 +47000,12 @@ function sampleRoadTangentYawDeg(wz) {
   return Math.atan2(dx, dz) * (180 / Math.PI);
 }
 function sampleRoadElevation(wz) {
-  const leadIn = _brmSmoothstep(10, 120, Math.abs(wz));
+  const leadIn = smoothstep(10, 120, Math.abs(wz));
   const hills = Math.sin(wz * 68e-4) * 5.2 + Math.sin(wz * 0.0155 + 0.7) * 2.1 + Math.cos(wz * 28e-4) * 3.4 - 3.4;
   return BRM_WORLD_CONFIG.BASE_ROAD_Y + hills * leadIn;
 }
 function getBiomeBlend(wz) {
-  const dist2 = Math.max(0, -wz);
-  const pos2 = dist2 / BRM_WORLD_CONFIG.BIOME_SPAN;
-  const idx0 = Math.floor(pos2) % BRM_BIOMES.length;
-  const idx1 = (idx0 + 1) % BRM_BIOMES.length;
-  const frac = pos2 - Math.floor(pos2);
-  const blend = _brmSmoothstep(0.68, 1, frac);
-  return { a: BRM_BIOMES[idx0], b: BRM_BIOMES[idx1], t: blend, index: idx0, name: blend > 0.5 ? BRM_BIOMES[idx1].name : BRM_BIOMES[idx0].name };
+  return blendBiomesAtDistance(-wz, BRM_BIOMES, BRM_WORLD_CONFIG.BIOME_SPAN);
 }
 function sampleWorldHeight(wx, wz) {
   const roadX = sampleRoadCenterX(wz);
@@ -46719,26 +47013,17 @@ function sampleWorldHeight(wx, wz) {
   const distFromRoad = Math.abs(wx - roadX);
   const hw = BRM_WORLD_CONFIG.ROAD_HALF_WIDTH;
   const sw = BRM_WORLD_CONFIG.SHOULDER_WIDTH;
-  const roadBlend = _brmSmoothstep(hw, hw + sw + 22, distFromRoad);
+  const roadBlend = smoothstep(hw, hw + sw + 22, distFromRoad);
   const macro = Math.sin(wx * 0.012 + wz * 9e-3) * 9.5 + Math.cos(wx * 8e-3 - wz * 0.011) * 8 + Math.sin(wx * 0.021 - wz * 0.017 + 1.3) * 3.4;
   const ridge = Math.pow(Math.abs(Math.sin(wx * 62e-4 + Math.cos(wz * 52e-4) * 1.4)), 1.6) * 20;
-  const canyonWall = _brmSmoothstep(hw + 18, hw + 135, distFromRoad) * (10 + Math.abs(Math.sin(wz * 85e-4 + wx * 4e-3)) * 24);
+  const canyonWall = smoothstep(hw + 18, hw + 135, distFromRoad) * (10 + Math.abs(Math.sin(wz * 85e-4 + wx * 4e-3)) * 24);
   const rawOffroad = Math.max(2.2, roadY + macro * 0.85 + ridge * 0.55 + canyonWall - 3.5);
-  const camber = (1 - _brmSmoothstep(0, hw, distFromRoad)) * 0.12;
-  const h = _brmLerp(roadY + camber, rawOffroad, roadBlend);
+  const camber = (1 - smoothstep(0, hw, distFromRoad)) * 0.12;
+  const h = lerp2(roadY + camber, rawOffroad, roadBlend);
   return Math.max(2, h);
 }
 function sampleWorldNormal(wx, wz) {
-  const eps = 2;
-  const hL = sampleWorldHeight(wx - eps, wz);
-  const hR = sampleWorldHeight(wx + eps, wz);
-  const hD = sampleWorldHeight(wx, wz - eps);
-  const hU = sampleWorldHeight(wx, wz + eps);
-  const nx = hL - hR;
-  const ny = 2 * eps;
-  const nz = hD - hU;
-  const invLen = 1 / (Math.hypot(nx, ny, nz) || 1);
-  return [nx * invLen, ny * invLen, nz * invLen];
+  return sampleTerrainNormal(sampleWorldHeight, wx, wz, 2);
 }
 function sampleWorldColor(wx, wz, h, ny) {
   const roadX = sampleRoadCenterX(wz);
@@ -46747,37 +47032,37 @@ function sampleWorldColor(wx, wz, h, ny) {
   const sw = BRM_WORLD_CONFIG.SHOULDER_WIDTH;
   const biome = getBiomeBlend(wz);
   const pick = (k) => [
-    _brmLerp(biome.a[k][0], biome.b[k][0], biome.t),
-    _brmLerp(biome.a[k][1], biome.b[k][1], biome.t),
-    _brmLerp(biome.a[k][2], biome.b[k][2], biome.t)
+    lerp2(biome.a[k][0], biome.b[k][0], biome.t),
+    lerp2(biome.a[k][1], biome.b[k][1], biome.t),
+    lerp2(biome.a[k][2], biome.b[k][2], biome.t)
   ];
   if (distFromRoad < hw) {
     const base = pick("road");
-    const edgeFactor = _brmSmoothstep(hw - 2.6, hw - 0.6, distFromRoad);
+    const edgeFactor = smoothstep(hw - 2.6, hw - 0.6, distFromRoad);
     const centerDash = distFromRoad < 1.9 && Math.sin(wz * 0.32) > 0.15 ? 1 : 0;
-    const grain = (_brmHash2(Math.floor(wx * 0.5), Math.floor(wz * 0.5)) - 0.5) * 0.04;
+    const grain = (hash2(Math.floor(wx * 0.5), Math.floor(wz * 0.5)) - 0.5) * 0.04;
     let r3 = base[0] + grain;
     let g2 = base[1] + grain;
     let b2 = base[2] + grain;
     if (centerDash) {
-      r3 = _brmLerp(r3, 0.96, 0.85);
-      g2 = _brmLerp(g2, 0.72, 0.85);
-      b2 = _brmLerp(b2, 0.16, 0.85);
+      r3 = lerp2(r3, 0.96, 0.85);
+      g2 = lerp2(g2, 0.72, 0.85);
+      b2 = lerp2(b2, 0.16, 0.85);
     } else if (edgeFactor > 0.25) {
-      r3 = _brmLerp(r3, 0.92, edgeFactor * 0.7);
-      g2 = _brmLerp(g2, 0.88, edgeFactor * 0.7);
-      b2 = _brmLerp(b2, 0.8, edgeFactor * 0.7);
+      r3 = lerp2(r3, 0.92, edgeFactor * 0.7);
+      g2 = lerp2(g2, 0.88, edgeFactor * 0.7);
+      b2 = lerp2(b2, 0.8, edgeFactor * 0.7);
     }
     return [Math.min(1, Math.max(0.05, r3)), Math.min(1, Math.max(0.05, g2)), Math.min(1, Math.max(0.05, b2)), 1];
   }
   if (distFromRoad < hw + sw) {
-    const t2 = _brmSmoothstep(hw, hw + sw, distFromRoad);
+    const t2 = smoothstep(hw, hw + sw, distFromRoad);
     const sh = pick("shoulder");
     const lo2 = pick("low");
     return [
-      _brmLerp(sh[0], lo2[0], t2),
-      _brmLerp(sh[1], lo2[1], t2),
-      _brmLerp(sh[2], lo2[2], t2),
+      lerp2(sh[0], lo2[0], t2),
+      lerp2(sh[1], lo2[1], t2),
+      lerp2(sh[2], lo2[2], t2),
       1
     ];
   }
@@ -46785,18 +47070,18 @@ function sampleWorldColor(wx, wz, h, ny) {
   const mid = pick("mid");
   const hi = pick("high");
   const cliff = pick("cliff");
-  const elevT = _brmSmoothstep(6, 22, h);
-  const peakT = _brmSmoothstep(22, 46, h);
-  let r2 = _brmLerp(lo[0], mid[0], elevT);
-  let g = _brmLerp(lo[1], mid[1], elevT);
-  let b = _brmLerp(lo[2], mid[2], elevT);
-  r2 = _brmLerp(r2, hi[0], peakT);
-  g = _brmLerp(g, hi[1], peakT);
-  b = _brmLerp(b, hi[2], peakT);
-  const slopeT = _brmSmoothstep(0.92, 0.62, ny);
-  r2 = _brmLerp(r2, cliff[0], slopeT * 0.85);
-  g = _brmLerp(g, cliff[1], slopeT * 0.85);
-  b = _brmLerp(b, cliff[2], slopeT * 0.85);
+  const elevT = smoothstep(6, 22, h);
+  const peakT = smoothstep(22, 46, h);
+  let r2 = lerp2(lo[0], mid[0], elevT);
+  let g = lerp2(lo[1], mid[1], elevT);
+  let b = lerp2(lo[2], mid[2], elevT);
+  r2 = lerp2(r2, hi[0], peakT);
+  g = lerp2(g, hi[1], peakT);
+  b = lerp2(b, hi[2], peakT);
+  const slopeT = smoothstep(0.92, 0.62, ny);
+  r2 = lerp2(r2, cliff[0], slopeT * 0.85);
+  g = lerp2(g, cliff[1], slopeT * 0.85);
+  b = lerp2(b, cliff[2], slopeT * 0.85);
   const strata = Math.sin(h * 0.65 + wx * 0.02) * 0.045;
   return [
     Math.min(1, Math.max(0.04, r2 + strata)),
@@ -46817,7 +47102,7 @@ function createProceduralTerrainTextureUrl() {
     for (let y2 = 0; y2 < size2; y2++) {
       for (let x2 = 0; x2 < size2; x2++) {
         const idx = (y2 * size2 + x2) * 4;
-        const n2 = _brmHash2(x2, y2);
+        const n2 = hash2(x2, y2);
         const macro = Math.sin(x2 * 0.24) * Math.cos(y2 * 0.24) * 10;
         const v = Math.min(255, Math.max(198, Math.round(230 + (n2 - 0.5) * 34 + macro)));
         d[idx] = v;
@@ -46833,77 +47118,29 @@ function createProceduralTerrainTextureUrl() {
   }
 }
 function buildChunkPayload(cx, cz, reuse) {
-  const cells = BRM_WORLD_CONFIG.CHUNK_CELLS;
-  const cols = cells + 1;
-  const rows = cells + 1;
-  const elem = BRM_WORLD_CONFIG.ELEMENT_SIZE;
-  const worldSize = BRM_WORLD_CONFIG.CHUNK_WORLD;
-  const half = worldSize * 0.5;
-  const centerX = cx * worldSize;
-  const centerZ = cz * worldSize;
-  const vertCount = cols * rows;
-  const heightData = reuse?.heightData || new Float32Array(vertCount);
-  const vertices = reuse?.vertices || new Float32Array(vertCount * 3);
-  const normals = reuse?.normals || new Float32Array(vertCount * 3);
-  const vertexColors = reuse?.vertexColors || new Float32Array(vertCount * 4);
-  let minHeight = Infinity;
-  let maxHeight = -Infinity;
-  for (let iz = 0; iz < rows; iz++) {
-    const localZ = iz * elem - half;
-    const wz = centerZ + localZ;
-    for (let ix = 0; ix < cols; ix++) {
-      const localX = ix * elem - half;
-      const wx = centerX + localX;
-      const i = iz * cols + ix;
-      const h = sampleWorldHeight(wx, wz);
-      heightData[i] = h;
-      if (h < minHeight) minHeight = h;
-      if (h > maxHeight) maxHeight = h;
-      const v3 = i * 3;
-      vertices[v3] = localX;
-      vertices[v3 + 1] = h;
-      vertices[v3 + 2] = localZ;
-      const n2 = sampleWorldNormal(wx, wz);
-      normals[v3] = n2[0];
-      normals[v3 + 1] = n2[1];
-      normals[v3 + 2] = n2[2];
-      const c = sampleWorldColor(wx, wz, h, n2[1]);
-      const v4 = i * 4;
-      vertexColors[v4] = c[0];
-      vertexColors[v4 + 1] = c[1];
-      vertexColors[v4 + 2] = c[2];
-      vertexColors[v4 + 3] = c[3];
-    }
-  }
-  const midY = (minHeight + maxHeight) * 0.5;
-  const halfY = (maxHeight - minHeight) * 0.5;
-  const boundingRadius = Math.hypot(half, halfY, half) + 4;
-  return {
+  return buildTerrainChunkPayload({
     cx,
     cz,
-    centerX,
-    centerZ,
-    centerY: 0,
-    columns: cols,
-    rows,
-    elementSize: elem,
-    heightData,
-    vertices,
-    normals,
-    vertexColors,
-    minHeight,
-    maxHeight,
-    cullCenterOffsetY: midY,
-    boundingRadius
-  };
+    config: {
+      cells: BRM_WORLD_CONFIG.CHUNK_CELLS,
+      elementSize: BRM_WORLD_CONFIG.ELEMENT_SIZE,
+      chunkSize: BRM_WORLD_CONFIG.CHUNK_WORLD,
+      normalStep: 2,
+      boundingPadding: 4
+    },
+    sampleHeight: sampleWorldHeight,
+    sampleNormal: sampleWorldNormal,
+    sampleColor: sampleWorldColor,
+    reuse
+  });
 }
 var EndlessTerrainWorld = class {
   constructor(engine, meshes) {
     this.engine = engine;
     this.meshes = meshes;
     this.slots = [];
-    this.activeKeys = /* @__PURE__ */ new Set();
-    this.recycleQueue = [];
+    this.streamer = null;
+    this._streamPromise = null;
     this.centerCX = 0;
     this.centerCZ = 0;
     this.streamedCount = 0;
@@ -46924,15 +47161,15 @@ var EndlessTerrainWorld = class {
     const worldSize = BRM_WORLD_CONFIG.CHUNK_WORLD;
     this.centerCX = Math.round(spawnX / worldSize);
     this.centerCZ = Math.round(spawnZ / worldSize);
-    const initPromises = [];
-    for (let dz = -half; dz <= half; dz++) {
-      for (let dx = -half; dx <= half; dx++) {
-        const cx = this.centerCX + dx;
-        const cz = this.centerCZ + dz;
+    this.streamer = new TerrainChunkStream({
+      chunkSize: worldSize,
+      radius: half,
+      maxUpdatesPerTick: Number.POSITIVE_INFINITY,
+      createChunk: (target) => {
+        const cx = target.chunkX;
+        const cz = target.chunkZ;
         const slotIndex = this.slots.length;
         const payload = buildChunkPayload(cx, cz);
-        const key = `${cx},${cz}`;
-        this.activeKeys.add(key);
         const chunkMesh = this.engine.addProceduralMeshObj({
           name: `endless-chunk-${slotIndex}`,
           material: { type: "standard", share: true },
@@ -46967,7 +47204,7 @@ var EndlessTerrainWorld = class {
           index: slotIndex,
           cx,
           cz,
-          key,
+          key: target.key,
           mesh: chunkMesh,
           bodyIdx: -1,
           busy: false,
@@ -46982,8 +47219,7 @@ var EndlessTerrainWorld = class {
             vertexColors: payload.vertexColors
           }
         };
-        this.slots.push(slot);
-        const p = this.engine.matrixPhysics.addHeightfield({
+        slot.physicsReady = this.engine.matrixPhysics.addHeightfield({
           heightData: payload.heightData,
           columns: payload.columns,
           rows: payload.rows,
@@ -46996,10 +47232,45 @@ var EndlessTerrainWorld = class {
         }).then((idx) => {
           slot.bodyIdx = idx;
         });
-        initPromises.push(p);
+        this.slots.push(slot);
+        return slot;
+      },
+      updateChunk: async (slot, target) => {
+        if (slot.busy) throw new Error(`Terrain slot ${slot.index} is still updating physics`);
+        slot.busy = true;
+        try {
+          const payload = buildChunkPayload(target.chunkX, target.chunkZ, slot.buffers);
+          slot.mesh.updateTerrainChunkBuffers(payload);
+          await this.engine.matrixPhysics.replaceHeightfield(slot.bodyIdx, {
+            heightData: payload.heightData,
+            columns: payload.columns,
+            rows: payload.rows,
+            elementSize: payload.elementSize,
+            position: { x: payload.centerX, y: 0, z: payload.centerZ },
+            minHeight: payload.minHeight,
+            maxHeight: payload.maxHeight,
+            friction: 1.05,
+            name: `endless-hf-${slot.index}`
+          });
+          slot.cx = target.chunkX;
+          slot.cz = target.chunkZ;
+          slot.key = target.key;
+          slot.cullCenterX = payload.centerX;
+          slot.cullCenterY = payload.cullCenterOffsetY;
+          slot.cullCenterZ = payload.centerZ;
+          slot.cullRadius = payload.boundingRadius;
+          slot.mesh._cullCenterOffsetY = payload.cullCenterOffsetY;
+          slot.mesh.boundingSphere = { center: [0, payload.cullCenterOffsetY, 0], radius: payload.boundingRadius };
+          this.streamedCount++;
+        } finally {
+          slot.busy = false;
+        }
       }
-    }
-    await Promise.all(initPromises);
+    });
+    await this.streamer.updateAround(spawnX + worldSize * 0.5, spawnZ + worldSize * 0.5);
+    await Promise.all(this.slots.map((slot) => slot.physicsReady));
+    for (const slot of this.slots) delete slot.physicsReady;
+    this.streamer.maxUpdatesPerTick = 2;
     ground1 = this.slots[Math.floor(this.slots.length / 2)]?.mesh || null;
     await this._createRoadProps();
     this.updateProps(spawnZ);
@@ -47007,9 +47278,9 @@ var EndlessTerrainWorld = class {
       spawnHeight: sampleWorldHeight(spawnX, spawnZ),
       terrainCount: this.slots.length,
       blockCount: 0,
-      terrainObjects: this.slots.map((s) => s.mesh),
+      terrainObjects: this.slots.map((slot) => slot.mesh),
       blockObjects: [],
-      objects: this.slots.map((s) => s.mesh),
+      objects: this.slots.map((slot) => slot.mesh),
       world: this
     };
   }
@@ -47081,32 +47352,34 @@ var EndlessTerrainWorld = class {
         rightBodyIdx: -1
       };
       this.props.checkpoints.push(arch);
-      physPromises.push(
-        phys.addStaticBody({
-          geometry: "Cube",
-          scale: [1.25, 8.5, 1.25],
-          position: { x: 0, y: -500, z: 0 },
-          rotation: { x: 0, y: 0, z: 0 },
-          friction: 0.72,
-          restitution: 0.14,
-          name: `cp-left-phys-${i}`
-        }).then((idx) => {
-          arch.leftBodyIdx = idx;
-        })
-      );
-      physPromises.push(
-        phys.addStaticBody({
-          geometry: "Cube",
-          scale: [1.25, 8.5, 1.25],
-          position: { x: 0, y: -500, z: 0 },
-          rotation: { x: 0, y: 0, z: 0 },
-          friction: 0.72,
-          restitution: 0.14,
-          name: `cp-right-phys-${i}`
-        }).then((idx) => {
-          arch.rightBodyIdx = idx;
-        })
-      );
+      if (this.solidCheckpoints !== false) {
+        physPromises.push(
+          phys.addStaticBody({
+            geometry: "Cube",
+            scale: [1.25, 8.5, 1.25],
+            position: { x: 0, y: -500, z: 0 },
+            rotation: { x: 0, y: 0, z: 0 },
+            friction: 0.72,
+            restitution: 0.14,
+            name: `cp-left-phys-${i}`
+          }).then((idx) => {
+            arch.leftBodyIdx = idx;
+          })
+        );
+        physPromises.push(
+          phys.addStaticBody({
+            geometry: "Cube",
+            scale: [1.25, 8.5, 1.25],
+            position: { x: 0, y: -500, z: 0 },
+            rotation: { x: 0, y: 0, z: 0 },
+            friction: 0.72,
+            restitution: 0.14,
+            name: `cp-right-phys-${i}`
+          }).then((idx) => {
+            arch.rightBodyIdx = idx;
+          })
+        );
+      }
     }
     for (let i = 0; i < 18; i++) {
       const tex = i % 2 === 0 ? "./res/textures/white-metal2.webp" : "./res/textures/red1.webp";
@@ -47271,87 +47544,22 @@ var EndlessTerrainWorld = class {
     }
   }
   streamAround(carX, carZ) {
+    if (!this.streamer || this._streamPromise) return;
     const worldSize = BRM_WORLD_CONFIG.CHUNK_WORLD;
-    const half = BRM_WORLD_CONFIG.HALF_GRID;
     const newCX = Math.round(carX / worldSize);
     const newCZ = Math.round(carZ / worldSize);
-    if (newCX !== this.centerCX || newCZ !== this.centerCZ) {
-      this.centerCX = newCX;
-      this.centerCZ = newCZ;
-      const desiredKeys = /* @__PURE__ */ new Set();
-      const missingCoords = [];
-      for (let dz = -half; dz <= half; dz++) {
-        for (let dx = -half; dx <= half; dx++) {
-          const cx = newCX + dx;
-          const cz = newCZ + dz;
-          const key = `${cx},${cz}`;
-          desiredKeys.add(key);
-          if (!this.activeKeys.has(key)) {
-            missingCoords.push({
-              cx,
-              cz,
-              key,
-              distSq: (cx * worldSize - carX) ** 2 + (cz * worldSize - carZ) ** 2
-            });
-          }
-        }
-      }
-      missingCoords.sort((a, b) => a.distSq - b.distSq);
-      const freeSlots = [];
-      for (const slot of this.slots) {
-        if (!desiredKeys.has(slot.key) && !slot.busy) {
-          freeSlots.push(slot);
-        }
-      }
-      const pendingTargets = new Set(this.recycleQueue.map((j) => j.targetKey));
-      for (const target of missingCoords) {
-        if (pendingTargets.has(target.key)) continue;
-        const slot = freeSlots.pop();
-        if (!slot) break;
-        this.recycleQueue.push({
-          slot,
-          targetCX: target.cx,
-          targetCZ: target.cz,
-          targetKey: target.key
-        });
-        pendingTargets.add(target.key);
-      }
-    }
-    let processed = 0;
-    while (processed < 2 && this.recycleQueue.length > 0) {
-      const job = this.recycleQueue.shift();
-      const { slot, targetCX, targetCZ, targetKey } = job;
-      if (slot.busy || slot.bodyIdx < 0) continue;
-      if (this.activeKeys.has(targetKey)) continue;
-      slot.busy = true;
-      const oldKey = slot.key;
-      this.activeKeys.delete(oldKey);
-      this.activeKeys.add(targetKey);
-      slot.cx = targetCX;
-      slot.cz = targetCZ;
-      slot.key = targetKey;
-      const payload = buildChunkPayload(targetCX, targetCZ, slot.buffers);
-      slot.cullCenterX = payload.centerX;
-      slot.cullCenterY = payload.cullCenterOffsetY;
-      slot.cullCenterZ = payload.centerZ;
-      slot.cullRadius = payload.boundingRadius;
-      slot.mesh.updateTerrainChunkBuffers(payload);
-      this.engine.matrixPhysics.replaceHeightfield(slot.bodyIdx, {
-        heightData: payload.heightData,
-        columns: payload.columns,
-        rows: payload.rows,
-        elementSize: payload.elementSize,
-        position: { x: payload.centerX, y: 0, z: payload.centerZ },
-        minHeight: payload.minHeight,
-        maxHeight: payload.maxHeight,
-        friction: 1.05,
-        name: `endless-hf-${slot.index}`
-      }).finally(() => {
-        slot.busy = false;
-      });
-      this.streamedCount++;
-      processed++;
-    }
+    const centerChanged = newCX !== this.centerCX || newCZ !== this.centerCZ;
+    if (!centerChanged && this.streamer.active.size >= this.streamer.capacity) return;
+    this.centerCX = newCX;
+    this.centerCZ = newCZ;
+    this._streamPromise = this.streamer.updateAround(
+      carX + worldSize * 0.5,
+      carZ + worldSize * 0.5
+    ).catch((err) => {
+      console.error("BRM terrain streaming failed:", err);
+    }).finally(() => {
+      this._streamPromise = null;
+    });
   }
   updateCullingStats(camera, maxDistance) {
     const now = performance.now();
@@ -47395,25 +47603,13 @@ var EndlessTerrainWorld = class {
     this.culledChunks = this.slots.length - visible;
   }
 };
-async function loadMapTrace(raceGame, meshes) {
+async function loadMapTrace(raceGame, meshes, options2 = {}) {
   const spawnX = sampleRoadCenterX(-10);
   const spawnZ = -10;
   const world = new EndlessTerrainWorld(raceGame, meshes);
+  world.solidCheckpoints = options2.solidCheckpoints ?? true;
   const mapInfo = await world.init(spawnX, spawnZ);
   try {
-    raceGame.physicsBodiesGeneratorWall(
-      "standard",
-      { x: spawnX - 9, y: mapInfo.spawnHeight + 1.2, z: -26 },
-      { x: 0, y: 0, z: 0 },
-      ["./res/textures/rust.jpg"],
-      "my_set_walls",
-      "4x2",
-      true,
-      [1, 1, 1],
-      2.05,
-      650,
-      "ByZ"
-    );
   } catch (err) {
     console.warn("Optional starter wall skipped:", err);
   }
@@ -48943,7 +49139,7 @@ var racegame = function() {
       }, onMeshesLoaded, { scale: [1, 1, 1] });
     });
     async function onMeshesLoaded(meshes) {
-      const mapInfo = await loadMapTrace(raceGame, meshes);
+      const mapInfo = await loadMapTrace(raceGame, meshes, { solidCheckpoints: false });
       const world = mapInfo.world;
       const startX = sampleRoadCenterX(-10);
       const startZ = -10;
@@ -48988,16 +49184,17 @@ var racegame = function() {
         vehicle: {
           wheelRadius: 0.92,
           suspensionRestLength: 0.6,
-          wheelConnectionY: -0.9,
-          suspensionStiffness: 32,
-          dampingCompression: 4.8,
-          dampingRelaxation: 2.8,
-          frictionSlip: 8.5,
+          wheelConnectionY: -0.45,
+          suspensionStiffness: 36,
+          dampingCompression: 5.2,
+          dampingRelaxation: 3.4,
+          frictionSlip: 4.8,
           rollInfluence: 0.01,
-          linearDamping: 0.015,
-          angularDamping: 0.45,
+          linearDamping: 0.04,
+          angularDamping: 0.55,
           restitution: 0.04,
-          maxAngularSpeed: 0
+          maxAngularSpeed: 0,
+          allWheelDrive: true
         }
       });
       const keys = /* @__PURE__ */ new Set();
@@ -49424,15 +49621,15 @@ var racegame = function() {
           const reverse = Boolean(digital & 2) || joystickActive && joystickY > 0.32;
           const braking = Boolean(digital & 16);
           const boosting = (keys.has("ShiftLeft") || keys.has("ShiftRight")) && nitro > 2;
-          let engine = reverse ? 1500 : forward ? boosting ? -3800 : -2600 : 0;
-          if (boosting && !reverse && !forward) engine = -3e3;
+          let engine = reverse ? 1e3 : forward ? boosting ? -2400 : -1700 : 0;
+          if (boosting && !reverse && !forward) engine = -2e3;
           let steering = 0;
           if (joystickActive && Math.abs(joystickX) > 0.04) {
             const sign = joystickX < 0 ? 1 : -1;
             const mag = Math.min(1, Math.abs(joystickX));
-            steering = sign * Math.min(0.4, (mag * 0.7 + mag * mag * 0.3) * 0.4);
+            steering = sign * Math.min(0.35, (mag * 0.7 + mag * mag * 0.3) * 0.35);
           } else {
-            steering = digital & 4 ? 0.4 : digital & 8 ? -0.4 : 0;
+            steering = digital & 4 ? 0.35 : digital & 8 ? -0.35 : 0;
           }
           const brake = braking ? 60 : 0;
           if (engine !== lastEngine || steering !== lastSteering || brake !== lastBrake) {
@@ -49532,9 +49729,9 @@ var racegame = function() {
           if (raceGame.mainRenderPassDesc?.colorAttachments?.[0]) {
             const col = raceGame.mainRenderPassDesc.colorAttachments[0].clearValue;
             if (col) {
-              col.r = _brmLerp(biome.a.sky.r, biome.b.sky.r, biome.t);
-              col.g = _brmLerp(biome.a.sky.g, biome.b.sky.g, biome.t);
-              col.b = _brmLerp(biome.a.sky.b, biome.b.sky.b, biome.t);
+              col.r = lerp2(biome.a.sky.r, biome.b.sky.r, biome.t);
+              col.g = lerp2(biome.a.sky.g, biome.b.sky.g, biome.t);
+              col.b = lerp2(biome.a.sky.b, biome.b.sky.b, biome.t);
               col.a = 1;
             }
           }

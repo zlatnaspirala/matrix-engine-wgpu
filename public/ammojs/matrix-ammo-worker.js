@@ -740,6 +740,7 @@ class MatrixAmmoWorker {
 
   clearBody(idx) {
     const body = this.rigidBodies[idx];
+    if(!body) return;
     body.setAngularVelocity(this._zero);
     body.setLinearVelocity(this._zero);
     body.clearForces();

@@ -176,7 +176,7 @@ var racegame = function() {
     });
 
     async function onMeshesLoaded(meshes) {
-      const mapInfo = await loadMapTrace(raceGame, meshes);
+      const mapInfo = await loadMapTrace(raceGame, meshes, {solidCheckpoints: false});
       const world = mapInfo.world;
       const startX = sampleRoadCenterX(-10);
       const startZ = -10;
@@ -225,16 +225,17 @@ var racegame = function() {
         vehicle: {
           wheelRadius: 0.92,
           suspensionRestLength: 0.6,
-          wheelConnectionY: -0.9,
-          suspensionStiffness: 32,
-          dampingCompression: 4.8,
-          dampingRelaxation: 2.8,
-          frictionSlip: 8.5,
+          wheelConnectionY: -0.45,
+          suspensionStiffness: 36,
+          dampingCompression: 5.2,
+          dampingRelaxation: 3.4,
+          frictionSlip: 4.8,
           rollInfluence: 0.01,
-          linearDamping: 0.015,
-          angularDamping: 0.45,
+          linearDamping: 0.04,
+          angularDamping: 0.55,
           restitution: 0.04,
-          maxAngularSpeed: 0
+          maxAngularSpeed: 0,
+          allWheelDrive: true
         }
       });
 
@@ -676,16 +677,16 @@ var racegame = function() {
           const boosting = (keys.has("ShiftLeft") || keys.has("ShiftRight")) && nitro > 2;
 
           // Fast Cannon-es RaycastVehicle force scale (reverse +, forward -)
-          let engine = reverse ? 1500 : forward ? (boosting ? -3800 : -2600) : 0;
-          if (boosting && !reverse && !forward) engine = -3000;
+          let engine = reverse ? 1000 : forward ? (boosting ? -2400 : -1700) : 0;
+          if (boosting && !reverse && !forward) engine = -2000;
 
           let steering = 0;
           if (joystickActive && Math.abs(joystickX) > 0.04) {
             const sign = joystickX < 0 ? 1 : -1;
             const mag = Math.min(1, Math.abs(joystickX));
-            steering = sign * Math.min(0.4, (mag * 0.7 + mag * mag * 0.3) * 0.4);
+            steering = sign * Math.min(0.35, (mag * 0.7 + mag * mag * 0.3) * 0.35);
           } else {
-            steering = digital & 4 ? 0.4 : digital & 8 ? -0.4 : 0;
+            steering = digital & 4 ? 0.35 : digital & 8 ? -0.35 : 0;
           }
           const brake = braking ? 60 : 0;
 
