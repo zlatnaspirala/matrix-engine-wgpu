@@ -176,7 +176,7 @@ var racegame = function() {
     });
 
     async function onMeshesLoaded(meshes) {
-      const mapInfo = await loadMapTrace(raceGame, meshes, {checkpoints: false});
+      const mapInfo = await loadMapTrace(raceGame, meshes, {checkpoints: false, boostPads: false});
       const world = mapInfo.world;
       const startX = sampleRoadCenterX(-10);
       const startZ = -10;

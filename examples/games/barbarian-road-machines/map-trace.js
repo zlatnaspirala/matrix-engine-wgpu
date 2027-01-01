@@ -522,7 +522,7 @@ class EndlessTerrainWorld {
     }
 
     // 4 nitro boost pads along the highway
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < (this.boostPadsEnabled === false ? 0 : 4); i++) {
       const pad = makeBox(`boost-pad-${i}`, [4.6, 0.18, 8.5], "./res/textures/matrix.png");
       this.props.boostPads.push({
         idx: i,
@@ -774,6 +774,7 @@ async function loadMapTrace(raceGame, meshes, options = {}) {
   const spawnZ = -10;
   const world = new EndlessTerrainWorld(raceGame, meshes);
   world.checkpointsEnabled = options.checkpoints ?? true;
+  world.boostPadsEnabled = options.boostPads ?? true;
   const mapInfo = await world.init(spawnX, spawnZ);
 
   // Classic BRM breakable crate wall off the start shoulder

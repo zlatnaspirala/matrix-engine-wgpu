@@ -47387,7 +47387,7 @@ var EndlessTerrainWorld = class {
         right: makeBox(`beacon-r-${i}`, [0.45, 2.6, 0.45], tex)
       });
     }
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < (this.boostPadsEnabled === false ? 0 : 4); i++) {
       const pad = makeBox(`boost-pad-${i}`, [4.6, 0.18, 8.5], "./res/textures/matrix.png");
       this.props.boostPads.push({
         idx: i,
@@ -47606,6 +47606,7 @@ async function loadMapTrace(raceGame, meshes, options2 = {}) {
   const spawnZ = -10;
   const world = new EndlessTerrainWorld(raceGame, meshes);
   world.checkpointsEnabled = options2.checkpoints ?? true;
+  world.boostPadsEnabled = options2.boostPads ?? true;
   const mapInfo = await world.init(spawnX, spawnZ);
   try {
   } catch (err) {
@@ -49137,7 +49138,7 @@ var racegame = function() {
       }, onMeshesLoaded, { scale: [1, 1, 1] });
     });
     async function onMeshesLoaded(meshes) {
-      const mapInfo = await loadMapTrace(raceGame, meshes, { checkpoints: false });
+      const mapInfo = await loadMapTrace(raceGame, meshes, { checkpoints: false, boostPads: false });
       const world = mapInfo.world;
       const startX = sampleRoadCenterX(-10);
       const startZ = -10;
