@@ -961,6 +961,7 @@ export class FirstPersonCamera {
   _lookDisabled = false;
   _jumpVelocity = 0;
   _jumpVelocityAMP = 1;
+  jumpForce = 0.22;
   _isGrounded = false;
   usePointerEvents = false;
   MOUSE_SENS = MEConfig.MOUSE_SENS;
@@ -990,7 +991,8 @@ export class FirstPersonCamera {
     this._recalculateViewVP();
     if(isMobile() === true && options.isActive === 'init active cam') {
       MobileDOM.createWASD(this, {
-        margin: 50,
+        marginR: 16,
+        marginB: 16,
         forMobileJoystick: true,
         color: 'red'
       });
@@ -1239,7 +1241,7 @@ export class FirstPersonCamera {
   _handleKeyDown(e) {
     if(e.code === 'Space') {
       if(window.app?.collisionSystem?._onGround) {
-        window.app.collisionSystem._gravityAcc = 0.22;
+        window.app.collisionSystem._gravityAcc = this.jumpForce ?? 0.22;
         window.app.collisionSystem._onGround = false;
         this._jumpVelocity = 1;
         this._dirtyAngle = true;
@@ -1260,7 +1262,7 @@ export class FirstPersonCamera {
   setDigital(e, value) {
     if(e.code === 'Space') {
       if(value === true && window.app?.collisionSystem?._onGround) {
-        window.app.collisionSystem._gravityAcc = 0.22;
+        window.app.collisionSystem._gravityAcc = this.jumpForce ?? 0.22;
         window.app.collisionSystem._onGround = false;
         this._dirtyAngle = true;
       }
@@ -2096,8 +2098,8 @@ export const MobileDOM = {
   eventCancel: null,
   createWASD(camera, options = {}) {
     const size = options.size ?? 60;
-    const marginR = options.marginR ?? 0;
-    const marginB = options.marginB ?? 0;
+    const marginR = options.marginR ?? options.margin ?? 0;
+    const marginB = options.marginB ?? options.margin ?? 0;
     const opacity = options.opacity ?? 0.35;
     const color = options.color ?? '#ffffff';
     const forMobileJoystick = options.forMobileJoystick ?? false;
@@ -2242,7 +2244,8 @@ export const MobileDOM = {
     const opacity = options.opacity ?? 0.35;
     const image = options.image ?? null;
     const setID = options.id ?? null;
-    const fontSize = options.fontSize ?? `${size * 0.25}px`;
+    const toPx = (v) => (typeof v === 'number' ? `${v}px` : String(v));
+    const fontSize = options.fontSize !== undefined ? toPx(options.fontSize) : `${size * 0.25}px`;
     const borderRadius = options.borderRadius ?? '50%';
     const btn = document.createElement('div');
     if(setID !== null) {btn.id = setID;}
@@ -2250,8 +2253,8 @@ export const MobileDOM = {
       position: 'fixed',
       bottom: `${bottom}%`,
       left: `${left}%`,
-      width: `${width}px`,
-      height: `${height}px`,
+      width: toPx(width),
+      height: toPx(height),
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',

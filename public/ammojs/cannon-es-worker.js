@@ -284,6 +284,7 @@ class MatrixCannon {
       });
       (wheel.front ? frontIdx : rearIdx).push(i);
     }
+    const driveIdx = cfg.allWheelDrive ? wheels.map((_, i) => i) : rearIdx;
     vehicle.addToWorld(this.world);
 
     const wheelStart = this.rigidBodies.length;
@@ -297,7 +298,7 @@ class MatrixCannon {
       wheelStart,
       count: wheels.length,
       frontIdx,
-      rearIdx,
+      rearIdx: driveIdx,
       maxAngularSpeed: cfg.maxAngularSpeed ?? 0,
       spinDamping: cfg.spinDamping ?? 0.9
     });
@@ -344,7 +345,9 @@ class MatrixCannon {
     const speed = Math.hypot(vel.x, vel.y, vel.z);
     if(speed < maxSpeed) {
       this._v1.set(ix, iy, iz);
-      chassis.applyImpulse(this._v1, chassis.position);
+      // cannon-es applyImpulse takes a point RELATIVE to the body center, not world position.
+      this._v2.set(0, 0, 0);
+      chassis.applyImpulse(this._v1, this._v2);
       chassis.wakeUp();
     }
   }
@@ -722,16 +725,20 @@ class MatrixCannon {
   applyClothForce(startIndex, x, y, z) {
     const c = this.cloths.find(c => c.startIndex === startIndex);
     if(!c) return;
+    this._v1.set(x, y, z);
+    this._v2.set(0, 0, 0);
     for(let i = 0;i < c.count;i++) {
       const b = this.rigidBodies[c.startIndex + i];
-      if(b.mass > 0) b.applyImpulse(new this.CANNON.Vec3(x, y, z), b.position);
+      if(b.mass > 0) b.applyImpulse(this._v1, this._v2);
     }
   }
 
   applyImpulse(idx, x, y, z) {
     const b = this.rigidBodies[idx];
     if(b) {
-      b.applyImpulse(new this.CANNON.Vec3(x, y, z), b.position);
+      this._v1.set(x, y, z);
+      this._v2.set(0, 0, 0);
+      b.applyImpulse(this._v1, this._v2);
     }
   }
 

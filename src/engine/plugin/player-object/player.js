@@ -24,6 +24,7 @@ export class Player {
     this.armor = o.armor ?? false;
     this.kills = o.kills ?? 0;
     this.isDead = false;
+    this.immune = false;
     this.onEnergyChange = o.onEnergyChange || null;
     this._killTiersHit = new Set();
     this.attachEvents();
@@ -42,13 +43,14 @@ export class Player {
   }
 
   setEnergy(value) {
+    if(this.immune && value < this.energy) return;
     this.energy = Math.max(0, Math.min(this.maxEnergy, value));
     this.onEnergyChange?.(this.energy);
     if(this.energy <= 0) this.die();
   }
 
   takeDamage(amount) {
-    if(this.isDead) return;
+    if(this.isDead || this.immune) return;
     if(this.armor === true) {
       amount = amount * 0.75;
     }
@@ -68,24 +70,45 @@ export class Player {
   }
 
   die() {
+    if(this.immune) return;
     this.energy = 0;
-    app.energy.setValue(0);
+    app.energy?.setValue?.(0);
     if(this.isDead) return;
     this.isDead = true;
     this.lives = Math.max(0, this.lives - 1);
+
+    if(typeof this.onDead === 'function') {
+      this.onDead(this);
+      return;
+    }
+
+    if(this.autoRespawnDelaySec > 0) {
+      setTimeout(() => {
+        this.respawn(true);
+      }, this.autoRespawnDelaySec * 1000);
+      return;
+    }
+
     for(const t of tiers) {
       if(this.kills >= t.threshold && !this._killTiersHit.has(t.threshold)) {
         mb.show(`${t.text} — ${this.kills} KILLS.`, undefined, 5000);
         this._killTiersHit.add(t.threshold);
         app.getCamera().removeKeyboard();
-        MobileDOM.addButton(`GAME OVER ${t.text} YOUR SCORE ${this.kills} kills.`, () => {
+        const goBtn = MobileDOM.addButton(`GAME OVER ${t.text} YOUR SCORE ${this.kills} kills.`, () => {
           location.reload()
         }, undefined, {
-          fontSize: 12,
-          size: isMobile() === true ? 200 : 240,
+          fontSize: '12px',
+          size: isMobile() === true ? 180 : 240,
           bottom: 40,
-          left: isMobile() === true ? 30 : 45,
+          left: 50,
           color: 'orangered',
+        });
+        Object.assign(goBtn.style, {
+          left: '50%',
+          transform: 'translateX(-50%)',
+          padding: '12px',
+          textAlign: 'center',
+          boxSizing: 'border-box'
         });
         if(document.pointerLockElement === app.canvas) {
           document.exitPointerLock()
@@ -99,6 +122,15 @@ export class Player {
     if(this.lives <= 0) return false;
     this.isDead = false;
     if(fullEnergy) this.setEnergy(this.maxEnergy);
+    this.ammo = Math.max(100, this.ammo);
+    if(byId('player-ammo')) byId('player-ammo').textContent = 'Ammo ' + this.ammo;
+    if(byId('player-armor')) {
+      this.armor = false;
+      byId('player-armor').textContent = 'Armor NO';
+    }
+    if(typeof this.onRespawn === 'function') {
+      this.onRespawn(this);
+    }
     return true;
   }
 
@@ -115,6 +147,7 @@ export class Player {
   }
 
   gotArmor(entry) {
+    if(this.isDead) return;
     this.armor = true;
     byId('player-armor').textContent = 'Armor ' + (this.armor === true ? 'YES' : 'NO');
     app.matrixSounds.play('feelgood');
@@ -126,6 +159,7 @@ export class Player {
   }
 
   gotAmmo(entry) {
+    if(this.isDead) return;
     const {amount} = entry;
     const n = parseInt(amount);
     this.ammo += n;

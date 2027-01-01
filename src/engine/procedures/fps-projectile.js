@@ -272,12 +272,11 @@ export class ProjectileSystem {
       setTimeout(() => this._despawn(name), 100)
     };
 
-    this.pArg.name = name;
-    this.pArg.obj = obj;
-    this.pArg.dir = dir;
-    this._projectiles.push(this.pArg);
+    const projEntry = {name, obj, dir};
+    this.pArg = projEntry;
+    this._projectiles.push(projEntry);
     // setTimeout(() => this._despawn(name), this._lifetime);
-    return {name, obj, dir};
+    return projEntry;
   }
 
   _dirToEuler(dir, worldUp = {x: 0, y: 1, z: 0}) {

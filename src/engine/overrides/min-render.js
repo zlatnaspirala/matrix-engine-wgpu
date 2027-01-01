@@ -3,7 +3,7 @@ import {LOG_WARN} from "../utils";
 export let zeroPass = function() {
   const now2 = performance.now();
   this.now = now2 * 0.001;
-  this.autoUpdate.forEach((_) => _.update())
+  this.autoUpdate.forEach((_) => _.update(this.now))
   requestAnimationFrame(this.frame);
   try {
     let commandEncoder = this.device.createCommandEncoder();
