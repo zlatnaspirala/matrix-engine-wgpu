@@ -176,7 +176,7 @@ var racegame = function() {
     });
 
     async function onMeshesLoaded(meshes) {
-      const mapInfo = await loadMapTrace(raceGame, meshes, {solidCheckpoints: false});
+      const mapInfo = await loadMapTrace(raceGame, meshes, {checkpoints: false});
       const world = mapInfo.world;
       const startX = sampleRoadCenterX(-10);
       const startZ = -10;
@@ -783,17 +783,6 @@ var racegame = function() {
             }
           }
 
-          // Big Jump Ramps (physical Trimesh slope lifts vehicle; extra aerodynamic launch boost on high speed)
-          for (let i = 0; i < world.props.ramps.length; i++) {
-            const r = world.props.ramps[i];
-            if (r.cooldown <= 0 && lastSpeedKmh > 28 && Math.abs(cx - r.wx) < 11.5 && Math.abs(cz - r.wz) < 13.5 && Math.abs(cy - r.wy) < 8.0) {
-              r.cooldown = 60;
-              score += 500;
-              raceGame.matrixPhysics.applyVehicleBoost(vehicleId, dirX * 2600, 3800, dirZ * 2600, 84);
-              if (!muted) raceGame.matrixSounds.play("push");
-              showBanner("MEGA JUMP! +500", 1100);
-            }
-          }
 
           // Progress score & biome sky mood
           const distNow = Math.max(0, Math.round(-cz - 10));

@@ -47315,7 +47315,7 @@ var EndlessTerrainWorld = class {
       "./res/textures/tex01.webp"
     ];
     const physPromises = [];
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < (this.checkpointsEnabled === false ? 0 : 6); i++) {
       const pTex = pillarTexVariants[i % pillarTexVariants.length];
       const bTex = barTexVariants[i % barTexVariants.length];
       const leftPillar = makeBox(`cp-left-${i}`, [1.2, 8.5, 1.2], pTex);
@@ -47352,34 +47352,32 @@ var EndlessTerrainWorld = class {
         rightBodyIdx: -1
       };
       this.props.checkpoints.push(arch);
-      if (this.solidCheckpoints !== false) {
-        physPromises.push(
-          phys.addStaticBody({
-            geometry: "Cube",
-            scale: [1.25, 8.5, 1.25],
-            position: { x: 0, y: -500, z: 0 },
-            rotation: { x: 0, y: 0, z: 0 },
-            friction: 0.72,
-            restitution: 0.14,
-            name: `cp-left-phys-${i}`
-          }).then((idx) => {
-            arch.leftBodyIdx = idx;
-          })
-        );
-        physPromises.push(
-          phys.addStaticBody({
-            geometry: "Cube",
-            scale: [1.25, 8.5, 1.25],
-            position: { x: 0, y: -500, z: 0 },
-            rotation: { x: 0, y: 0, z: 0 },
-            friction: 0.72,
-            restitution: 0.14,
-            name: `cp-right-phys-${i}`
-          }).then((idx) => {
-            arch.rightBodyIdx = idx;
-          })
-        );
-      }
+      physPromises.push(
+        phys.addStaticBody({
+          geometry: "Cube",
+          scale: [1.25, 8.5, 1.25],
+          position: { x: 0, y: -500, z: 0 },
+          rotation: { x: 0, y: 0, z: 0 },
+          friction: 0.72,
+          restitution: 0.14,
+          name: `cp-left-phys-${i}`
+        }).then((idx) => {
+          arch.leftBodyIdx = idx;
+        })
+      );
+      physPromises.push(
+        phys.addStaticBody({
+          geometry: "Cube",
+          scale: [1.25, 8.5, 1.25],
+          position: { x: 0, y: -500, z: 0 },
+          rotation: { x: 0, y: 0, z: 0 },
+          friction: 0.72,
+          restitution: 0.14,
+          name: `cp-right-phys-${i}`
+        }).then((idx) => {
+          arch.rightBodyIdx = idx;
+        })
+      );
     }
     for (let i = 0; i < 18; i++) {
       const tex = i % 2 === 0 ? "./res/textures/white-metal2.webp" : "./res/textures/red1.webp";
@@ -47607,7 +47605,7 @@ async function loadMapTrace(raceGame, meshes, options2 = {}) {
   const spawnX = sampleRoadCenterX(-10);
   const spawnZ = -10;
   const world = new EndlessTerrainWorld(raceGame, meshes);
-  world.solidCheckpoints = options2.solidCheckpoints ?? true;
+  world.checkpointsEnabled = options2.checkpoints ?? true;
   const mapInfo = await world.init(spawnX, spawnZ);
   try {
   } catch (err) {
@@ -49139,7 +49137,7 @@ var racegame = function() {
       }, onMeshesLoaded, { scale: [1, 1, 1] });
     });
     async function onMeshesLoaded(meshes) {
-      const mapInfo = await loadMapTrace(raceGame, meshes, { solidCheckpoints: false });
+      const mapInfo = await loadMapTrace(raceGame, meshes, { checkpoints: false });
       const world = mapInfo.world;
       const startX = sampleRoadCenterX(-10);
       const startZ = -10;
@@ -49708,16 +49706,6 @@ var racegame = function() {
               raceGame.matrixPhysics.applyVehicleBoost(vehicleId, dirX * 4800, 420, dirZ * 4800, 74);
               if (!muted) raceGame.matrixSounds.play("push");
               showBanner("TURBO PAD! +50% NITRO", 900);
-            }
-          }
-          for (let i = 0; i < world.props.ramps.length; i++) {
-            const r2 = world.props.ramps[i];
-            if (r2.cooldown <= 0 && lastSpeedKmh > 28 && Math.abs(cx - r2.wx) < 11.5 && Math.abs(cz - r2.wz) < 13.5 && Math.abs(cy - r2.wy) < 8) {
-              r2.cooldown = 60;
-              score += 500;
-              raceGame.matrixPhysics.applyVehicleBoost(vehicleId, dirX * 2600, 3800, dirZ * 2600, 84);
-              if (!muted) raceGame.matrixSounds.play("push");
-              showBanner("MEGA JUMP! +500", 1100);
             }
           }
           const distNow = Math.max(0, Math.round(-cz - 10));
